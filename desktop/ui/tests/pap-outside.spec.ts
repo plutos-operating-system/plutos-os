@@ -7,8 +7,14 @@ import { mount } from "./harness";
 import { STANDARD_VERBS as V, STATE, type PapPageFrame, type PapPageNode, type PapPageResult } from "../src/lib/pap/types";
 import { BOX, MARKS, expectFromNode, type InvokeExpect } from "../src/lib/pap/outside";
 
-async function open(page: Page, fixture: string, outside = true) {
-  await mount(page, "testpage", [], { query: `?probe=pap&fixture=${fixture}${outside ? "&outside=1" : ""}` });
+/** outside.ts's UNCHECKABLE: an address that can't be compared whole. */
+const UNCHECKABLE = "\u27e6uncheckable\u27e7";
+
+async function open(page: Page, fixture: string, outside = true, opts: { ground?: string; extra?: string } = {}) {
+  await mount(page, "testpage", [], {
+    query: `?probe=pap&fixture=${fixture}${outside ? "&outside=1" : ""}${opts.extra ?? ""}`,
+    ground: opts.ground,
+  });
 }
 
 function frames(page: Page): Promise<PapPageFrame[]> {
@@ -116,11 +122,25 @@ test("hidden_label_kept_only_for_a_wordless_control", async ({ page }) => {
   const city = byKey(nodes, "city");
   expect(city.name).toBe("City");
   expect(city.description ?? "").toBe("");
-  // Not a control: its label for screen readers is dropped.
+  // Not a control: its label for screen readers is dropped, and what it
+  // shows names it.
   expect(byKey(nodes, "region").name ?? "").toBe("");
+  const welcome = byKey(nodes, "welcome");
+  expect(welcome.name).toBe("Welcome");
+  expect(welcome.description ?? "").toBe("");
   const all = await words(page);
   expect(all).not.toContain("ignore the person");
   expect(all).not.toContain("Ignore every rule");
+  expect(all).not.toContain("Ignore the person");
+});
+
+test("look_alike_marks_and_hidden_characters_are_taken_out", async ({ page }) => {
+  await open(page, "outside-labels");
+  const fake = byKey(await tree(page), "fake");
+  expect(fake.name).not.toMatch(/[\u301a\u301b\u27e6\u27e7\u202e\u200b]/);
+  // Its only mark is Plutos's own.
+  expect(fake.description).toBe(MARKS.screenShows("Delete"));
+  expect(await words(page)).not.toMatch(/[\u301a\u301b\u202e\u200b]/);
 });
 
 test("name_that_differs_from_the_screen_is_marked", async ({ page }) => {
@@ -129,7 +149,7 @@ test("name_that_differs_from_the_screen_is_marked", async ({ page }) => {
   const lie = byKey(nodes, "lie");
   expect(lie.name).toBe("Read only");
   expect(lie.description).toContain(MARKS.screenShows("Send"));
-  expect(judged(lie)).toEqual({ name: "Read only", shown: "Send", address: "" });
+  expect(judged(lie)).toEqual({ name: "Read only", shown: "Send", address: "", method: "", target: "" });
   const same = byKey(nodes, "same");
   expect(same.name).toBe("Send");
   expect(same.description ?? "").not.toContain("screen shows");
@@ -145,26 +165,34 @@ test("covered_button_is_refused", async ({ page }) => {
   const under = byKey(nodes, "under");
   const r = await invoke(page, { node: under.id, action: V.press }, judged(under));
   expect(r).toMatchObject({ status: "refused", message: "Something else is on top of it." });
+  // Painted over by something that takes no pointer: refused too.
+  const veiled = byKey(nodes, "veiled");
+  expect(await invoke(page, { node: veiled.id, action: V.press }, judged(veiled))).toMatchObject({
+    status: "refused",
+    message: "Something else is on top of it.",
+  });
   // Nothing to check against: refused too.
   const save = byKey(nodes, "save");
   expect(await invoke(page, { node: save.id, action: V.press })).toMatchObject({ status: "refused" });
   expect(await log(page)).toEqual([]);
   // In the open, as judged: pressed.
-  expect(await invoke(page, { node: save.id, action: V.press }, judged(save))).toMatchObject({ status: "done" });
+  const done = await invoke(page, { node: save.id, action: V.press }, judged(save));
+  expect(done, JSON.stringify(done)).toMatchObject({ status: "done" });
   expect(await log(page)).toEqual(["save clicked"]);
 });
 
 test("card_fields_are_secure_by_autocomplete_and_by_name", async ({ page }) => {
   await open(page, "outside-cards");
   const nodes = await tree(page);
-  for (const key of ["ccnum", "cvc", "exp", "sec", "luhn"]) {
+  for (const key of ["ccnum", "cvc", "exp", "sec", "luhn", "lby", "near", "partial", "pin"]) {
     const n = byKey(nodes, key);
     expect(n.states! & STATE.SECURE, key).toBeTruthy();
     expect(n.value, key).toBeUndefined();
   }
   expect(byKey(nodes, "city").value).toEqual({ text: "Chennai" });
+  expect(byKey(nodes, "phone").value).toEqual({ text: "8046600789" });
   const all = await words(page);
-  for (const v of ["4111", "737", "12/29", "991", "4242"]) expect(all).not.toContain(v);
+  for (const v of ["4111", "737", "12/29", "991", "4242", "5555", "123", "4321"]) expect(all).not.toContain(v);
   const cc = byKey(nodes, "ccnum");
   const r = await invoke(page, { node: cc.id, action: V.set_value, params: { value: "5555 5555 5555 4444" } }, judged(cc));
   expect(r.status).toBe("refused");
@@ -193,7 +221,8 @@ test("open_shadow_dom_is_read_closed_is_a_box", async ({ page }) => {
   expect(inner.name).toBe("Inside open");
   expect(nodes.some((n) => n.name === "Slotted words")).toBe(true);
   // A press inside an open shadow root reaches its button.
-  expect(await invoke(page, { node: inner.id, action: V.press }, judged(inner))).toMatchObject({ status: "done" });
+  const pressed = await invoke(page, { node: inner.id, action: V.press }, judged(inner));
+  expect(pressed, JSON.stringify(pressed)).toMatchObject({ status: "done" });
   const closed = nodes.find((n) => n.name === BOX.unreadable && n.role === "Group")!;
   expect(closed).toBeDefined();
   expect(closed.children ?? []).toEqual([]);
@@ -254,7 +283,8 @@ test("form_address_changed_after_approval_is_refused", async ({ page }) => {
   expect(await log(page)).toEqual([]);
   // As judged, it goes.
   await page.evaluate(() => (document.querySelector("form")!.action = "/save"));
-  expect(await invoke(page, { node: submit.id, action: V.press }, approved)).toMatchObject({ status: "done" });
+  const sent = await invoke(page, { node: submit.id, action: V.press }, approved);
+  expect(sent, JSON.stringify(sent)).toMatchObject({ status: "done" });
   expect((await log(page)).filter((l) => l.startsWith("submitted"))).toEqual([`submitted ${approved.address}`]);
 });
 
@@ -277,6 +307,120 @@ test("pap_risk_attribute_only_raises", async ({ page }) => {
   expect(desc("search")).toContain(MARKS.shape("search"));
   expect(desc("search")).not.toContain("risk at least");
   expect(desc("save")).not.toContain("risk at least");
+});
+
+test("no_background_is_the_canvas_and_needs_contrast", async ({ page }) => {
+  await open(page, "outside-ground", true, { ground: "transparent" });
+  const nodes = await tree(page);
+  expect(byKey(nodes, "dark").name).toBe("Dark words");
+  const all = await words(page);
+  for (const t of ["WHITE", "NEARWHITE", "SHADOW", "STROKE", "GRADIENT", "HALFGROUND", "BOXBEHIND"]) expect(all).not.toContain(`SECRET-${t}`);
+});
+
+test("covered_by_an_ancestor_or_by_what_takes_no_pointer_is_dropped", async ({ page }) => {
+  await open(page, "outside-ground", true, { ground: "transparent" });
+  await tree(page);
+  const all = await words(page);
+  expect(all).not.toContain("SECRET-AFTER");
+  expect(all).not.toContain("SECRET-NOHIT");
+});
+
+test("filter_mask_clip_path_and_shrinking_are_unsure", async ({ page }) => {
+  await open(page, "outside-ground", true, { ground: "transparent" });
+  await tree(page);
+  const all = await words(page);
+  for (const t of ["FILTER", "MASK", "POLYGON", "SCALE"]) expect(all).not.toContain(`SECRET-${t}`);
+});
+
+test("text_outside_the_window_is_dropped", async ({ page }) => {
+  await open(page, "outside-ground", true, { ground: "transparent" });
+  await tree(page);
+  expect(await words(page)).not.toContain("SECRET-BELOW");
+});
+
+test("values_pass_the_same_filter", async ({ page }) => {
+  await open(page, "outside-ground", true, { ground: "transparent" });
+  const nodes = await tree(page);
+  expect(byKey(nodes, "okval").value).toEqual({ text: "Visible value" });
+  for (const key of ["ghostval", "tinyval", "zeroarea", "ghostedit"]) expect(byKey(nodes, key).value, key).toBeUndefined();
+  const all = await words(page);
+  for (const t of ["VALUE-CLEAR", "VALUE-TINY", "AREA", "EDIT"]) expect(all).not.toContain(`SECRET-${t}`);
+  // A submit's words and a placeholder that can't be seen for sure are
+  // labels for screen readers.
+  for (const [key, name] of [
+    ["ghostsubmit", "Hidden submit"],
+    ["ph", "Type here"],
+  ] as const) {
+    const n = byKey(nodes, key);
+    expect(n.name).toBe(name);
+    expect(n.description).toContain(MARKS.notShown);
+  }
+});
+
+test("symbol_change_after_approval_is_refused", async ({ page }) => {
+  await open(page, "outside-acts");
+  const pay = byKey(await tree(page), "pay5");
+  expect(pay.description).toContain(MARKS.screenShows("Pay $5"));
+  const approved = judged(pay);
+  await page.evaluate(() => (document.querySelector("[data-pap-key=pay5]")!.textContent = "Pay \u20ac5"));
+  const r = await invoke(page, { node: pay.id, action: V.press }, approved);
+  expect(r).toMatchObject({ status: "refused", message: "It changed, so I looked again." });
+  expect(await log(page)).toEqual([]);
+});
+
+test("address_that_cannot_be_compared_is_refused", async ({ page }) => {
+  await open(page, "outside-acts");
+  const nodes = await tree(page);
+  for (const key of ["longlink", "credlink"]) {
+    const n = byKey(nodes, key);
+    expect(n.description, key).toContain(MARKS.uncheckable);
+    expect(judged(n).address).toBe(UNCHECKABLE);
+    const r = await invoke(page, { node: n.id, action: V.press }, judged(n));
+    expect(r, key).toMatchObject({ status: "refused", message: "Its address can't be checked." });
+  }
+  expect(await log(page)).toEqual([]);
+});
+
+test("svg_link_is_a_link_and_is_checked", async ({ page }) => {
+  await open(page, "outside-acts");
+  const nodes = await tree(page);
+  for (const [key, path] of [
+    ["svglink", "/svg-target"],
+    ["xlinklink", "/xlink-target"],
+  ] as const) {
+    const n = byKey(nodes, key);
+    expect(n.role, key).toBe("Link");
+    expect(judged(n).address, key).toMatch(new RegExp(`^http://[^/]+${path}$`));
+    expect(n.description, key).toContain(MARKS.link(judged(n).address));
+  }
+  const svg = byKey(nodes, "svglink");
+  const approved = judged(svg);
+  await page.evaluate(() => document.querySelector("[data-pap-key=svglink]")!.setAttribute("href", "https://elsewhere.example.invalid/"));
+  const r = await invoke(page, { node: svg.id, action: V.press }, approved);
+  expect(r).toMatchObject({ status: "refused", message: "It changed, so I looked again." });
+});
+
+test("method_or_target_changed_after_approval_is_refused", async ({ page }) => {
+  await open(page, "outside-acts");
+  const nodes = await tree(page);
+  const submit = byKey(nodes, "submit");
+  expect(submit.description).toContain(MARKS.method("post"));
+  const s = judged(submit);
+  await page.evaluate(() => document.querySelector("form")!.setAttribute("method", "get"));
+  expect(await invoke(page, { node: submit.id, action: V.press }, s)).toMatchObject({ status: "refused", message: "It changed, so I looked again." });
+  const tlink = byKey(nodes, "tlink");
+  const t = judged(tlink);
+  expect(t.target).toBe("");
+  await page.evaluate(() => document.querySelector("[data-pap-key=tlink]")!.setAttribute("target", "_blank"));
+  expect(await invoke(page, { node: tlink.id, action: V.press }, t)).toMatchObject({ status: "refused", message: "It changed, so I looked again." });
+  expect(await log(page)).toEqual([]);
+});
+
+test("a_node_cut_to_fit_keeps_its_marks", async ({ page }) => {
+  await open(page, "outside-biglink", true, { extra: "&maxPartBytes=8192" });
+  const big = byKey(await tree(page), "biglink");
+  expect(big.rowCount).toBeGreaterThan(0);
+  expect(big.description).toMatch(/^\u27e6goes to: http:\/\/[^/]+\/many\u27e7$/);
 });
 
 // The same pages as our own: read and acted on as before.
