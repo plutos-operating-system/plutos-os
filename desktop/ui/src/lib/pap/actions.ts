@@ -21,11 +21,12 @@
 // On a page that isn't ours (`outside`, outside.ts), every standard verb but
 // the two scrolls is checked once more as it starts, after the checks above:
 // the element must not be too faint to see, the host's `expect` (what it
-// judged: name, visible words, link or form address) must still hold ("It
-// changed, so I looked again."), and the element must be what is on top at
-// its middle. An invoke with no expect is refused, and so is an app verb.
+// judged: name, visible words, link or form address, method and target)
+// must still hold exactly ("It changed, so I looked again."), an address must
+// be one that can be compared whole, and the element must be what is on top
+// where a person would press it, with nothing painted over it. An invoke with no expect is refused, and so is an app verb.
 import { insideSecure, isSecure, liveExpect, liveNode } from "./nodes";
-import { Sight, onTop, readExpect, sameExpect, type InvokeExpect } from "./outside";
+import { Sight, UNCHECKABLE, onTop, readExpect, sameExpect, type InvokeExpect } from "./outside";
 import { isEditableRoot } from "./roles";
 import {
   FIRST_APP_VERB,
@@ -242,7 +243,9 @@ export class Invoker {
     if (sight.faint(el)) return "The node is not shown.";
     const judged = readExpect(expect);
     if (!judged) return "Nothing to check it against: it wasn't judged.";
-    if (!sameExpect(judged, liveExpect(el, el === this.host.root?.(), sight))) return "It changed, so I looked again.";
+    const now = liveExpect(el, el === this.host.root?.(), sight);
+    if (now.address === UNCHECKABLE) return "Its address can't be checked.";
+    if (!sameExpect(judged, now)) return "It changed, so I looked again.";
     if (!onTop(el, sight)) return "Something else is on top of it.";
     return null;
   }

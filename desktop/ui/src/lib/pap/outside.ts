@@ -2,57 +2,73 @@
 // browser add-on): nothing it says about itself is believed. A provider
 // started with `outside: true` uses them; our own pages never do.
 //
-// - The assistant reads what a person can see. Text that is transparent (no
-//   opacity, no colour, the colour of its ground), tiny, clipped away, off
-//   the page or covered by something else is dropped (visibleText). The
-//   `hidden` and `aria-hidden` attributes hide nothing: what shows is read.
-// - A label meant for screen readers (aria-label, aria-labelledby, alt,
-//   title, hidden text) is kept only when a control has no visible words,
+// - The assistant reads what a person can see, and when it can't be sure,
+//   it doesn't read. Text is kept only when it is drawn plainly (no filter,
+//   mask or clip-path around it, not shrunk below half size), big enough,
+//   standing out from a ground known for sure (the canvas when nothing has a
+//   background; never a picture, a gradient or a see-through background),
+//   inside every clip, in the window, with the text's own element on top at
+//   all but a small share of its points and nothing between it and its
+//   ground. Field values, editable text and a button's own words pass the
+//   same checks; a placeholder never counts as shown. `hidden` and
+//   `aria-hidden` hide nothing: what shows is read.
+// - A label for screen readers (aria-label, aria-labelledby, alt, title,
+//   hidden text) names only a control (or a picture) with no visible words,
 //   and is then marked "not shown on screen". When a control's name differs
-//   from the words it shows, the node says what the screen shows.
+//   from the words it shows, the node says what the screen shows. Anything
+//   else is named by what it shows.
 // - What can't be read is one closed box that says so: a frame (another
 //   site's or not), a closed shadow root, a part the page left out
 //   (data-pap-omit, or the shell's own data-pikko-protected used by a page).
 //   Open shadow DOM is read.
-// - Card numbers, expiry dates, security codes and bank accounts are
-//   secure, found by autocomplete, then by the field's name, id and labels,
-//   and by a value that passes the card-number check.
+// - Card numbers, expiry dates, security codes, PINs and bank accounts are
+//   secure, found by autocomplete, then by the field's name, id, labels and
+//   the words around it, and by a value that is or starts a card number.
 // - A press (or any verb that acts) is checked as it starts: the host's
-//   `expect` (name, visible words, link or form address, as it judged them)
-//   must still hold, and the element must be on top at its centre.
+//   `expect` (name, visible words, full link or form address, method,
+//   target, as it judged them) must hold exactly, the address must be one
+//   that can be compared whole, and the element must be on top where a
+//   person would press it, with nothing painted over it.
 //
 // Marks. What Plutos says about a node of an outside page goes in front of
-// its description, each between ⟦ and ⟧. A page can never write those two
-// characters: they are taken out of every string read from it (scrub), so
-// every ⟦…⟧ in a description is ours:
+// its description, each between \u27e6 and \u27e7. A page can never write those
+// two characters nor look-alikes: they are taken out of every string read
+// from it (scrub), so every mark in a description is ours:
 //
-//   ⟦the screen shows: WORDS⟧  the control's name differs from what it shows
-//   ⟦not shown on screen⟧      the control shows no words; its name is a
-//                               label for screen readers
-//   ⟦goes to: URL⟧             a link's address
-//   ⟦form sends to: URL⟧       the address of the form a button submits
-//   ⟦shape: submit|search⟧     what the control does, whatever it says
-//   ⟦risk at least: RISK⟧      the highest of the page's data-pap-risk and
-//                               the shape (a submit is send, except a plain
-//                               search): a floor, never a ceiling
+//   the screen shows: WORDS   the control's name differs from what it shows
+//   not shown on screen       the control shows no words; its name is a
+//                             label for screen readers
+//   goes to: URL              a link's full address
+//   form sends to: URL        the address of the form a button submits
+//   address can't be checked  too long, with credentials, or not http(s),
+//                             mailto or tel: an action is refused
+//   method: get|post|dialog   a submit's method
+//   opens in: TARGET          where a link or a submit opens
+//   shape: submit|search      what the control does, whatever it says
+//   risk at least: RISK       the highest of the page's data-pap-risk and
+//                             the shape (a submit is send, except a plain
+//                             search): a floor, never a ceiling
 //
 // The host builds an invoke's `expect` from the node it judged with
 // expectFromNode, and the page checks it with the same function.
 import type { Risk } from "./types";
 
-/** What the host judged, sent with an invoke on an outside page: the node's
- * name, the words it showed ("" for none) and its link or form address ("" for
- * none), as expectFromNode reads them off the node. */
+/** What the host judged, sent with an invoke on an outside page, as
+ * expectFromNode reads it off the node: its name, the words it showed ("" for
+ * none), and for a link or a submit its full address (UNCHECKABLE when it
+ * can't be compared), the form's method and where it opens ("" for none). */
 export interface InvokeExpect {
   name: string;
   shown: string;
   address: string;
+  method: string;
+  target: string;
 }
 
 export type Shape = "submit" | "search" | "link" | "other";
 
-const OPEN = "⟦";
-const CLOSE = "⟧";
+const OPEN = "\u27e6";
+const CLOSE = "\u27e7";
 export const MARK_OPEN = OPEN;
 export const MARK_CLOSE = CLOSE;
 const mark = (s: string) => `${OPEN}${s}${CLOSE}`;
@@ -61,9 +77,17 @@ export const MARKS = {
   notShown: mark("not shown on screen"),
   link: (url: string) => mark(`goes to: ${url}`),
   form: (url: string) => mark(`form sends to: ${url}`),
+  uncheckable: mark("address can't be checked"),
+  method: (m: string) => mark(`method: ${m}`),
+  target: (t: string) => mark(`opens in: ${t}`),
   shape: (s: Shape) => mark(`shape: ${s}`),
   risk: (r: Risk) => mark(`risk at least: ${r}`),
 } as const;
+
+/** An address too long, or of a kind (credentials in it, a script, data)
+ * that can't be compared: an action on it is refused. A page can't write it
+ * (scrub). */
+export const UNCHECKABLE = mark("uncheckable");
 
 /** The names Plutos gives what it can't read. */
 export const BOX = {
@@ -72,21 +96,22 @@ export const BOX = {
   leftOut: "Something here was left out by the page",
 } as const;
 
-/** Words of a page with the mark brackets taken out: a page can't write a
- * mark of ours. */
+/** Brackets that look like a mark's, and characters that change how text
+ * shows without showing (direction overrides, zero-width joiners). */
+const LOOKALIKE = /[\u27e6\u27e7\u301a\u301b\u27ea\u27eb\u27ec\u27ed\u2772\u2773\u2983\u2984\u3010\u3011\u3016\u3017\u3018\u3019\u298b\u298c]/g;
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\ufeff\u00ad]/g;
+
+/** Words of a page as Plutos passes them on: in NFKC, with no mark
+ * brackets or look-alikes (a page can't write a mark of ours, nor seem to)
+ * and no invisible direction or joining characters. */
 export function scrub(s: string): string {
-  return s.replace(/[⟦⟧]/g, " ");
+  return s.normalize("NFKC").replace(INVISIBLE, "").replace(LOOKALIKE, " ");
 }
 
-/** Words compared as a person reads them: case, spacing and punctuation
- * aside. */
+/** Words compared as a person reads them: every letter, digit, symbol and
+ * punctuation mark counts; only case and spacing don't. */
 export function sameWords(a: string, b: string): boolean {
-  const norm = (s: string) =>
-    s
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim();
+  const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
   return norm(a) === norm(b);
 }
 
@@ -101,22 +126,41 @@ export function expectFromNode(name: string, description: string): InvokeExpect 
   };
   const screen = get("the screen shows: ");
   const notShown = description.includes(MARKS.notShown);
-  const address = get("goes to: ") ?? get("form sends to: ") ?? "";
-  return { name, shown: screen ?? (notShown ? "" : name), address };
+  const address = description.includes(MARKS.uncheckable) ? UNCHECKABLE : (get("goes to: ") ?? get("form sends to: ") ?? "");
+  return {
+    name,
+    shown: screen ?? (notShown ? "" : name),
+    address,
+    method: get("method: ") ?? "",
+    target: get("opens in: ") ?? "",
+  };
+}
+
+/** Only Plutos's marks of a description, the page's own words left out. */
+export function marksOf(description: string): string {
+  return (description.match(/\u27e6[^\u27e6\u27e7]*\u27e7/g) ?? []).join(" ");
 }
 
 /** A well-formed expect, or undefined. */
 export function readExpect(v: unknown): InvokeExpect | undefined {
   if (!v || typeof v !== "object") return undefined;
   const e = v as Record<string, unknown>;
-  if (typeof e.name !== "string" || typeof e.shown !== "string" || typeof e.address !== "string") return undefined;
-  return { name: e.name, shown: e.shown, address: e.address };
+  const keys = ["name", "shown", "address", "method", "target"] as const;
+  if (!keys.every((k) => typeof e[k] === "string")) return undefined;
+  return { name: e.name as string, shown: e.shown as string, address: e.address as string, method: e.method as string, target: e.target as string };
 }
 
-/** Whether what the page shows now is what was judged: the same name and
- * address, and the same visible words as a person reads them. */
+/** Whether what the page shows now is exactly what was judged. An address
+ * that can't be compared never matches. */
 export function sameExpect(judged: InvokeExpect, now: InvokeExpect): boolean {
-  return judged.name === now.name && judged.address === now.address && sameWords(judged.shown, now.shown);
+  if (judged.address === UNCHECKABLE || now.address === UNCHECKABLE) return false;
+  return (
+    judged.name === now.name &&
+    judged.shown === now.shown &&
+    judged.address === now.address &&
+    judged.method === now.method &&
+    judged.target === now.target
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -163,31 +207,77 @@ function plainSearch(form: HTMLFormElement): boolean {
   return box.type === "search" || marked || SEARCH_NAMES.test(box.name);
 }
 
+/** The address a link (HTML or SVG) points at, unresolved; null for none. */
+function linkHref(el: Element): string | null {
+  if (el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement) return el.hasAttribute("href") ? (el.getAttribute("href") ?? "") : null;
+  if (el instanceof SVGAElement) {
+    return el.getAttribute("href") ?? el.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+  }
+  return null;
+}
+
+/** An SVG link: a Link to the assistant, like an HTML one. */
+export function isSvgLink(el: Element): boolean {
+  return el instanceof SVGAElement && linkHref(el) !== null;
+}
+
 /** What pressing `el` does, whatever it says: submits a form, runs a plain
  * search, follows a link, or something else. */
 export function shapeOf(el: Element): Shape {
   const form = submits(el);
   if (form) return plainSearch(form) ? "search" : "submit";
-  if ((el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement) && el.hasAttribute("href")) return "link";
+  if (linkHref(el) !== null) return "link";
   return "other";
 }
 
-/** The address a link goes to, or the form a submit sends to ("" for
- * neither), as the browser resolves it, cut to ADDRESS_MAX code points. */
+const ADDRESS_MAX = 500;
+const CHECKABLE = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+/** The full address a link goes to, or the form a submit sends to, as the
+ * browser resolves it: "" for neither, UNCHECKABLE when it can't be
+ * compared whole (longer than ADDRESS_MAX code points, credentials in it,
+ * or not http, https, mailto or tel). */
 export function addressOf(el: Element): string {
-  let url = "";
-  if ((el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement) && el.hasAttribute("href")) url = el.href;
-  else {
+  let raw: string | null = linkHref(el);
+  if (raw === null) {
     const form = submits(el);
+    if (!form) return "";
     // A button's own formaction wins; without one, the form's address.
-    if (form) url = el.hasAttribute("formaction") ? (el as HTMLButtonElement | HTMLInputElement).formAction : formProp(form, "action");
+    raw = el.hasAttribute("formaction") ? (el as HTMLButtonElement | HTMLInputElement).formAction : formProp(form, "action");
   }
-  url = scrub(url).replace(/[\s\u0000-\u001f\u007f]+/g, "");
-  const cps = [...url];
-  return cps.length > ADDRESS_MAX ? cps.slice(0, ADDRESS_MAX).join("") : url;
+  let u: URL;
+  try {
+    u = new URL(raw.trim(), el.baseURI);
+  } catch {
+    return UNCHECKABLE;
+  }
+  if (!CHECKABLE.has(u.protocol) || u.username !== "" || u.password !== "") return UNCHECKABLE;
+  const href = u.href;
+  if (href !== scrub(href) || /[\s\u0000-\u001f\u007f]/.test(href) || [...href].length > ADDRESS_MAX) return UNCHECKABLE;
+  return href;
 }
 
-const ADDRESS_MAX = 500;
+/** A submit's method ("get", "post", "dialog"), "" for anything else. */
+export function methodOf(el: Element): string {
+  const form = submits(el);
+  if (!form) return "";
+  const m = (el.hasAttribute("formmethod") ? el.getAttribute("formmethod") : attrOf(form, "method")) ?? "";
+  const v = m.trim().toLowerCase();
+  return v === "post" || v === "dialog" ? v : "get";
+}
+
+/** Where a link or a submit opens ("" for here). */
+export function targetOf(el: Element): string {
+  let t: string | null = null;
+  if (linkHref(el) !== null) t = el.getAttribute("target");
+  else {
+    const form = submits(el);
+    if (form) t = el.hasAttribute("formtarget") ? el.getAttribute("formtarget") : attrOf(form, "target");
+  }
+  const v = scrub(t ?? "").replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+  return v === "_self" ? "" : [...v].slice(0, 40).join("");
+}
+
 const PAGE_RISKS = new Set<string>(["change", "send", "delete", "spend"]);
 
 /** The lowest risk pressing `el` can be: the highest of what the page says
@@ -226,6 +316,8 @@ const CARD_WORDS = new RegExp(
     "(account|acct).?(number|no|num)",
     "routing.?(number|no|num)",
     "sort.?code",
+    "<pin>",
+    "<pin.?(code|number|no)",
   ]
     .join("|")
     .replaceAll("<", "(?<![a-z])")
@@ -251,8 +343,36 @@ export function looksLikeCard(value: string): boolean {
   return sum % 10 === 0;
 }
 
-/** A field for a card number, expiry, security code or bank account: by
- * autocomplete, then by its name, id and labels, then by its value. */
+/** A card number partly typed: 8 to 19 digits (spaces or dashes between)
+ * that start as card numbers do. */
+function partCard(value: string): boolean {
+  if (!/^[\d \-]{8,32}$/.test(value.trim())) return false;
+  const d = value.replace(/\D/g, "");
+  return d.length >= 8 && d.length <= 19 && /^[2-6]/.test(d);
+}
+
+const PHONE_LIKE = /(tel|phone|mobile|zip|postal|post.?code)/i;
+
+/** The words around a field that may say what it is for: the text just
+ * before it, and its parent's own text. */
+function nearbyWords(el: Element): string[] {
+  const out: string[] = [];
+  for (let n = el.previousSibling, i = 0; n && i < 3; n = n.previousSibling, i++) {
+    const t = (n.textContent ?? "").trim();
+    if (t) {
+      out.push(t.slice(0, 200));
+      break;
+    }
+  }
+  const p = el.parentElement;
+  if (p) for (let c = p.firstChild; c; c = c.nextSibling) if (c.nodeType === Node.TEXT_NODE) out.push((c as Text).data.slice(0, 200));
+  return out;
+}
+
+/** A field for a card number, expiry, security code, PIN or bank account:
+ * by autocomplete, then by its name, id, labels (aria-labelledby too) and
+ * the words just around it, then by its value (a card number, whole or
+ * partly typed). */
 export function isCardField(el: Element): boolean {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
     return false;
@@ -261,10 +381,17 @@ export function isCardField(el: Element): boolean {
     return false;
   }
   if (CARD_AUTOCOMPLETE.test(el.getAttribute("autocomplete") ?? "")) return true;
-  const words = [el.getAttribute("name"), el.id, el.getAttribute("aria-label"), el.getAttribute("placeholder")];
+  const words: (string | null)[] = [el.getAttribute("name"), el.id, el.getAttribute("aria-label"), el.getAttribute("placeholder")];
   for (const l of el.labels ?? []) words.push(l.textContent);
+  for (const id of (el.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 16)) {
+    words.push((el.getRootNode() as Document | ShadowRoot).getElementById?.(id)?.textContent ?? null);
+  }
+  words.push(...nearbyWords(el));
   if (words.some((w) => w && CARD_WORDS.test(w))) return true;
-  return !(el instanceof HTMLSelectElement) && looksLikeCard(el.value);
+  if (el instanceof HTMLSelectElement) return false;
+  if (looksLikeCard(el.value)) return true;
+  const phone = (el instanceof HTMLInputElement && el.type === "tel") || [el.getAttribute("name"), el.id, el.getAttribute("autocomplete")].some((w) => w && PHONE_LIKE.test(w));
+  return !phone && partCard(el.value);
 }
 
 // ---------------------------------------------------------------------------
@@ -367,12 +494,25 @@ interface Box {
 const MIN_OPACITY = 0.1;
 /** Text smaller than this (CSS px) is too small to read. */
 const MIN_FONT_PX = 6;
+/** A line of text lower than this (CSS px) as drawn is too small to read. */
+const MIN_LINE_PX = 4;
 /** A text's visible part narrower or lower than this (CSS px) is nothing. */
 const MIN_PX = 2;
-/** Points of a text checked for something on top of it. */
-const MAX_SAMPLES = 8;
-/** Two colours this close (0-255 per channel) can't be told apart. */
-const SAME_COLOUR = 10;
+/** Lines of a text checked for something over them (the first ones). */
+const MAX_LINES = 32;
+/** More than this share of a text's checked points covered drops it. */
+const COVER_SHARE = 0.1;
+/** Text needs at least this contrast with its ground (WCAG ratio). */
+const MIN_CONTRAST = 2;
+/** Drawn smaller than this (all transforms multiplied), text is unsure. */
+const MIN_SCALE = 0.5;
+type Rgb = [number, number, number];
+/** The canvas behind a page with no background of its own. */
+const LIGHT_CANVAS: Rgb[] = [[255, 255, 255]];
+const DARK_CANVAS: Rgb[] = [
+  [18, 18, 18],
+  [28, 27, 34],
+];
 const SKIP = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "HEAD", "META", "LINK", "TITLE"]);
 const ALL: Box = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 
@@ -414,6 +554,10 @@ export class Sight {
   private readonly clips = new Map<Element, Box | null>();
   private readonly texts = new Map<Text, boolean>();
   private readonly range = document.createRange();
+  private readonly plains = new Map<Element, boolean>();
+  private readonly scales = new Map<Element, number>();
+  private readonly grounds = new Map<Element, { colours: Rgb[]; el: Element | null } | null>();
+  private noHit: { el: Element; box: DOMRect; below: boolean }[] | null = null;
   private page: Box | null = null;
 
   style(el: Element): CSSStyleDeclaration {
@@ -578,29 +722,224 @@ export class Sight {
     return empty(box) ? null : box;
   }
 
-  /** The text's colour is its ground's: an opaque background close by of
-   * the same colour, with no picture, shadow or outline to set it apart. */
-  private sameAsGround(el: Element, s: CSSStyleDeclaration): boolean {
-    if ((s.textShadow && s.textShadow !== "none") || Number.parseFloat(s.getPropertyValue("-webkit-text-stroke-width") || "0") > 0) {
-      return false;
+  /** Whether `el` and everything around it draw plainly: no filter, mask
+   * or clip-path anywhere, and not shrunk below MIN_SCALE. Anything else is
+   * unsure, so text in it is not read. */
+  plain(el: Element): boolean {
+    let v = this.plains.get(el);
+    if (v === undefined) {
+      const s = this.style(el);
+      const p = flatParent(el);
+      const own =
+        none(s.filter) &&
+        none(s.getPropertyValue("mask-image")) &&
+        none(s.getPropertyValue("-webkit-mask-image")) &&
+        none(s.getPropertyValue("mask-border-source")) &&
+        none(s.clipPath);
+      const scale = scaleOf(s) * (p ? this.scale(p) : 1);
+      this.scales.set(el, scale);
+      v = own && scale >= MIN_SCALE && (p ? this.plain(p) : true);
+      this.plains.set(el, v);
     }
-    const fg = rgba(s.getPropertyValue("-webkit-text-fill-color") || s.color) ?? rgba(s.color);
-    if (!fg) return false;
-    for (let a: Element | null = el; a; a = flatParent(a)) {
-      const as = this.style(a);
-      if (as.backgroundImage && as.backgroundImage !== "none") return false;
-      const bg = rgba(as.backgroundColor);
-      if (!bg || bg[3] === 0) continue;
-      if (bg[3] < 0.9) return false;
-      return Math.max(Math.abs(fg[0] - bg[0]), Math.abs(fg[1] - bg[1]), Math.abs(fg[2] - bg[2])) <= SAME_COLOUR;
+    return v;
+  }
+
+  private scale(el: Element): number {
+    if (!this.scales.has(el)) this.plain(el);
+    return this.scales.get(el) ?? 1;
+  }
+
+  /** What `el`'s content is drawn on: the colour of the nearest opaque
+   * background around it (itself included) and that element, or the
+   * canvas's (null element) when none has one. Null when it can't be known:
+   * a picture or gradient, or a background that lets what is behind show. */
+  ground(el: Element): { colours: Rgb[]; el: Element | null } | null {
+    if (this.grounds.has(el)) return this.grounds.get(el)!;
+    let g: { colours: Rgb[]; el: Element | null } | null;
+    const s = this.style(el);
+    const bg = rgba(s.backgroundColor);
+    if (!none(s.backgroundImage) || !bg) g = null;
+    else if (bg[3] >= 1) g = { colours: [[bg[0], bg[1], bg[2]]], el };
+    else if (bg[3] > 0) g = null;
+    else {
+      const p = flatParent(el);
+      g = p ? this.ground(p) : { colours: this.canvas(), el: null };
+    }
+    this.grounds.set(el, g);
+    return g;
+  }
+
+  /** The canvas's colour: white, or the dark scheme's when the page asks
+   * for it and the person prefers it (either browser's dark default). */
+  private canvas(): Rgb[] {
+    const scheme = this.style(document.documentElement).getPropertyValue("color-scheme");
+    const dark = /\bdark\b/.test(scheme) && (!/\blight\b/.test(scheme) || matchMedia("(prefers-color-scheme: dark)").matches);
+    return dark ? DARK_CANVAS : LIGHT_CANVAS;
+  }
+
+  /** Ink of `colour` (a computed colour) drawn in `el` stands out from its
+   * ground: the ground is known, and the contrast is enough with every
+   * colour it may be. Gives the ground's element (null: the canvas). */
+  private ink(el: Element, colour: string | null): { ground: Element | null } | null {
+    const fg = colour === null ? null : rgba(colour);
+    if (!fg) return null;
+    const g = this.ground(el);
+    if (!g) return null;
+    const a = fg[3] * this.opacity(el);
+    for (const c of g.colours) {
+      const mixed: Rgb = [fg[0] * a + c[0] * (1 - a), fg[1] * a + c[1] * (1 - a), fg[2] * a + c[2] * (1 - a)];
+      if (contrast(mixed, c) < MIN_CONTRAST) return null;
+    }
+    return { ground: g.el };
+  }
+
+  /** Painted elements that take no pointer (pointer-events: none): hit
+   * testing never finds them, so they are checked by their boxes. Gathered
+   * once. `below`: it paints under the whole page (underAll). */
+  private overlays(): { el: Element; box: DOMRect; below: boolean }[] {
+    if (this.noHit) return this.noHit;
+    const out: { el: Element; box: DOMRect; below: boolean }[] = [];
+    const visit = (root: Document | ShadowRoot) => {
+      for (const e of root.querySelectorAll("*")) {
+        if (e.shadowRoot) visit(e.shadowRoot);
+        const s = this.style(e);
+        if (s.pointerEvents !== "none" || s.visibility !== "visible" || this.faint(e)) continue;
+        if (s.position === "static" && none(s.transform)) continue;
+        const bg = rgba(s.backgroundColor);
+        const paints =
+          (bg !== null && bg[3] > 0) ||
+          !none(s.backgroundImage) ||
+          !none(s.boxShadow) ||
+          e instanceof HTMLImageElement ||
+          e instanceof HTMLCanvasElement ||
+          e instanceof HTMLVideoElement ||
+          e instanceof SVGElement ||
+          /\S/.test(e.textContent ?? "");
+        if (!paints) continue;
+        const box = e.getBoundingClientRect();
+        if (box.width < 1 || box.height < 1) continue;
+        out.push({ el: e, box, below: this.underAll(e) });
+      }
+    };
+    visit(document);
+    this.noHit = out;
+    return out;
+  }
+
+  /** `e` paints under everything of the page that isn't itself under
+   * something: a negative z-index in the page's own stacking order. */
+  private underAll(e: Element): boolean {
+    const z = Number.parseInt(this.style(e).zIndex, 10);
+    if (!(z < 0)) return false;
+    for (let a = flatParent(e); a && a !== document.documentElement; a = flatParent(a)) if (this.stacks(a)) return false;
+    return true;
+  }
+
+  /** `a` starts a stacking order of its own. */
+  private stacks(a: Element): boolean {
+    const s = this.style(a);
+    return (
+      (s.position !== "static" && s.zIndex !== "auto") ||
+      Number.parseFloat(s.opacity) < 1 ||
+      !none(s.transform) ||
+      !none(s.filter) ||
+      s.isolation === "isolate" ||
+      (s.mixBlendMode !== "" && s.mixBlendMode !== "normal")
+    );
+  }
+
+  /** Something under the whole page lies between `e` and its ground only
+   * when `e` has no ground of its own, or is itself under something. */
+  private underMatters(e: Element, ground: Element | null): boolean {
+    return ground === null || this.inNegative(e);
+  }
+
+  /** `e` or one around it has a negative z-index: under-the-page things may
+   * be over it. */
+  private inNegative(e: Element): boolean {
+    for (let a: Element | null = e; a; a = flatParent(a)) if (Number.parseInt(this.style(a).zIndex, 10) < 0) return true;
+    return false;
+  }
+
+  /** A painted element that takes no pointer lies over `target` at (x, y). */
+  overNoHit(target: Element, x: number, y: number): boolean {
+    for (const o of this.overlays()) {
+      if (x < o.box.left || x >= o.box.right || y < o.box.top || y >= o.box.bottom) continue;
+      if (flatContains(o.el, target) || flatContains(target, o.el)) continue;
+      if (!o.below || this.inNegative(target)) return true;
     }
     return false;
   }
 
-  /** A person can see text node `t`: some of it is drawn, big enough,
-   * neither transparent nor the colour of its ground, inside every clip
-   * around it and on the page, and nothing else is on top of it where it
-   * is in the window. */
+  /** Whether ink drawn by `owner` in `boxes` (its text's line boxes, or its
+   * own box for a field) can be seen. */
+  private inkShows(owner: Element, boxes: DOMRect[], colour: string | null): boolean {
+    const s = this.style(owner);
+    if (s.visibility !== "visible" || this.faint(owner) || !this.plain(owner)) return false;
+    if (Number.parseFloat(s.fontSize) < MIN_FONT_PX) return false;
+    const ink = this.ink(owner, colour);
+    if (!ink) return false;
+    const clip = this.clipOf(owner);
+    if (!clip) return false;
+    const seen = boxes
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => meet(r, clip))
+      .filter(big);
+    if (!seen.length || seen.some((b) => b.bottom - b.top < MIN_LINE_PX)) return false;
+    // Only what is in the window can be checked for what is over it or
+    // under it: a point outside it counts as covered.
+    const view: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    const root = owner.getRootNode() as Document | ShadowRoot;
+    let points = 0;
+    let covered = 0;
+    for (const b of seen.slice(0, MAX_LINES)) {
+      const y = (b.top + b.bottom) / 2;
+      for (const f of [1 / 6, 1 / 2, 5 / 6]) {
+        const x = b.left + (b.right - b.left) * f;
+        points++;
+        if (x < view.left || x >= view.right || y < view.top || y >= view.bottom) {
+          covered++;
+          continue;
+        }
+        const at = this.pointShows(owner, ink.ground, root, x, y);
+        if (at === null) return false;
+        if (!at) covered++;
+      }
+    }
+    return covered <= points * COVER_SHARE;
+  }
+
+  /** At a point of `owner`'s ink: true when it shows; false when something
+   * is over it; null when something lies between it and its ground
+   * (unsure). */
+  private pointShows(owner: Element, ground: Element | null, root: Document | ShadowRoot, x: number, y: number): boolean | null {
+    const stack = typeof root.elementsFromPoint === "function" ? root.elementsFromPoint(x, y) : document.elementsFromPoint(x, y);
+    // The top must be the owner itself or inside it, never one around it
+    // (an ::after over it hit-tests as its element).
+    if (!stack[0] || !flatContains(owner, stack[0])) return false;
+    // Below it, down to its ground (which may be the owner itself), only
+    // elements around it.
+    let i = 0;
+    let reached = false;
+    for (; i < stack.length && flatContains(owner, stack[i]!); i++) if (stack[i] === ground) reached = true;
+    for (; !reached && i < stack.length; i++) {
+      const e = stack[i]!;
+      if (e === ground) break;
+      if (!flatContains(e, owner)) return null;
+    }
+    for (const o of this.overlays()) {
+      if (x < o.box.left || x >= o.box.right || y < o.box.top || y >= o.box.bottom) continue;
+      if (flatContains(o.el, owner) || flatContains(owner, o.el)) continue;
+      if (!o.below) return false;
+      if (this.underMatters(owner, ground)) return null;
+    }
+    return true;
+  }
+
+  /** A person can see text node `t`: it is drawn, big enough, plainly (no
+   * filter, mask, clip-path or shrinking), standing out from a known ground,
+   * inside every clip around it, in the window, with nothing over more than
+   * a small share of it and nothing between it and its ground. */
   textShows(t: Text): boolean {
     let v = this.texts.get(t);
     if (v === undefined) {
@@ -614,42 +953,75 @@ export class Sight {
     if (!/\S/.test(t.data)) return false;
     const p = flatParent(t);
     if (!p) return false;
-    const s = this.style(p);
-    if (s.visibility !== "visible" || this.faint(p)) return false;
-    const colour = rgba(s.color);
-    const fill = rgba(s.getPropertyValue("-webkit-text-fill-color") || s.color);
-    if ((colour && colour[3] < MIN_OPACITY) || (fill && fill[3] < MIN_OPACITY)) return false;
-    if (Number.parseFloat(s.fontSize) < MIN_FONT_PX) return false;
-    if (this.sameAsGround(p, s)) return false;
-    const clip = this.clipOf(p);
-    if (!clip) return false;
     this.range.selectNodeContents(t);
-    const seen = [...this.range.getClientRects()].map((r) => meet(r, clip)).filter(big);
-    if (!seen.length) return false;
-    // Covered: something that isn't the text's own element (or one around
-    // it) is the top thing at the middle of a visible line of it.
-    const root = t.getRootNode() as Document | ShadowRoot;
-    const view: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-    for (const b of seen.slice(0, MAX_SAMPLES)) {
-      const inView = meet(b, view);
-      if (inView.right <= inView.left || inView.bottom <= inView.top) continue;
-      const hit = topAt(root, (inView.left + inView.right) / 2, (inView.top + inView.bottom) / 2);
-      if (hit && !flatContains(hit, p)) return false;
+    return this.inkShows(p, [...this.range.getClientRects()], inkColour(p, this.style(p)));
+  }
+
+  /** A field's value (or a button's own words) can be seen: the field is
+   * drawn, big enough and plainly, its text stands out from its ground, it
+   * is in the window and nothing is over it. */
+  fieldShows(el: Element): boolean {
+    const r = el.getBoundingClientRect();
+    if (r.width < MIN_FONT_PX || r.height < MIN_FONT_PX) return false;
+    return this.inkShows(el, [r], inkColour(el, this.style(el)));
+  }
+
+  /** Every word in an editable `el` can be seen: its value is read whole
+   * or not at all. */
+  allTextShows(el: Element): boolean {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (/\S/.test((n as Text).data) && !this.textShows(n as Text)) return false;
     }
     return true;
   }
 }
 
-/** The top element at a point of the window, as `root` (a document or a
- * shadow root) sees it. */
-function topAt(root: Document | ShadowRoot, x: number, y: number): Element | null {
-  return typeof root.elementFromPoint === "function" ? root.elementFromPoint(x, y) : document.elementFromPoint(x, y);
+const none = (v: string | undefined) => v === undefined || v === "" || v === "none";
+
+/** The colour text in `el` is drawn in: SVG text's fill, else the text fill
+ * colour, else its colour; null when it isn't a plain colour. */
+function inkColour(el: Element, s: CSSStyleDeclaration): string | null {
+  if (el instanceof SVGElement) return /^rgba?\(|^transparent$/.test(s.fill) ? s.fill : null;
+  const fill = s.getPropertyValue("-webkit-text-fill-color");
+  return fill && rgba(fill) ? fill : s.color;
+}
+
+/** How much `s`'s transform and scale shrink what is drawn (the smaller
+ * axis). */
+function scaleOf(s: CSSStyleDeclaration): number {
+  let k = 1;
+  const m = s.transform ? /^matrix(3d)?\(([^)]*)\)/.exec(s.transform) : null;
+  if (m) {
+    const v = m[2]!.split(",").map((x) => Number.parseFloat(x));
+    const [a, b, c, d] = m[1] ? [v[0]!, v[1]!, v[4]!, v[5]!] : [v[0]!, v[1]!, v[2]!, v[3]!];
+    k = Math.min(Math.hypot(a, b), Math.hypot(c, d));
+  }
+  const sc = s.getPropertyValue("scale");
+  if (sc && sc !== "none") {
+    const v = sc.split(/\s+/).map((x) => (x.endsWith("%") ? Number.parseFloat(x) / 100 : Number.parseFloat(x)));
+    k *= Math.min(Math.abs(v[0] ?? 1), Math.abs(v[1] ?? v[0] ?? 1));
+  }
+  return Number.isFinite(k) ? k : 0;
+}
+
+/** WCAG contrast ratio of two colours. */
+function contrast(a: Rgb, b: Rgb): number {
+  const lum = ([r, g, bl]: Rgb) => {
+    const f = (c: number) => {
+      const x = c / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 /** The words a person can see in `el`, words of separate blocks apart: text
- * that is drawn and not hidden (Sight.textShows), across open shadow roots;
- * never a field's value, an image's alt text, a secure part's text or a part
- * the page left out. */
+ * that shows (Sight.textShows), across open shadow roots; never a field's
+ * value, an image's alt text, a secure part's text or a part the page left
+ * out. */
 export function visibleText(
   el: Element,
   sight: Sight = new Sight(),
@@ -683,24 +1055,34 @@ export function visibleText(
 
 const BLOCKISH = new Set(["block", "flex", "grid", "list-item", "table", "table-row", "table-cell", "flow-root", "table-caption"]);
 
-/** The middle of what shows of `el` in the window. */
-function middle(el: Element, sight: Sight): { x: number; y: number } | null {
-  const clip = sight.clipOf(el);
-  if (!clip) return null;
-  const r = el.getBoundingClientRect();
-  const v = meet(meet(r, clip), { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
-  if (v.right - v.left < 1 || v.bottom - v.top < 1) return null;
-  return { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 };
-}
-
-/** The page says `el` is what is on top at the middle of it: a person
- * pressing there presses it. False when it isn't in the window, or is too
- * faint to see. An option is checked at its list. */
+/** The page says `el` is what a person pressing it presses: at its middle
+ * and four points around it (of what shows of it in the window) the top
+ * element is it or inside it, and no painted element that takes no pointer
+ * lies over it. False when it isn't in the window, or is too faint to see.
+ * An option is checked at its list. */
 export function onTop(el: Element, sight: Sight = new Sight()): boolean {
   const target = el instanceof HTMLOptionElement ? (el.closest("select") ?? el) : el;
   if (sight.faint(target)) return false;
-  const at = middle(target, sight);
-  if (!at) return false;
-  const hit = topAt(target.getRootNode() as Document | ShadowRoot, at.x, at.y);
-  return hit !== null && flatContains(target, hit);
+  const clip = sight.clipOf(target);
+  if (!clip) return false;
+  const v = meet(meet(target.getBoundingClientRect(), clip), { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+  if (v.right - v.left < 1 || v.bottom - v.top < 1) return false;
+  const root = target.getRootNode() as Document | ShadowRoot;
+  const w = v.right - v.left;
+  const h = v.bottom - v.top;
+  const points: [number, number][] = [
+    [0.5, 0.5],
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ];
+  for (const [fx, fy] of points) {
+    const x = v.left + w * fx;
+    const y = v.top + h * fy;
+    const hit = typeof root.elementFromPoint === "function" ? root.elementFromPoint(x, y) : document.elementFromPoint(x, y);
+    if (!hit || !flatContains(target, hit)) return false;
+    if (sight.overNoHit(target, x, y)) return false;
+  }
+  return true;
 }

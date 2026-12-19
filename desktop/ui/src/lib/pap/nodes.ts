@@ -66,7 +66,11 @@ import {
   frameName,
   isCardField,
   isFrame,
+  isSvgLink,
+  methodOf,
   riskFloor,
+  targetOf,
+  UNCHECKABLE,
   sameWords,
   scrub,
   shapeOf,
@@ -115,6 +119,8 @@ export interface Tree {
   /** An outside page's open shadow roots the walk read (their changes are
    * watched too). */
   shadows: ShadowRoot[];
+  /** The page isn't ours: its descriptions start with Plutos's marks. */
+  outside: boolean;
 }
 
 export interface Limits {
@@ -231,7 +237,7 @@ class Walk {
     private limits: Limits,
     outside: boolean,
   ) {
-    this.tree = { root: 0, order: [], byId: new Map(), parent: new Map(), els: new Map(), focus: 0, shadows: [] };
+    this.tree = { root: 0, order: [], byId: new Map(), parent: new Map(), els: new Map(), focus: 0, shadows: [], outside };
     this.active = this.origin ? (outside ? deepActive() : document.activeElement) : null;
     this.sel = document.getSelection();
     this.sight = outside ? new Sight() : null;
@@ -288,7 +294,7 @@ class Walk {
       if (isCardField(el)) markSecure(el);
     }
     const inert = ctx.inert || el.hasAttribute("inert");
-    const info = roleOf(el);
+    const info = sight ? outsideRole(el) : roleOf(el);
     const ownText = sight ? hasVisibleOwnText(el, sight) : hasOwnText(el);
     const rect = el.getBoundingClientRect();
     const sb = scrollBox(el);
@@ -424,7 +430,9 @@ class Walk {
       relations: [],
       rowCount: 0,
     };
-    if (!secure && !valueUnread(el)) {
+    // On an outside page, a value is read only as far as a person sees it.
+    const valueShows = !this.sight || (isEditableRoot(el) ? this.sight.allTextShows(el) : !hasTextValue(el) || this.sight.fieldShows(el));
+    if (!secure && !valueUnread(el) && valueShows) {
       if (isEditableRoot(el)) {
         const et = editableText(el, focused || el.contains(this.active) ? this.sel : null, isSecure);
         node.value = { text: et.text };
@@ -458,7 +466,7 @@ function nodeRole(info: RoleInfo, ownText: boolean, secure: boolean): PapRole {
 export function liveNode(el: Element, sight?: Sight): { role: PapRole; actions: number[]; enabled: boolean; secure: boolean } {
   if (sight && isCardField(el)) markSecure(el);
   const secure = isSecure(el);
-  const role = nodeRole(roleOf(el), sight ? hasVisibleOwnText(el, sight) : hasOwnText(el), secure);
+  const role = nodeRole(sight ? outsideRole(el) : roleOf(el), sight ? hasVisibleOwnText(el, sight) : hasOwnText(el), secure);
   const inert = el.closest("[inert]") !== null;
   // A closed box offers nothing.
   const boxed = sight && (insideUnread(el) || isFrame(el) || closedShadow(el));
@@ -505,6 +513,17 @@ function hasOwnText(el: Element): boolean {
     if (c.nodeType === Node.TEXT_NODE && /\S/.test((c as Text).data)) return true;
   }
   return false;
+}
+
+/** A field whose value is text drawn in it. */
+function hasTextValue(el: Element): boolean {
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+}
+
+/** An outside page's role for `el`: an SVG link is a Link too. */
+function outsideRole(el: Element): RoleInfo {
+  const info = roleOf(el);
+  return !info.explicit && isSvgLink(el) ? { role: "Link", explicit: false, presentational: false } : info;
 }
 
 /** `el` has text of its own that a person can see. */
@@ -757,14 +776,12 @@ function outsideLabels(
   const refs = idrefs(el, "aria-labelledby").filter((t) => !insideSecure(t) && !insideUnread(t));
   if (refs.length) shown = page(refs.map(seen).join(" "));
   const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el : null;
-  const drawn = () => !sight.faint(el) && sight.clipOf(el) !== null && rendered(el) === "box";
   if (!shown && field) {
-    const labels = [...(field.labels ?? [])].filter((l) => !insideSecure(l) && !insideUnread(l)).map(seen);
-    // A placeholder shows while the field is empty.
-    if (!(field instanceof HTMLSelectElement) && !secure && field.value === "" && drawn()) labels.push(field.getAttribute("placeholder") ?? "");
-    shown = page(labels.join(" "));
+    // A placeholder's colour can't be read for sure: it is never counted
+    // as shown, only as a label for screen readers.
+    shown = page([...(field.labels ?? [])].filter((l) => !insideSecure(l) && !insideUnread(l)).map(seen).join(" "));
   }
-  if (!shown && el instanceof HTMLInputElement && ["button", "submit", "reset"].includes(el.type) && drawn()) shown = page(el.value);
+  if (!shown && el instanceof HTMLInputElement && ["button", "submit", "reset"].includes(el.type) && sight.fieldShows(el)) shown = page(el.value);
   if (!shown) {
     const caption = { FIELDSET: "legend", FIGURE: "figcaption", TABLE: "caption" }[el.tagName];
     const c = caption ? el.querySelector(`:scope > ${caption}`) : null;
@@ -775,8 +792,10 @@ function outsideLabels(
 
   const acts = actions.some((a) => a !== V.scroll_into_view && a !== V.scroll_by);
   let name: string;
-  if (label) name = label;
-  else if (fromContent && shown) name = shown;
+  // A label for screen readers names a control; anything else is named by
+  // the words it shows.
+  if (label && (acts || PICTURES.has(role) || !shown)) name = label;
+  else if (shown && (fromContent || !acts)) name = shown;
   else name = page((fromContent ? textIn(el) : "") || titleOf(el));
   const marks: string[] = [];
   if (shown) {
@@ -789,7 +808,12 @@ function outsideLabels(
   if (acts) {
     const shape = shapeOf(el);
     const address = addressOf(el);
-    if (address) marks.push(shape === "link" ? MARKS.link(address) : MARKS.form(address));
+    if (address === UNCHECKABLE) marks.push(MARKS.uncheckable);
+    else if (address) marks.push(shape === "link" ? MARKS.link(address) : MARKS.form(address));
+    const method = methodOf(el);
+    if (method) marks.push(MARKS.method(method));
+    const target = targetOf(el);
+    if (target) marks.push(MARKS.target(target));
     if (shape === "submit" || shape === "search") marks.push(MARKS.shape(shape));
     const floor = riskFloor(el, shape);
     if (floor !== "read") marks.push(MARKS.risk(floor));
