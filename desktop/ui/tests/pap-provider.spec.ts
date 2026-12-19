@@ -112,7 +112,9 @@ const NO_TWIN = new Set(["IdList", "U32List", "RelationList", "ParamValue", "Hel
 /** Proto fields with no JSON twin: the page sends strings inline, so the
  * string table (new_strings) is the host's alone, and a test build of the
  * host stamps its idle frames itself (test_sent_unix_us, Task 30). */
-const HOST_ONLY = new Set(["new_strings", "test_sent_unix_us"]);
+// site_ref: a web document's site, set only by the helper from what the
+// browser reports (Task 44a); a page never names its own.
+const HOST_ONLY = new Set(["new_strings", "test_sent_unix_us", "site_ref"]);
 /** Fields a page frame (Pap*Frame) has beside its body: header fields. */
 const FRAME_HEADER = new Set(["seq", "kind"]);
 
