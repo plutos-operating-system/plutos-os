@@ -421,7 +421,7 @@ browser_stop
 # ---- list_failure_is_shown
 NOTICE="The tracker list couldn't be loaded; tracking prevention is still on."
 printf '%s\n' '[{"trigger": {"url-filter": "x"}, "action": {"type": "redirect", "redirect": {"url": "https://e.example/"}}}]' >"$TMP/bad.json"
-PIKKO_BROWSER_FILTERS="$TMP/bad.json" browser_start browser6.log "$SITE/echo?from=n"
+BROWSER="$AS_BROWSER" PIKKO_BROWSER_FILTERS="$TMP/bad.json" browser_start browser6.log "$SITE/echo?from=n"
 rig_wait '[ -n "$(request_from n)" ]' 60 || { echo "with a refused list, the page never loaded" >&2; exit 1; }
 grep -q "pikko-browser: tracker list refused" "$TMP/browser6.log" || { echo "the bad list was not refused" >&2; exit 1; }
 sleep 2
