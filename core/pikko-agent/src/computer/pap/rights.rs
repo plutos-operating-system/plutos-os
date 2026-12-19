@@ -176,6 +176,13 @@ pub struct Gated {
     /// Sites on screen (as people read them) whose first-use question has
     /// no answer yet.
     pub waiting_sites: Vec<String>,
+    /// Browsers on screen whose read found no page at all (its page lives
+    /// where the reader can't see): nobody can tell which site it shows, so
+    /// the window is blacked out in pictures and its title is gone.
+    pub unknown_sites: Vec<String>,
+    /// A browser's window was read (a picture step then reads again just
+    /// before its capture, so a page that moved on is judged anew).
+    pub browsers: bool,
     /// A window that must be blacked out has no place: the step can't hide
     /// it, so the session stops in plain words.
     pub cant_hide: bool,
@@ -435,6 +442,8 @@ impl PapRights {
                 decided: BTreeMap::new(),
                 waiting: Vec::new(),
                 waiting_sites: Vec::new(),
+                unknown_sites: Vec::new(),
+                browsers: false,
                 cant_hide: false,
             };
         }
@@ -445,6 +454,8 @@ impl PapRights {
         let mut decided: BTreeMap<String, u8> = BTreeMap::new();
         let mut waiting: Vec<String> = Vec::new();
         let mut waiting_sites: Vec<String> = Vec::new();
+        let mut unknown_sites: Vec<String> = Vec::new();
+        let mut browsers = false;
         let mut reading: Vec<String> = Vec::new();
         let mut reading_sites: BTreeMap<String, String> = BTreeMap::new();
         // Each browser page's rights (its site's, within its browser's), by
@@ -523,7 +534,23 @@ impl PapRights {
                         }
                         // A browser's pages: each by its site too (Task 44a).
                         if !hidden_whole && r.contains(Rights::SEE) && is_browser(app) {
-                            for (doc, site) in top_documents(m, w.id) {
+                            browsers = true;
+                            let pages = top_documents(m, w.id);
+                            // No page found at all: nobody can tell which
+                            // site it shows (fail closed).
+                            // RED: switched off until the next commit.
+                            if pages.is_empty() && pages.len() == 1 {
+                                push(&mut unknown_sites, app);
+                                untitled.insert(w.id);
+                                if blacked.insert(w.id) {
+                                    push(&mut hidden, app);
+                                    match w.bounds {
+                                        Some(b) => blackout.push(b),
+                                        None => cant_hide = true,
+                                    }
+                                }
+                            }
+                            for (doc, site) in pages {
                                 let site = site.as_deref().and_then(Site::parse);
                                 let eff = match &site {
                                     // No site (no address, not https):
@@ -591,6 +618,8 @@ impl PapRights {
             decided,
             waiting,
             waiting_sites,
+            unknown_sites,
+            browsers,
             cant_hide,
         }
     }

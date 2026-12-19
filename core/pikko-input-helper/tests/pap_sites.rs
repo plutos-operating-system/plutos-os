@@ -20,10 +20,12 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use pap::bridge::{BridgeCtx, BridgeRead, Caps, bridge_windows};
-use pap::bridge_act::{BridgeBus, BridgeJob, BridgeRate, BusDone, Call, Gate, act, run};
+use pap::bridge_act::{
+    BridgeBus, BridgeJob, BridgeRate, BusDone, Call, Gate, act, page_is_still, run,
+};
 use pap::desktop::{Desktop, View};
 use pap::ids::IdAlloc;
-use pap::invoke::{Decided, NO_ACT_SITE_WORDS, site_refusal};
+use pap::invoke::{Decided, NO_ACT_SITE_WORDS, SiteVerdict, UNKNOWN_SITE_WORDS, site_refusal};
 use pap::serve::serve;
 use pap_schema::decode_frame;
 use pap_tree::{Mirror, Node, NodeValue, RectI, Risk, Role, Shape, States};
@@ -81,6 +83,13 @@ fn el(role: &str, name: &str, states: &[&str], y: i32, kids: Value) -> Value {
 /// A browser: its tab, its address bar, and the page (`url`, none for
 /// None) with a button, a field and a frame of `frame_url`.
 fn browser(url: Option<&str>, frame_url: Option<&str>) -> String {
+    browser_at(url, ADDRESS.trim_start_matches("https://"), frame_url, true)
+}
+
+/// As `browser`, its address bar showing `bar`; with `shown` false the page
+/// is a background tab's (not showing). Beside its own tab (selected) there
+/// is a background tab of another site, "Bank - Statements".
+fn browser_at(url: Option<&str>, bar: &str, frame_url: Option<&str>, shown: bool) -> String {
     let mut field = el(
         "entry",
         "Search mail",
@@ -122,10 +131,15 @@ fn browser(url: Option<&str>, frame_url: Option<&str>) -> String {
         100,
         json!([frame_doc]),
     );
+    let page_states: &[&str] = if shown {
+        &["sensitive", "showing"]
+    } else {
+        &["sensitive"]
+    };
     let mut page = el(
         "document web",
         TITLE,
-        &["sensitive", "showing"],
+        page_states,
         20,
         json!([compose, field, frame]),
     );
@@ -133,9 +147,16 @@ fn browser(url: Option<&str>, frame_url: Option<&str>) -> String {
         page["doc_url"] = json!(u);
     }
     let mut address = el("entry", "Address", &["editable", "sensitive"], 0, json!([]));
-    address["value"] = json!(ADDRESS.trim_start_matches("https://"));
-    let tab = el("page tab", TITLE, &["sensitive"], 0, json!([]));
-    let tabs = el("page tab list", "", &["sensitive"], 0, json!([tab]));
+    address["value"] = json!(bar);
+    let tab = el("page tab", TITLE, &["sensitive", "selected"], 0, json!([]));
+    let other = el(
+        "page tab",
+        "Bank - Statements",
+        &["sensitive"],
+        0,
+        json!([]),
+    );
+    let tabs = el("page tab list", "", &["sensitive"], 0, json!([tab, other]));
     json!({"apps": [{"name": "Firefox", "pid": 7, "root": {
         "role": "application", "name": "Firefox", "states": [], "extents": null,
         "children": [{
@@ -394,6 +415,155 @@ fn a_page_in_an_app_that_is_no_browser_is_the_app() {
     );
 }
 
+#[test]
+fn the_whole_address_never_leaves_the_helper() {
+    // The address bar keeps the host of a page that may be read, and loses
+    // everything else: for a refused site, a page with no site, a page with
+    // no address, and a host in another alphabet.
+    let bar = |nodes: &[Node]| {
+        nodes
+            .iter()
+            .find(|n| n.name == "Address")
+            .and_then(|n| n.value_text().map(str::to_string))
+    };
+    let leaks = |nodes: &[Node]| {
+        strings(nodes)
+            .into_iter()
+            .filter(|s| s.contains("token=SECRET") || s.contains("/inbox/42") || s.contains("/x?"))
+            .collect::<Vec<_>>()
+    };
+    let allowed = read(&browser(Some(ADDRESS), None), Some(&sites(&[(MAIL, YES)])));
+    assert_eq!(bar(&allowed).as_deref(), Some("mail.example.com"));
+    assert!(leaks(&allowed).is_empty(), "{:?}", leaks(&allowed));
+    let refused = read(&browser(Some(ADDRESS), None), Some(&sites(&[])));
+    assert_eq!(bar(&refused), None);
+    assert!(leaks(&refused).is_empty());
+    for (url, shown) in [
+        (
+            Some("http://mail.example.com/inbox/42?token=SECRET"),
+            "mail.example.com/inbox/42?token=SECRET",
+        ),
+        (
+            Some("file:///home/me/inbox/42?token=SECRET"),
+            "file:///home/me/inbox/42?token=SECRET",
+        ),
+        (
+            Some("data:text/html,<b>token=SECRET</b>"),
+            "data:text/html,<b>token=SECRET</b>",
+        ),
+        (None, "mail.example.com/inbox/42?token=SECRET"),
+    ] {
+        let nodes = read(
+            &browser_at(url, shown, None, true),
+            Some(&sites(&[(MAIL, YES)])),
+        );
+        assert_eq!(bar(&nodes), None, "{url:?}");
+        assert!(leaks(&nodes).is_empty(), "{url:?}: {:?}", leaks(&nodes));
+    }
+    // A host the browser shows in its own alphabet, its address in ASCII.
+    let idn = "https://xn--bcher-kva.de/x?token=SECRET";
+    let given = sites(&[("https://bücher.de", YES)]);
+    let nodes = read(
+        &browser_at(Some(idn), "bücher.de/x?token=SECRET", None, true),
+        Some(&given),
+    );
+    assert_eq!(page(&nodes).site.as_deref(), Some("https://bücher.de"));
+    assert_eq!(bar(&nodes).as_deref(), Some("bücher.de"));
+    assert!(leaks(&nodes).is_empty(), "{:?}", leaks(&nodes));
+    let nodes = read(
+        &browser_at(Some(idn), "bücher.de/x?token=SECRET", None, true),
+        Some(&sites(&[])),
+    );
+    assert_eq!(bar(&nodes), None);
+    assert!(leaks(&nodes).is_empty());
+}
+
+#[test]
+fn a_background_tab_is_never_read() {
+    // Only the page shown is read: a background tab's page is closed with no
+    // site (nobody is asked about it), and no other tab keeps its title.
+    let nodes = read(
+        &browser_at(Some(ADDRESS), "mail.example.com", None, false),
+        Some(&sites(&[(MAIL, YES)])),
+    );
+    let p = page(&nodes);
+    assert!(p.states.contains(States::HIDDEN) && p.site.is_none());
+    assert!(!has_name(&nodes, "Compose"));
+    let nodes = read(&browser(Some(ADDRESS), None), Some(&sites(&[(MAIL, YES)])));
+    assert!(
+        !has_name(&nodes, "Bank - Statements"),
+        "a background tab's title"
+    );
+    assert!(
+        has_name(&nodes, TITLE),
+        "the page shown keeps its tab's title"
+    );
+}
+
+/// An Epiphany-like browser: its page lives in another process, on another
+/// bus the read never follows, so no page is found in its window.
+fn epiphany() -> (String, CompWindow) {
+    let mut bar = el(
+        "entry",
+        "Address",
+        &["editable", "sensitive", "showing"],
+        0,
+        json!([]),
+    );
+    bar["value"] = json!("mail.example.com/inbox/42?token=SECRET");
+    let json = json!({"apps": [
+        {"name": "Web", "pid": 8, "root": {
+            "role": "application", "name": "Web", "states": [], "extents": null,
+            "children": [{
+                "role": "frame", "name": format!("{TITLE} - Web"),
+                "states": ["sensitive", "showing"],
+                "extents": {"x": 0, "y": 0, "width": 480, "height": 360},
+                "children": [bar, {"ref": {"app": 1, "path": "/0/0"}}]
+            }]
+        }},
+        {"name": "WebKitWebProcess", "pid": 9, "root": {
+            "role": "application", "name": "WebKitWebProcess", "states": [], "extents": null,
+            "children": [el("document web", TITLE, &["sensitive", "showing"], 40, json!([]))]
+        }}
+    ]})
+    .to_string();
+    let w = CompWindow {
+        id: 6,
+        pid: 8,
+        app_id: "org.gnome.Epiphany".into(),
+        title: format!("{TITLE} - Web"),
+        ..firefox_window()
+    };
+    (json, w)
+}
+
+#[test]
+fn a_browser_whose_page_isnt_found_shows_no_address() {
+    let (json, w) = epiphany();
+    let reader = FixtureAtspi::from_json(&json).expect("fixture");
+    let windows = [w];
+    let mut tree = AtspiTree::new(reader, windows.to_vec());
+    let never_show = NeverShow::default();
+    let given = sites(&[(MAIL, YES)]);
+    let mut cx = BridgeCtx::new(&never_show, SCREENS).with_sites(Some(&given));
+    let mut ids = IdAlloc::new();
+    let web = |pid: i32| (pid == 8).then(|| "org.gnome.Epiphany".to_string());
+    let out = bridge_windows(Some(&mut tree), &windows, &web, &mut ids, &mut cx);
+    let BridgeRead::Read(nodes, _) = &out[0].1 else {
+        panic!("not read: {out:?}");
+    };
+    assert!(
+        nodes.iter().all(|n| n.role != Role::RootWebArea),
+        "no page reached"
+    );
+    let all = strings(nodes);
+    assert!(
+        !all.iter()
+            .any(|s| s.contains("token=SECRET") || s.contains("inbox")),
+        "{all:?}"
+    );
+}
+
 // ---- the desktop tree ---------------------------------------------------------
 
 fn desktop_read(d: &mut Desktop, json: &str) -> (Mirror, Vec<Vec<u8>>) {
@@ -466,7 +636,7 @@ fn sent(page_site: Option<&str>, hidden: bool, focus: u64) -> Mirror {
             w: 400,
             h: 300,
         }),
-        children: if hidden { vec![] } else { vec![4] },
+        children: if hidden { vec![] } else { vec![4, 6] },
         ..Node::new(3, Role::RootWebArea)
     };
     let mut nodes = vec![
@@ -488,6 +658,12 @@ fn sent(page_site: Option<&str>, hidden: bool, focus: u64) -> Mirror {
         page_node,
         Node {
             name: "Address".into(),
+            bounds: Some(RectI {
+                x: 100,
+                y: 50,
+                w: 480,
+                h: 20,
+            }),
             ..Node::new(5, Role::TextInput)
         },
     ];
@@ -496,7 +672,51 @@ fn sent(page_site: Option<&str>, hidden: bool, focus: u64) -> Mirror {
             name: "Compose".into(),
             ..Node::new(4, Role::Button)
         });
+        // Another site's frame inside the page (a payment form): closed.
+        nodes.push(Node {
+            name: "Part of this page belongs to pay.example.net".into(),
+            states: States::HIDDEN,
+            bounds: Some(RectI {
+                x: 300,
+                y: 300,
+                w: 100,
+                h: 50,
+            }),
+            ..Node::new(6, Role::RootWebArea)
+        });
     }
+    Mirror::from_tree(1, 1, nodes, Some(focus))
+}
+
+/// The same browser window, its read having found no page (Epiphany's).
+fn sent_without_page(focus: u64) -> Mirror {
+    let nodes = vec![
+        Node {
+            children: vec![2],
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            key: Some(format!("window.{FIREFOX}")),
+            children: vec![5],
+            bounds: Some(RectI {
+                x: 100,
+                y: 50,
+                w: 480,
+                h: 360,
+            }),
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            name: "Address".into(),
+            bounds: Some(RectI {
+                x: 100,
+                y: 50,
+                w: 480,
+                h: 20,
+            }),
+            ..Node::new(5, Role::TextInput)
+        },
+    ];
     Mirror::from_tree(1, 1, nodes, Some(focus))
 }
 
@@ -505,30 +725,42 @@ fn site_never_has_more_than_its_browser() {
     let windows = [firefox_window()];
     let window_of = |id: u64| (id == 2).then_some(5u32);
     let on_page = Some(Point { x: 200.0, y: 200.0 });
+    let on_frame = Some(Point { x: 320.0, y: 320.0 });
     let on_bar = Some(Point { x: 105.0, y: 55.0 });
-    let refusal = |m: &Mirror, at: Option<Point>, given: &HashMap<String, u8>| {
+    let verdict = |m: &Mirror, at: Option<Point>, given: &HashMap<String, u8>| {
         site_refusal(&windows, at, &[m], &window_of, Some(given), &scope)
     };
+    let recheck = SiteVerdict::Recheck {
+        page: 3,
+        site: MAIL.into(),
+    };
+    let no = SiteVerdict::Refuse(NO_ACT_SITE_WORDS);
     let m = sent(Some(MAIL), false, 4);
-    // The site may be used: a click on the page lands.
-    assert_eq!(refusal(&m, on_page, &sites(&[(MAIL, YES)])), None);
+    // The site may be used: a click on the page lands, once its address is
+    // read again; keys to its focus too.
+    assert_eq!(verdict(&m, on_page, &sites(&[(MAIL, YES)])), recheck);
+    assert_eq!(verdict(&m, None, &sites(&[(MAIL, YES)])), recheck);
+    // Another site's frame inside it is never the page's.
+    assert_eq!(verdict(&m, on_frame, &sites(&[(MAIL, YES)])), no);
     // Seen and read but not used, or never answered: nothing lands there.
     for given in [sites(&[(MAIL, 1 | 2)]), sites(&[])] {
-        assert_eq!(refusal(&m, on_page, &given), Some(NO_ACT_SITE_WORDS));
+        assert_eq!(verdict(&m, on_page, &given), no);
         // Keys go where the focus is: on the page, refused.
-        assert_eq!(refusal(&m, None, &given), Some(NO_ACT_SITE_WORDS));
+        assert_eq!(verdict(&m, None, &given), no);
         // The browser's own parts are the browser's (its rights decide).
-        assert_eq!(refusal(&m, on_bar, &given), None);
-        assert_eq!(refusal(&sent(Some(MAIL), false, 5), None, &given), None);
+        assert_eq!(verdict(&m, on_bar, &given), SiteVerdict::Fine);
+        assert_eq!(
+            verdict(&sent(Some(MAIL), false, 5), None, &given),
+            SiteVerdict::Fine
+        );
     }
     // A closed page: refused, and keys too when the focus can't be told.
     let closed = sent(Some(MAIL), true, 2);
-    assert_eq!(
-        refusal(&closed, on_page, &sites(&[])),
-        Some(NO_ACT_SITE_WORDS)
-    );
-    assert_eq!(refusal(&closed, None, &sites(&[])), Some(NO_ACT_SITE_WORDS));
-    // A browser window no tree read: refused.
+    assert_eq!(verdict(&closed, on_page, &sites(&[])), no);
+    assert_eq!(verdict(&closed, None, &sites(&[])), no);
+    // A browser window no tree read, or whose read found no page: refused,
+    // but at its own controls.
+    let unknown = SiteVerdict::Refuse(UNKNOWN_SITE_WORDS);
     assert_eq!(
         site_refusal(
             &windows,
@@ -538,8 +770,45 @@ fn site_never_has_more_than_its_browser() {
             Some(&sites(&[(MAIL, YES)])),
             &scope
         ),
-        Some(NO_ACT_SITE_WORDS)
+        unknown
     );
+    let lost = sent_without_page(2);
+    assert_eq!(verdict(&lost, on_page, &sites(&[(MAIL, YES)])), unknown);
+    assert_eq!(verdict(&lost, None, &sites(&[(MAIL, YES)])), unknown);
+    assert_eq!(
+        verdict(&lost, on_bar, &sites(&[(MAIL, YES)])),
+        SiteVerdict::Fine
+    );
+    assert_eq!(
+        verdict(&sent_without_page(5), None, &sites(&[])),
+        SiteVerdict::Fine
+    );
+}
+
+#[test]
+fn raw_input_rechecks_the_site_just_before() {
+    // A page judged on mail.example.com that has moved on since: its
+    // address is read again, and the input doesn't go.
+    let mut reader = FixtureAtspi::from_json(&browser(Some(ADDRESS), None)).expect("fixture");
+    let doc = reader.find("document web", TITLE).unwrap();
+    assert_eq!(
+        page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)),
+        Ok(true)
+    );
+    reader.edit(&doc, false, |raw| {
+        raw.doc_url = Some("https://evil.example/".into())
+    });
+    assert_eq!(
+        page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)),
+        Ok(false)
+    );
+    reader.edit(&doc, false, |raw| raw.doc_url = None);
+    assert_eq!(
+        page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)),
+        Ok(false)
+    );
+    reader.hang(&doc);
+    assert!(page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)).is_err());
 }
 
 /// A stand-in for the live side of a bridge action: the browser has `act`,

@@ -150,8 +150,9 @@ pub struct NeverShow {
     /// A window whose title contains any of these (any capitals) is hidden,
     /// and so is a private browser window in any language (`private_titles`).
     pub title_words: Vec<String>,
-    /// Sites never read (Task 44a), as `pap_tree::Site` writes them:
-    /// password managers' web pages, and the file's `sites`. Their pages
+    /// Sites never read (Task 44a), as `pap_tree::Site` writes them: the
+    /// file's `sites` (exact). The built-in password managers' pages, and
+    /// every site under them, are always added (`hides_site`). Their pages
     /// are closed whole and can't be granted anything.
     pub sites: Vec<String>,
 }
@@ -183,10 +184,8 @@ impl Default for NeverShow {
             .map(String::from)
             .to_vec(),
             title_words: vec!["Private".into(), "Incognito".into()],
-            sites: pap_tree::NEVER_SHOW_SITES
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+            // The person's own; the built-in ones are `pap_tree`'s.
+            sites: Vec::new(),
         }
     }
 }
@@ -230,7 +229,7 @@ impl NeverShow {
 
     /// Whether `site` (as `pap_tree::Site` writes it) is never read.
     pub fn hides_site(&self, site: &str) -> bool {
-        self.sites.iter().any(|s| s == site)
+        pap_tree::never_shown_builtin(site) || self.sites.iter().any(|s| s == site)
     }
 
     pub fn hides_app_name(&self, name: &str) -> bool {

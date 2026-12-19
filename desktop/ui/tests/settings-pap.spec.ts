@@ -136,7 +136,12 @@ test("sites_are_listed_under_their_browser_and_changed_like_apps", async ({ page
   // Keyed by its host for the assistant to read.
   await expect(mail.getByRole("switch", { name: "See", exact: true })).toHaveAttribute(
     "data-pap-key",
-    "settings.ai.pap.site.mail.example.com.see",
+    "settings.ai.pap.site.https___mail.example.com.see",
+  );
+  // http and https on the same host and port are two keys.
+  await expect(others.getByRole("switch", { name: "See", exact: true })).toHaveAttribute(
+    "data-pap-key",
+    "settings.ai.pap.site.http___localhost_8080.see",
   );
   // A switch is one call, the site for the id, as for an app.
   await setReply(page, "ai_pap_set", withSites);

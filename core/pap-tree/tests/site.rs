@@ -86,18 +86,75 @@ fn mixed_alphabet_host_is_shown_as_ascii() {
     let s = Site::from_url("https://\u{430}pple.com/login").unwrap();
     assert_eq!(s.as_str(), "https://xn--pple-43d.com");
     assert_eq!(s.host(), "xn--pple-43d.com");
-    assert!(s.as_str().is_ascii());
-    // The same site whether the browser sends it in letters or as ASCII.
-    assert_eq!(
-        Site::from_url("https://b\u{fc}cher.de/"),
-        Site::from_url("https://xn--bcher-kva.de/")
-    );
-    assert_eq!(
-        site("https://\u{43f}\u{440}\u{438}\u{43c}\u{435}\u{440}.example/").as_deref(),
-        Some("https://xn--e1afmkfd.example")
-    );
+    // The browser may send it either way: the same site.
+    assert_eq!(Site::from_url("https://xn--pple-43d.com/"), Some(s));
     // Letters that aren't letters (a slash look-alike) make no site.
     assert_eq!(site("https://mail\u{2215}example.com/"), None);
+    // An "xn--" label that doesn't decode is no site either.
+    assert_eq!(site("https://xn--!!.com/"), None);
+}
+
+#[test]
+fn a_host_in_one_alphabet_is_shown_in_it() {
+    // Design 6.1: only a mix of alphabets is shown as ASCII.
+    let s = Site::from_url("https://xn--bcher-kva.de/x?y=1").unwrap();
+    assert_eq!(s.as_str(), "https://bücher.de");
+    assert_eq!(s.ascii_host(), "xn--bcher-kva.de");
+    assert_eq!(Site::from_url("https://BÜCHER.de/"), Some(s));
+    assert_eq!(
+        site("https://\u{43f}\u{440}\u{438}\u{43c}\u{435}\u{440}.example/").as_deref(),
+        Some("https://пример.example")
+    );
+    assert_eq!(
+        site("https://xn--e1afmkfd.xn--p1ai/").as_deref(),
+        Some("https://пример.рф")
+    );
+    let tamil = Site::from_url("https://\u{b87}\u{bb2}\u{b99}\u{bcd}\u{b95}\u{bc8}.in/").unwrap();
+    assert_eq!(
+        tamil.host(),
+        "\u{b87}\u{bb2}\u{b99}\u{bcd}\u{b95}\u{bc8}.in"
+    );
+    // Written in its one form, it reads back as itself.
+    assert_eq!(
+        Site::parse("https://bücher.de").map(|s| s.ascii_host().to_string()),
+        Some("xn--bcher-kva.de".into())
+    );
+    assert!(
+        Site::parse("https://xn--bcher-kva.de").is_none(),
+        "not its one form"
+    );
+}
+
+#[test]
+fn a_site_is_at_most_255_bytes() {
+    // 255 bytes: a site; one more: none (never read, never asked about).
+    let label = |n: usize| "a".repeat(n);
+    let host = |len: usize| {
+        // Labels of 63 letters and dots, to `len` bytes.
+        let mut parts = Vec::new();
+        let mut left = len;
+        while left > 0 {
+            let take = left.min(63);
+            parts.push(label(take));
+            left -= take;
+            left = left.saturating_sub(1);
+        }
+        parts.join(".")
+    };
+    let fits = format!("https://{}", host(255 - "https://".len()));
+    assert_eq!(fits.len(), 255);
+    assert_eq!(
+        site(&format!("{fits}/path")).as_deref(),
+        Some(fits.as_str())
+    );
+    let over = format!("https://{}", host(246));
+    assert_eq!(over.len(), 254);
+    assert!(
+        site(&format!("{over}:8443/")).is_none(),
+        "the port makes it 259 bytes"
+    );
+    assert!(site(&format!("https://{}/", host(248))).is_none());
+    assert_eq!(pap_tree::MAX_SITE_BYTES, 255);
 }
 
 #[test]

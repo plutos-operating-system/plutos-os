@@ -1001,8 +1001,10 @@ pub enum Response {
     /// With `site` (Task 44a), the person let Plutos read and use that site
     /// (`https://mail.example.com`, as the browser reported it) in browser
     /// `app_id`: the shell keeps it under `[sites]`. A site never has more
-    /// rights than its browser. An older shell ignores the field and takes
-    /// it as the browser's own grant, which the browser already has.
+    /// rights than its browser. An older shell would ignore the field and
+    /// take it as a grant to the browser itself, which could raise a browser
+    /// that may only be read; agentd and the shell ship together, so none
+    /// meets the other.
     PapGrant {
         app_id: String,
         rights: u8,

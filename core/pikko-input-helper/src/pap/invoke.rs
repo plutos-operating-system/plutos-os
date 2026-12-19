@@ -952,14 +952,32 @@ fn refusal_at(
     hit.then_some(SEE_ONLY_WORDS)
 }
 
-/// Why no click or keystroke of a text-loop session may land at `at` (None
-/// for keys: the focused window's focus) on a browser's page (Task 44a):
-/// the page there is closed, or its site isn't decided with `act` in
-/// `sites`. Told by `sent`, the trees sent (newest first) and `window_of`,
-/// which compositor window a tree's window node is. Fail closed: a browser
-/// window no tree read, a closed page with no place, and keys whose focus
-/// isn't known to be outside every such page are refused. None for any
-/// other window, and when every page there may be used.
+/// What the site rules say of a click or keystroke of a text-loop session
+/// (Task 44a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SiteVerdict {
+    /// Not on a browser's page: the other rules decide.
+    Fine,
+    /// Refused, in these words.
+    Refuse(&'static str),
+    /// It lands on (or types into) page node `page`, whose site `site` may
+    /// be used: the page's address is read again just before, and the input
+    /// goes only if it is still that site.
+    Recheck { page: u64, site: String },
+}
+
+/// The site rules for a click at `at` (None for keys: the focused window's
+/// focus) of a text-loop session (Task 44a), told by `sent` (the trees sent,
+/// newest first), `window_of` (which compositor window a tree's window node
+/// is) and `sites` (the sites' rights decided). In a browser's window:
+/// - a closed page, a page whose site has no `act`, and a closed frame
+///   inside an open page (another site's) are refused;
+/// - a window no tree read, and one whose read found no page at all (its
+///   page lives where the reader can't see, as WebKit's), are refused
+///   except at the browser's own controls ("can't tell which website");
+/// - keys go only to a focus known to be in the window, and outside every
+///   refused part;
+/// - a page that may be used is to be checked again ([`SiteVerdict::Recheck`]).
 pub fn site_refusal(
     windows: &[CompWindow],
     at: Option<Point>,
@@ -967,12 +985,14 @@ pub fn site_refusal(
     window_of: &dyn Fn(u64) -> Option<u32>,
     sites: Option<&Decided>,
     scope_of: &dyn Fn(i32) -> Option<String>,
-) -> Option<&'static str> {
-    let w = window_at(windows, at)?;
+) -> SiteVerdict {
+    let Some(w) = window_at(windows, at) else {
+        return SiteVerdict::Fine;
+    };
     let browser = pap_tree::is_browser(&w.app_id)
         || scope_of(w.pid).is_some_and(|a| pap_tree::is_browser(&a));
     if !browser {
-        return None;
+        return SiteVerdict::Fine;
     }
     // The newest tree that read the window.
     let found = sent.iter().find_map(|m| {
@@ -982,8 +1002,10 @@ pub fn site_refusal(
         Some((*m, win))
     });
     let Some((m, win)) = found else {
-        return Some(NO_ACT_SITE_WORDS);
+        return SiteVerdict::Refuse(UNKNOWN_SITE_WORDS);
     };
+    let is_page =
+        |n: &Node| matches!(n.role, Role::RootWebArea | Role::Document) || n.site.is_some();
     let may = |n: &Node| {
         !n.states.contains(States::HIDDEN)
             && n.site.as_deref().is_some_and(|s| {
@@ -992,73 +1014,140 @@ pub fn site_refusal(
                     .is_some_and(|r| u32::from(*r) & ACT != 0)
             })
     };
-    // The window's pages: the first document on each path down.
+    // The window's pages (the first document on each path down), and inside
+    // an open one, every closed frame.
     let mut blocked: Vec<u64> = Vec::new();
+    let mut open: Vec<u64> = Vec::new();
     let mut seen = HashSet::new();
-    let mut stack: Vec<u64> = m.node(win).map(|n| n.children.clone()).unwrap_or_default();
-    while let Some(id) = stack.pop() {
+    let mut stack: Vec<(u64, bool)> = m
+        .node(win)
+        .map(|n| n.children.iter().map(|c| (*c, false)).collect())
+        .unwrap_or_default();
+    while let Some((id, inside)) = stack.pop() {
         if !seen.insert(id) {
             continue;
         }
         let Some(n) = m.node(id) else { continue };
-        let page = matches!(
-            n.role,
-            pap_tree::Role::RootWebArea | pap_tree::Role::Document
-        ) || n.site.is_some();
-        if page {
-            if !may(n) {
+        // RED: switched off until the next commit.
+        if inside {
+            if is_page(n) && n.states.contains(States::HIDDEN) && n.id == u64::MAX {
+                blocked.push(id);
+                continue;
+            }
+        } else if is_page(n) {
+            if may(n) {
+                open.push(id);
+                stack.extend(n.children.iter().map(|c| (*c, true)));
+            } else {
                 blocked.push(id);
             }
             continue;
         }
-        stack.extend(n.children.iter().copied());
+        stack.extend(n.children.iter().map(|c| (*c, inside)));
     }
-    if blocked.is_empty() {
-        return None;
-    }
-    let refused = match at {
-        Some(p) => blocked.iter().any(|id| {
-            m.node(*id).is_none_or(|n| {
-                n.bounds.is_none_or(|b| {
-                    p.x >= f64::from(b.x)
-                        && p.x < f64::from(b.x) + f64::from(b.w)
-                        && p.y >= f64::from(b.y)
-                        && p.y < f64::from(b.y) + f64::from(b.h)
-                })
+    let within = |id: u64, p: Point| {
+        m.node(id).is_none_or(|n| {
+            n.bounds.is_none_or(|b| {
+                p.x >= f64::from(b.x)
+                    && p.x < f64::from(b.x) + f64::from(b.w)
+                    && p.y >= f64::from(b.y)
+                    && p.y < f64::from(b.y) + f64::from(b.h)
             })
-        }),
-        // Keys: only to a focus known to be in the window and outside
-        // every such page.
-        None => {
-            let parents: std::collections::HashMap<u64, u64> = m
-                .iter()
-                .flat_map(|p| p.children.iter().map(move |c| (*c, p.id)))
-                .collect();
-            let focus = m.focus().filter(|f| *f != win);
-            match focus {
-                None => true,
-                Some(f) => {
-                    let mut at = f;
-                    let mut in_window = false;
-                    let mut in_blocked = false;
-                    for _ in 0..=m.len() {
-                        in_blocked |= blocked.contains(&at);
-                        if at == win {
-                            in_window = true;
-                            break;
-                        }
-                        match parents.get(&at) {
-                            Some(p) => at = *p,
-                            None => break,
-                        }
-                    }
-                    !in_window || in_blocked
-                }
+        })
+    };
+    // RED: switched off until the next commit.
+    let _recheck = |page: u64| SiteVerdict::Recheck {
+        page,
+        site: m
+            .node(page)
+            .and_then(|n| n.site.clone())
+            .unwrap_or_default(),
+    };
+    let recheck = |_: u64| SiteVerdict::Fine;
+    // Each node's parent, for the focus.
+    let parents: std::collections::HashMap<u64, u64> = m
+        .iter()
+        .flat_map(|p| p.children.iter().map(move |c| (*c, p.id)))
+        .collect();
+    // The focus, the window's own, and the parts it is inside.
+    let focus_path = || -> Option<Vec<u64>> {
+        let f = m.focus().filter(|f| *f != win)?;
+        let mut path = vec![f];
+        let mut at = f;
+        for _ in 0..=m.len() {
+            if at == win {
+                return Some(path);
+            }
+            at = *parents.get(&at)?;
+            path.push(at);
+        }
+        None
+    };
+    // No page found at all: only the browser's own controls may be used.
+    // RED: switched off until the next commit.
+    if open.is_empty() && blocked.is_empty() && open.len() == 1 {
+        let chrome = match at {
+            Some(p) => m.iter().any(|n| {
+                n.id != win
+                    && pap_tree::is_control(n.role)
+                    && n.bounds.is_some()
+                    && within(n.id, p)
+                    && parents_reach(&parents, n.id, win)
+            }),
+            None => focus_path().is_some(),
+        };
+        return if chrome {
+            SiteVerdict::Fine
+        } else {
+            SiteVerdict::Refuse(UNKNOWN_SITE_WORDS)
+        };
+    }
+    match at {
+        Some(p) => {
+            if blocked.iter().any(|id| within(*id, p)) {
+                SiteVerdict::Refuse(NO_ACT_SITE_WORDS)
+            } else if let Some(page) = open.iter().copied().find(|id| within(*id, p)) {
+                recheck(page)
+            } else {
+                SiteVerdict::Fine
             }
         }
-    };
-    refused.then_some(NO_ACT_SITE_WORDS)
+        // Keys: only to a focus known to be in the window and outside every
+        // refused part; on an open page, checked again.
+        None => match focus_path() {
+            None if blocked.is_empty() && open.len() == 1 => recheck(open[0]),
+            None => SiteVerdict::Refuse(NO_ACT_SITE_WORDS),
+            Some(path) if path.iter().any(|id| blocked.contains(id)) => {
+                SiteVerdict::Refuse(NO_ACT_SITE_WORDS)
+            }
+            Some(path) => match path.iter().find(|id| open.contains(id)) {
+                Some(page) => recheck(*page),
+                None => SiteVerdict::Fine,
+            },
+        },
+    }
 }
+
+/// Whether `id` is under `top` (by `parents`).
+fn parents_reach(parents: &std::collections::HashMap<u64, u64>, id: u64, top: u64) -> bool {
+    let mut at = id;
+    for _ in 0..=parents.len() {
+        if at == top {
+            return true;
+        }
+        match parents.get(&at) {
+            Some(p) => at = *p,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// A browser window whose page the session can't place (Task 44a).
+pub const UNKNOWN_SITE_WORDS: &str =
+    "Plutos can't tell which website this is, so I didn't touch it.";
+/// A page that moved to another site since it was read (Task 44a).
+pub const SITE_CHANGED_WORDS: &str = "That page is on another site now, so I didn't touch it.";
 
 /// Every node of `m` that is see-only or under one.
 fn see_only_nodes(m: &Mirror) -> HashSet<u64> {

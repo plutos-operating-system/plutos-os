@@ -631,8 +631,8 @@ fn build_nodes<R: AtspiRead>(
     // The closed pages' titles and hosts, taken out of the window after;
     // the open pages' hosts, whose addresses are cut to them; and which
     // nodes are a page's own.
-    let mut scrub: Vec<(String, Option<String>)> = Vec::new();
-    let mut open_hosts: Vec<String> = Vec::new();
+    let mut scrub: Vec<(String, Vec<String>)> = Vec::new();
+    let mut open_hosts: Vec<(String, String)> = Vec::new();
     let mut paged: Vec<bool> = Vec::new();
     let mut full = false;
     while let Some((n, parent, page)) = queue.pop_front() {
@@ -672,7 +672,8 @@ fn build_nodes<R: AtspiRead>(
                 let inside = match doc {
                     Some(Doc::Open(p)) => {
                         node.site = Some(p.site.as_str().to_string());
-                        open_hosts.push(p.site.host().to_string());
+                        open_hosts
+                            .push((p.site.host().to_string(), p.site.ascii_host().to_string()));
                         Some(p)
                     }
                     Some(Doc::Closed { site, scrub: s }) => {
@@ -749,16 +750,25 @@ fn build_nodes<R: AtspiRead>(
             n.row_count = Some(u32::try_from(count).unwrap_or(u32::MAX));
         }
     }
-    for (title, host) in &scrub {
+    for (title, hosts) in &scrub {
         for n in nodes.iter_mut() {
-            scrub_node(n, title, host.as_deref());
+            scrub_node(n, title, hosts);
         }
     }
-    // The browser's own parts (the address bar) show an open page's site,
-    // never its whole address.
-    for host in &open_hosts {
-        for (n, _) in nodes.iter_mut().zip(&paged).filter(|(_, p)| !**p) {
-            cut_address(n, host);
+    // RED: switched off until the next commit.
+    if browser && nodes.is_empty() {
+        // The browser's own parts (the address bar) show an open page's
+        // site, never its whole address; with no open page, no address at
+        // all. A tab that isn't the one shown has no title (its site may be
+        // one the person never allowed).
+        for (n, p) in nodes.iter_mut().zip(&paged) {
+            if !*p {
+                chrome_address(n, &open_hosts);
+                if n.role == Role::Tab && !n.states.contains(States::SELECTED) {
+                    n.name.clear();
+                    n.description.clear();
+                }
+            }
         }
     }
     let window = nodes[0].id;
@@ -781,7 +791,7 @@ enum Doc {
     /// the window.
     Closed {
         site: Option<String>,
-        scrub: Option<(String, Option<String>)>,
+        scrub: Option<(String, Vec<String>)>,
     },
     /// A document of the page's own site, inside it: read as the page.
     Same,
@@ -804,17 +814,26 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
         };
     }
     let rights = site.as_ref().map_or(0, |s| cx.site_rights(s));
+    // Only the page shown is read (6.4): a background tab's page is closed,
+    // and not even its site is named (nobody is asked about it).
+    // RED: switched off until the next commit.
+    let shown = raw.states.iter().any(|s| s == "showing") || raw.doc_url.is_some();
     match site {
-        Some(site) if !never && rights & SITE_SEE != 0 => Doc::Open(Page {
+        Some(site) if shown && !never && rights & SITE_SEE != 0 => Doc::Open(Page {
             site,
             text: rights & SITE_SEE_TEXT != 0,
         }),
         site => {
             let title = label(&raw.name);
-            let host = site.as_ref().map(|s| s.host().to_string());
+            let hosts: Vec<String> = site
+                .iter()
+                .flat_map(|s| [s.host().to_string(), s.ascii_host().to_string()])
+                .collect();
             Doc::Closed {
-                site: site.filter(|_| !never).map(|s| s.as_str().to_string()),
-                scrub: (!title.trim().is_empty() || host.is_some()).then_some((title, host)),
+                site: site
+                    .filter(|_| shown && !never)
+                    .map(|s| s.as_str().to_string()),
+                scrub: (!title.trim().is_empty() || !hosts.is_empty()).then_some((title, hosts)),
             }
         }
     }
@@ -824,15 +843,16 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
 const SITE_SEE: u8 = 1;
 const SITE_SEE_TEXT: u8 = 2;
 
-/// Takes a closed page's `title` (and `host`) out of node `n`: a name that
-/// is the title or holds it (a title of four or more letters), and any name,
-/// description or value that holds the host. The closed page itself has
-/// none to take.
-fn scrub_node(n: &mut Node, title: &str, host: Option<&str>) {
+/// Takes a closed page's `title` (and its host, in both its forms) out of
+/// node `n`: a name that is the title or holds it (a title of four or more
+/// letters), and any name, description or value that holds the host. The
+/// closed page itself has none to take.
+fn scrub_node(n: &mut Node, title: &str, hosts: &[String]) {
     let title = title.trim();
     let shows = |s: &str| {
+        let lower = s.to_lowercase();
         (!title.is_empty() && (s == title || (title.chars().count() >= 4 && s.contains(title))))
-            || host.is_some_and(|h| s.to_lowercase().contains(h))
+            || hosts.iter().any(|h| lower.contains(h.as_str()))
     };
     if shows(&n.name) {
         n.name.clear();
@@ -845,21 +865,64 @@ fn scrub_node(n: &mut Node, title: &str, host: Option<&str>) {
     }
 }
 
-/// An open page's address in the browser's own node `n` (the address bar,
-/// a tooltip) is cut to its `host`: a value holding the host becomes the
-/// host, and a name or description holding the host and more goes.
-fn cut_address(n: &mut Node, host: &str) {
-    let more = |s: &str| {
-        let lower = s.to_lowercase();
-        lower.contains(host) && lower.trim() != host
-    };
-    if n.value_text().is_some_and(more) {
-        n.value = Some(NodeValue::Text(host.to_string()));
+/// Whether `s` looks like an address (or a part of one): a path, a query,
+/// a fragment or a scheme. A bare host ("mail.example.com") doesn't.
+fn address_like(s: &str) -> bool {
+    s.contains(['/', '?', '#', '\\']) || s.contains("://") || {
+        // A scheme ("data:", "file:"), not a port ("localhost:8080").
+        s.split_once(':')
+            .is_some_and(|(_, rest)| !rest.starts_with(|c: char| c.is_ascii_digit()))
     }
-    if more(&n.name) {
+}
+
+/// The browser's own node `n` (the address bar, a tooltip) never carries a
+/// page's address: a value that looks like one becomes the host of the
+/// open page it starts with (`open`: each host as shown and as the network
+/// writes it), else nothing; a name or description that looks like one, or
+/// holds an open page's host and more, goes.
+fn chrome_address(n: &mut Node, open: &[(String, String)]) {
+    let bare = |s: &str| {
+        let lower = s.trim().to_lowercase();
+        let lower = lower
+            .strip_prefix("https://")
+            .or_else(|| lower.strip_prefix("http://"))
+            .map(str::to_string)
+            .unwrap_or(lower);
+        lower
+            .strip_prefix("www.")
+            .map(str::to_string)
+            .unwrap_or(lower)
+    };
+    let host_of = |s: &str| {
+        let b = bare(s);
+        open.iter()
+            .find(|(shown, ascii)| {
+                [shown, ascii].iter().any(|h| {
+                    b.strip_prefix(h.as_str())
+                        .is_some_and(|r| r.is_empty() || r.starts_with(['/', '?', '#']))
+                })
+            })
+            .map(|(shown, _)| shown.clone())
+    };
+    if let Some(v) = n.value_text()
+        && address_like(v)
+    {
+        n.value = host_of(v).map(NodeValue::Text);
+    }
+    let goes = |s: &str| {
+        let lower = s.to_lowercase();
+        (address_like(s) && host_of(s).is_some())
+            || s.contains("://")
+            || open.iter().any(|(shown, ascii)| {
+                [shown, ascii]
+                    .iter()
+                    .any(|h| lower.contains(h.as_str()) && lower.trim() != h.as_str())
+            })
+    };
+    if goes(&n.name) {
         n.name.clear();
     }
-    if more(&n.description) {
+    if goes(&n.description) {
         n.description.clear();
     }
 }

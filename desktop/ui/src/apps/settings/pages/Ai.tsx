@@ -85,6 +85,14 @@ function isPap(r: unknown): r is AiPapReply {
   return typeof r === "object" && r !== null && Array.isArray((r as AiPapReply).apps);
 }
 
+/** A site's key part for the assistant: the whole site, scheme and port
+ * kept (http and https apart), anything but letters, digits, dots and dashes
+ * as "_". */
+function siteKey(site: AiPapSite): string {
+  // RED: switched off until the next commit.
+  return `site.${site.name}`;
+}
+
 /** A site's row as an app's (Task 44a): changed the same way, the site for
  * the id. */
 function siteRow(site: AiPapSite): AiPapApp {
@@ -169,7 +177,7 @@ function PapSites({
             class={site.never_shown ? "ai-pap-app ai-pap-site never" : "ai-pap-app ai-pap-site"}
             data-pap-omit={site.never_shown ? "" : undefined}
           >
-            <PapRow row={row} keyId={`site.${site.name}`} noteId={`ai-pap-site-${i}`} locked={locked(row)} onFlip={onFlip} />
+            <PapRow row={row} keyId={siteKey(site)} noteId={`ai-pap-site-${i}`} locked={locked(row)} onFlip={onFlip} />
           </li>
         );
       })}

@@ -226,16 +226,17 @@ pub struct SavedSite {
 
 /// The most sites the file holds.
 pub const MAX_SITES: usize = 4096;
-/// The longest site written (`https://`, a 253-byte host and a port).
-pub const MAX_SITE: usize = 270;
+/// The longest site written, in bytes (`pap_tree::MAX_SITE_BYTES`): a
+/// longer address has no site.
+pub const MAX_SITE: usize = 255;
 
 /// A site as a file or message may carry it: `https://` or `http://`
-/// then a host, ASCII, no spaces, at most [`MAX_SITE`] bytes. Only its
-/// shape: `pap_tree::Site::parse` is the full check.
+/// then a host (which may be in its own alphabet), no spaces or control
+/// characters, at most [`MAX_SITE`] bytes. Only its shape:
+/// `pap_tree::Site::parse` is the full check.
 pub fn valid_site_text(s: &str) -> bool {
     s.len() <= MAX_SITE
-        && s.is_ascii()
-        && !s.bytes().any(|b| b.is_ascii_control() || b == b' ')
+        && !s.chars().any(|c| c.is_control() || c.is_whitespace())
         && (s.strip_prefix("https://").is_some_and(|h| !h.is_empty())
             || s.strip_prefix("http://").is_some_and(|h| !h.is_empty()))
 }

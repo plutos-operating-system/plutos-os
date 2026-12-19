@@ -1402,13 +1402,13 @@ impl perform::Surface for Live<'_> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let sources = self.0.native.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(w) =
+        let refused = {
+            let sources = self.0.native.lock().unwrap_or_else(|e| e.into_inner());
             invoke::input_refusal_with(&list, &sources, at, decided.as_ref(), &proc_scope_app_id)
-        {
+        };
+        if let Some(w) = refused {
             return Ok(Some(w));
         }
-        drop(sources);
         // A text-loop session: a browser's page by its site (Task 44a).
         if decided.is_none() {
             return Ok(None);
@@ -1419,16 +1419,54 @@ impl perform::Surface for Live<'_> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let desktop = self.0.desktop.lock().unwrap_or_else(|e| e.into_inner());
-        let sent = desktop.sent_trees();
-        Ok(invoke::site_refusal(
-            &list,
-            at,
-            &sent,
-            &|id| desktop.window_of_node(id),
-            sites.as_ref(),
-            &proc_scope_app_id,
-        ))
+        let (verdict, doc) = {
+            let desktop = self.0.desktop.lock().unwrap_or_else(|e| e.into_inner());
+            let sent = desktop.sent_trees();
+            let v = invoke::site_refusal(
+                &list,
+                at,
+                &sent,
+                &|id| desktop.window_of_node(id),
+                sites.as_ref(),
+                &proc_scope_app_id,
+            );
+            let doc = match &v {
+                invoke::SiteVerdict::Recheck { page, .. } => desktop.atspi_object(*page),
+                _ => None,
+            };
+            (v, doc)
+        };
+        match verdict {
+            invoke::SiteVerdict::Fine => Ok(None),
+            invoke::SiteVerdict::Refuse(w) => Ok(Some(w)),
+            // The page may have moved to another site since the tree was
+            // read: its address now, just before the input (one call).
+            invoke::SiteVerdict::Recheck { site, .. } => {
+                let Some(doc) = doc else {
+                    return Ok(Some(invoke::SITE_CHANGED_WORDS));
+                };
+                let atspi = self.0.atspi.clone();
+                let still = tokio::task::spawn_blocking(move || {
+                    let mut slot = atspi.lock().unwrap_or_else(|e| e.into_inner());
+                    if slot.is_none() {
+                        *slot = ZbusAtspi::connect()
+                            .ok()
+                            .map(|r| AtspiTree::new(r, Vec::new()));
+                    }
+                    slot.as_mut().is_some_and(|tree| {
+                        bridge_act::page_is_still(
+                            tree.reader_mut(),
+                            &doc,
+                            &site,
+                            std::time::Duration::from_millis(300),
+                        ) == Ok(true)
+                    })
+                })
+                .await
+                .unwrap_or(false);
+                Ok((!still).then_some(invoke::SITE_CHANGED_WORDS))
+            }
+        }
     }
 }
 

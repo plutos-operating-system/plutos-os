@@ -64,10 +64,8 @@ impl Default for NeverShow {
         NeverShow {
             ids: BUILT_IN_IDS.map(String::from).to_vec(),
             names: BUILT_IN_NAMES.map(String::from).to_vec(),
-            sites: pap_tree::NEVER_SHOW_SITES
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+            // The person's own; the built-in ones are `pap_tree`'s.
+            sites: Vec::new(),
             all: false,
         }
     }
@@ -110,7 +108,7 @@ impl NeverShow {
     /// Whether `site` (as `pap_tree::Site` writes it) is never read. A
     /// list that couldn't be read hides every site.
     pub fn hides_site(&self, site: &str) -> bool {
-        self.all || self.sites.iter().any(|s| s == site)
+        self.all || pap_tree::never_shown_builtin(site) || self.sites.iter().any(|s| s == site)
     }
 
     /// Hides every app (the list couldn't be read).

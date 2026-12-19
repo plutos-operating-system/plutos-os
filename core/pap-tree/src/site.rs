@@ -7,10 +7,12 @@
 //! - Only `https`, and `http` or `https` on `localhost` for developers.
 //!   Never `data:`, `blob:`, files, the browser's own pages or a page with
 //!   no origin: those have no site, and a page with no site is never read.
-//! - The host is always ASCII: a host with letters outside ASCII (often a
-//!   look-alike, "аpple.com" with a Cyrillic "а") is shown as the browser
-//!   sends it on the network, `xn--pple-43d.com`, so it never looks like
-//!   another.
+//! - A label in one alphabet is shown in it (`пример.рф`, `bücher.de`); a
+//!   label that mixes alphabets (often a look-alike, "аpple" with a Cyrillic
+//!   "а") is shown as the browser sends it on the network, `xn--pple-43d`,
+//!   so it never looks like another (design 6.1).
+//! - A site is at most [`MAX_SITE_BYTES`] long; a longer one is no site (its
+//!   page is never read, and never asked about).
 //! - The full address (path, query, fragment, sign-in) is never kept.
 //!
 //! Browsers are told apart from other apps by their app id ([`is_browser`]):
@@ -20,11 +22,20 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// A site: `https://<ascii host>[:<port>]`, or the same with `http` for
+/// A site: `https://<host>[:<port>]`, or the same with `http` for
 /// `localhost`. Made only by [`Site::from_url`] or [`Site::parse`], so it is
 /// always in that one form.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Site(String);
+pub struct Site {
+    /// As written and shown: `https://bücher.de`.
+    shown: String,
+    /// The host (and port) as the network writes it: `xn--bcher-kva.de`.
+    ascii: String,
+}
+
+/// The longest site there is, in bytes (`https://`, host and port). A
+/// longer address has no site.
+pub const MAX_SITE_BYTES: usize = 255;
 
 /// The longest host kept (DNS's limit).
 const MAX_HOST: usize = 253;
@@ -75,86 +86,232 @@ impl Site {
                 Some(n)
             }
         };
-        let host = ascii_host(host)?;
-        let local = host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1";
+        let (ascii, shown) = host_forms(host)?;
+        let local = ascii == "localhost" || ascii.ends_with(".localhost") || ascii == "127.0.0.1";
         if scheme == "http" && !local {
             return None;
         }
         let usual = if scheme == "https" { 443 } else { 80 };
-        Some(Site(match port.filter(|p| *p != usual) {
-            Some(p) => format!("{scheme}://{host}:{p}"),
-            None => format!("{scheme}://{host}"),
-        }))
+        let port = port
+            .filter(|p| *p != usual)
+            .map_or(String::new(), |p| format!(":{p}"));
+        let site = Site {
+            shown: format!("{scheme}://{shown}{port}"),
+            ascii: format!("{ascii}{port}"),
+        };
+        // RED: switched off until the next commit.
+        let _ = MAX_SITE_BYTES;
+        Some(site)
     }
 
     /// A site already written in its one form (a saved file, a message):
     /// None for anything else.
     pub fn parse(s: &str) -> Option<Site> {
-        Site::from_url(s).filter(|site| site.0 == s)
+        Site::from_url(s).filter(|site| site.shown == s)
     }
 
     /// The site as written: `https://mail.example.com`.
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.shown
     }
 
     /// The site as people read it: the host, and its port if it has one
-    /// (`mail.example.com`, `localhost:8080`).
+    /// (`mail.example.com`, `localhost:8080`, `bücher.de`).
     pub fn host(&self) -> &str {
-        self.0.split_once("://").map_or(&self.0, |(_, h)| h)
+        self.shown.split_once("://").map_or(&self.shown, |(_, h)| h)
+    }
+
+    /// The host (and port) as the network writes it (`xn--bcher-kva.de`).
+    pub fn ascii_host(&self) -> &str {
+        &self.ascii
     }
 }
 
 impl std::fmt::Display for Site {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.shown)
     }
 }
 
-/// `host` in lower case and ASCII, every label checked; a label with
-/// letters outside ASCII is written as the network writes it (`xn--`).
-fn ascii_host(host: &str) -> Option<String> {
+/// `host` in lower case, every label checked: as the network writes it
+/// (ASCII, `xn--` labels), and as it is shown (a label in one alphabet in
+/// that alphabet, one that mixes them as `xn--`). An `xn--` label that
+/// doesn't decode is no host.
+fn host_forms(host: &str) -> Option<(String, String)> {
     if host.is_empty() || host.contains('%') {
         return None;
     }
-    let mut out: Vec<String> = Vec::new();
+    let mut ascii: Vec<String> = Vec::new();
+    let mut shown: Vec<String> = Vec::new();
     for label in host.split('.') {
         if label.is_empty() {
             return None;
         }
         let label: String = label.nfc().flat_map(char::to_lowercase).nfc().collect();
-        let ascii = if label.is_ascii() {
-            label
-        } else {
-            if !label
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '-' || is_combining_mark(c))
-            {
+        let (a, u) = if let Some(code) = label.strip_prefix("xn--") {
+            let chars = punydecode(code)?;
+            let u: String = chars.iter().collect();
+            if u.is_ascii() || u.nfc().collect::<String>() != u {
                 return None;
             }
+            (label.clone(), u)
+        } else if label.is_ascii() {
+            (label.clone(), label.clone())
+        } else {
             let chars: Vec<char> = label.chars().collect();
-            format!("xn--{}", punycode(&chars)?)
+            (format!("xn--{}", punycode(&chars)?), label.clone())
         };
-        let fine = ascii.len() <= MAX_LABEL
-            && ascii
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        let fine = a.len() <= MAX_LABEL
+            && a.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            && u.chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_' || is_combining_mark(c));
         if !fine {
             return None;
         }
-        out.push(ascii);
+        // RED: switched off until the next commit.
+        shown.push(if !u.is_ascii() && one_alphabet(&u) && u.is_empty() {
+            u
+        } else {
+            a.clone()
+        });
+        ascii.push(a);
     }
-    let host = out.join(".");
-    (host.len() <= MAX_HOST).then_some(host)
+    let ascii = ascii.join(".");
+    (ascii.len() <= MAX_HOST).then_some((ascii, shown.join(".")))
+}
+
+/// Whether every letter of `label` is of one alphabet (the Han, kana and
+/// Hangul of one language count as one). A letter of an alphabet not known
+/// here counts by its Unicode block.
+fn one_alphabet(label: &str) -> bool {
+    let mut seen: Option<u32> = None;
+    for c in label.chars() {
+        let Some(s) = alphabet(c) else { continue };
+        match seen {
+            None => seen = Some(s),
+            Some(t) if t == s => {}
+            Some(_) => return false,
+        }
+    }
+    true
+}
+
+/// The alphabet of a letter, None for digits, '-', '_' and marks.
+fn alphabet(c: char) -> Option<u32> {
+    let u = u32::from(c);
+    if c.is_ascii_digit() || c == '-' || c == '_' || is_combining_mark(c) {
+        return None;
+    }
+    Some(match u {
+        0x41..=0x5A | 0x61..=0x7A | 0xC0..=0x24F | 0x1E00..=0x1EFF => 1,
+        0x370..=0x3FF | 0x1F00..=0x1FFF => 2,
+        0x400..=0x52F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => 3,
+        0x530..=0x58F => 4,
+        0x590..=0x5FF => 5,
+        0x600..=0x6FF | 0x750..=0x77F | 0x8A0..=0x8FF => 6,
+        0x900..=0x97F => 7,
+        0x980..=0x9FF => 8,
+        0xA00..=0xA7F => 9,
+        0xA80..=0xAFF => 10,
+        0xB00..=0xB7F => 11,
+        0xB80..=0xBFF => 12,
+        0xC00..=0xC7F => 13,
+        0xC80..=0xCFF => 14,
+        0xD00..=0xD7F => 15,
+        0xD80..=0xDFF => 16,
+        0xE00..=0xE7F => 17,
+        0xE80..=0xEFF => 18,
+        0xF00..=0xFFF => 19,
+        0x10A0..=0x10FF => 20,
+        0x1200..=0x137F => 21,
+        0x1780..=0x17FF => 22,
+        // Han, kana and Hangul.
+        0x1100..=0x11FF
+        | 0x3040..=0x30FF
+        | 0x3130..=0x318F
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xAC00..=0xD7AF => 23,
+        // Unknown: an alphabet of its own each time.
+        // Not known here: its Unicode block (two blocks are two alphabets).
+        _ => 1000 + (u >> 7),
+    })
+}
+
+const BASE: u32 = 36;
+const TMIN: u32 = 1;
+const TMAX: u32 = 26;
+const INITIAL_N: u32 = 128;
+const INITIAL_BIAS: u32 = 72;
+
+fn adapt(delta: u32, points: u32, first: bool) -> u32 {
+    const SKEW: u32 = 38;
+    const DAMP: u32 = 700;
+    let mut delta = if first { delta / DAMP } else { delta / 2 };
+    delta += delta / points;
+    let mut k = 0;
+    while delta > ((BASE - TMIN) * TMAX) / 2 {
+        delta /= BASE - TMIN;
+        k += BASE;
+    }
+    k + (BASE - TMIN + 1) * delta / (delta + SKEW)
+}
+
+fn threshold(k: u32, bias: u32) -> u32 {
+    if k <= bias {
+        TMIN
+    } else if k >= bias + TMAX {
+        TMAX
+    } else {
+        k - bias
+    }
+}
+
+/// RFC 3492's decoding of one label (without the `xn--`).
+fn punydecode(input: &str) -> Option<Vec<char>> {
+    let (basic, ext) = match input.rfind('-') {
+        Some(at) => (&input[..at], &input[at + 1..]),
+        None => ("", input),
+    };
+    if !basic.is_ascii() || ext.is_empty() {
+        return None;
+    }
+    let mut out: Vec<char> = basic.chars().collect();
+    let (mut n, mut i, mut bias) = (INITIAL_N, 0u32, INITIAL_BIAS);
+    let mut digits = ext.bytes().peekable();
+    while digits.peek().is_some() {
+        let old = i;
+        let mut w = 1u32;
+        let mut k = BASE;
+        loop {
+            let d = match digits.next()? {
+                b @ b'a'..=b'z' => b - b'a',
+                b @ b'A'..=b'Z' => b - b'A',
+                b @ b'0'..=b'9' => b - b'0' + 26,
+                _ => return None,
+            };
+            let d = u32::from(d);
+            i = i.checked_add(d.checked_mul(w)?)?;
+            let t = threshold(k, bias);
+            if d < t {
+                break;
+            }
+            w = w.checked_mul(BASE - t)?;
+            k += BASE;
+        }
+        let len = u32::try_from(out.len()).ok()? + 1;
+        bias = adapt(i - old, len, old == 0);
+        n = n.checked_add(i / len)?;
+        i %= len;
+        out.insert(usize::try_from(i).ok()?, char::from_u32(n)?);
+        i += 1;
+    }
+    Some(out)
 }
 
 /// RFC 3492's encoding of one label (without the `xn--`).
 fn punycode(input: &[char]) -> Option<String> {
-    const BASE: u32 = 36;
-    const TMIN: u32 = 1;
-    const TMAX: u32 = 26;
-    const INITIAL_N: u32 = 128;
-    const INITIAL_BIAS: u32 = 72;
     fn digit(d: u32) -> char {
         let d = d as u8;
         if d < 26 {
@@ -162,18 +319,6 @@ fn punycode(input: &[char]) -> Option<String> {
         } else {
             char::from(b'0' + d - 26)
         }
-    }
-    fn adapt(delta: u32, points: u32, first: bool) -> u32 {
-        const SKEW: u32 = 38;
-        const DAMP: u32 = 700;
-        let mut delta = if first { delta / DAMP } else { delta / 2 };
-        delta += delta / points;
-        let mut k = 0;
-        while delta > ((BASE - TMIN) * TMAX) / 2 {
-            delta /= BASE - TMIN;
-            k += BASE;
-        }
-        k + (BASE - TMIN + 1) * delta / (delta + SKEW)
     }
     let mut out: String = input.iter().filter(|c| c.is_ascii()).collect();
     let basic = u32::try_from(out.len()).ok()?;
@@ -198,13 +343,7 @@ fn punycode(input: &[char]) -> Option<String> {
                 let mut q = delta;
                 let mut k = BASE;
                 loop {
-                    let t = if k <= bias {
-                        TMIN
-                    } else if k >= bias + TMAX {
-                        TMAX
-                    } else {
-                        k - bias
-                    };
+                    let t = threshold(k, bias);
                     if q < t {
                         break;
                     }
@@ -262,19 +401,40 @@ pub fn is_browser(app_id: &str) -> bool {
 }
 
 /// Sites never read, whatever the person says: password managers' web
-/// pages. `never-show.toml`'s `sites` adds to them.
+/// pages, each with every site under it (`<team>.1password.com`,
+/// `www.lastpass.com`): a list that keeps things out fails closed. The
+/// person's own list (`never-show.toml`'s `sites`) is exact, as grants are.
 pub const NEVER_SHOW_SITES: &[&str] = &[
-    "https://vault.bitwarden.com",
-    "https://vault.bitwarden.eu",
-    "https://my.1password.com",
-    "https://my.1password.eu",
-    "https://my.1password.ca",
+    "https://1password.com",
+    "https://1password.eu",
+    "https://1password.ca",
+    "https://bitwarden.com",
+    "https://bitwarden.eu",
     "https://passwords.google.com",
     "https://lastpass.com",
+    "https://lastpass.eu",
     "https://keepersecurity.com",
-    "https://app.dashlane.com",
+    "https://keepersecurity.eu",
+    "https://dashlane.com",
     "https://pass.proton.me",
 ];
+
+/// Whether `site` (as [`Site`] writes it) is on the built-in never-show
+/// list: one of its sites, or any site under one (any port).
+pub fn never_shown_builtin(site: &str) -> bool {
+    let Some(s) = Site::parse(site) else {
+        return false;
+    };
+    let scheme = s.as_str().split("://").next().unwrap_or("");
+    let host = s.ascii_host().split(':').next().unwrap_or("");
+    NEVER_SHOW_SITES.iter().any(|e| {
+        let Some((es, eh)) = e.split_once("://") else {
+            return false;
+        };
+        // RED: switched off until the next commit.
+        es == scheme && (host == eh || host.strip_suffix(eh).is_some_and(|r| r.is_empty()))
+    })
+}
 
 /// The name of a document inside a page that the page's own rights don't
 /// cover (another site's frame, or one with no site): one closed node,
@@ -300,6 +460,31 @@ mod tests {
         assert_eq!(p("bücher"), "bcher-kva");
         assert_eq!(p("пример"), "e1afmkfd");
         assert_eq!(p("аpple"), "pple-43d");
+        let d = |s: &str| punydecode(s).unwrap().into_iter().collect::<String>();
+        assert_eq!(d("bcher-kva"), "bücher");
+        assert_eq!(d("e1afmkfd"), "пример");
+        assert_eq!(d("pple-43d"), "аpple");
+        assert_eq!(punydecode("!!"), None);
+    }
+
+    #[test]
+    fn the_built_in_never_show_list_covers_sites_under_it() {
+        for s in [
+            "https://my.1password.com",
+            "https://acme.1password.com",
+            "https://vault.bitwarden.com",
+            "https://www.lastpass.com",
+            "https://lastpass.com:8443",
+        ] {
+            assert!(never_shown_builtin(s), "{s}");
+        }
+        for s in [
+            "https://not1password.com",
+            "https://1password.com.evil.net",
+            "http://localhost",
+        ] {
+            assert!(!never_shown_builtin(s), "{s}");
+        }
     }
 
     #[test]

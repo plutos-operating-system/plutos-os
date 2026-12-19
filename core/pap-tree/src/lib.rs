@@ -41,7 +41,10 @@ pub use risk::{
     risk_name, risky_list_words, wire_text,
 };
 pub use roles::{is_control, role_name};
-pub use site::{BROWSERS, NEVER_SHOW_SITES, Site, closed_frame_name, is_browser};
+pub use site::{
+    BROWSERS, MAX_SITE_BYTES, NEVER_SHOW_SITES, Site, closed_frame_name, is_browser,
+    never_shown_builtin,
+};
 pub use waitfor::{
     CANT_WAIT, Cond, Found, IdleMark, StateWord, WaitOutcome, WaitView, Waiter, parse, ref_id,
 };

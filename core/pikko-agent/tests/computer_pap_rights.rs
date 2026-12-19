@@ -1981,3 +1981,116 @@ async fn the_site_question_names_the_site_and_always_reaches_the_shell() {
             .all(|m| m.get(FIREFOX) == Some(&23))
     );
 }
+
+// ---- Task 44a, fix round 1 ---------------------------------------------------
+
+/// Firefox's window as a read that found no page in it (Epiphany's page
+/// lives in another process): its address bar only.
+fn browser_without_page(app: &str) -> Mirror {
+    let nodes = vec![
+        Node {
+            key: Some("desktop".into()),
+            children: vec![2],
+            bounds: rect(0, 0, 1440, 900),
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            key: Some(format!("window.{app}")),
+            name: "Inbox - Web".into(),
+            bounds: rect(0, 0, 800, 600),
+            children: vec![4],
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            actions: vec![2, 3],
+            ..node(4, Role::TextInput, "Address")
+        },
+    ];
+    Mirror::from_tree(0, 1, nodes, Some(4))
+}
+
+#[test]
+fn a_browser_whose_page_isnt_found_fails_closed() {
+    let mut g = gate(Some(BROWSER_SAVED));
+    let gated = g.gate(&browser_without_page(FIREFOX));
+    // Nobody can tell which site it shows: blacked out in pictures, no
+    // title, and said so; nothing to ask about.
+    assert_eq!(gated.unknown_sites, vec![FIREFOX.to_string()]);
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600
+        }]
+    );
+    assert_eq!(gated.hidden, vec![FIREFOX.to_string()]);
+    assert_eq!(gated.tree.node(2).unwrap().name, "");
+    assert!(g.take_site_asks().is_empty());
+    assert!(gated.browsers);
+    // An app that is no browser with no page is just the app.
+    let mut g = gate(None);
+    let gated = g.gate(&browser_without_page(NOTES));
+    assert!(gated.unknown_sites.is_empty() && gated.blackout.is_empty());
+    assert!(!gated.browsers);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_step_with_a_browser_reads_again_before_its_capture() {
+    // The page waits for its answer: a picture step. Its black-out comes from
+    // a read just before the capture, not the step's first read.
+    let r = rig(true, gate(Some(BROWSER_SAVED)));
+    r.helper
+        .push_pap(snap(&browser_desk(Some(MAIL_SITE), false), 10));
+    let mut s = session();
+    step(
+        &r,
+        &mut s,
+        SCROLL,
+        json!({ "direction": "down", "amount": 1 }),
+    )
+    .await;
+    let reads = r
+        .helper
+        .pap_calls()
+        .iter()
+        .filter(|c| **c == "read")
+        .count();
+    assert_eq!(reads, 2, "{:?}", r.helper.pap_calls());
+    assert_eq!(r.helper.captures(), 1);
+    // Without a browser on screen, a picture step reads once, as before.
+    let r = rig(true, gate(None));
+    r.helper.push_pap(snap(&desk(), 10));
+    let mut s = session();
+    step(
+        &r,
+        &mut s,
+        SCROLL,
+        json!({ "direction": "down", "amount": 1 }),
+    )
+    .await;
+    let reads = r
+        .helper
+        .pap_calls()
+        .iter()
+        .filter(|c| **c == "read")
+        .count();
+    assert_eq!(reads, 1, "{:?}", r.helper.pap_calls());
+}
+
+#[test]
+fn the_built_in_never_show_sites_cover_their_subdomains() {
+    let g = gate(Some(BROWSER_SAVED));
+    for s in [
+        "https://acme.1password.com",
+        "https://www.lastpass.com",
+        "https://vault.bitwarden.com",
+    ] {
+        assert_eq!(g.site_decision(s), Decision::Decided(Rights::NONE), "{s}");
+    }
+    // The person's own list is exact.
+    let ns = NeverShow::from_toml("sites = [\"https://intranet.example.com\"]\n").unwrap();
+    assert!(ns.hides_site("https://intranet.example.com"));
+    assert!(!ns.hides_site("https://www.intranet.example.com"));
+}
