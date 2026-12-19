@@ -2401,4 +2401,163 @@ mod tests {
         assert_eq!(u.bounds.unwrap().x, -3);
         assert!(strings.is_empty());
     }
+
+    // ---- frames recorded before pap-page took the encoder (Task 44b) ----
+
+    /// Where the recorded frames are: the page frames, what this file's
+    /// functions made of them, and what a surface sent.
+    fn recorded(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../core/pap-page/tests/frames")
+            .join(name)
+    }
+
+    /// The recorded page frames, each decoded as the bridge decodes it.
+    fn recorded_pages() -> Vec<PapPageFrame> {
+        let text = std::fs::read_to_string(recorded("pages.json")).unwrap();
+        let pages: Vec<Value> = serde_json::from_str(&text).unwrap();
+        pages.into_iter().map(page).collect()
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        use std::fmt::Write as _;
+        let mut s = String::with_capacity(2 * bytes.len());
+        for b in bytes {
+            let _ = write!(s, "{b:02x}");
+        }
+        s
+    }
+
+    /// One page frame as protobuf bodies, made by this file's functions
+    /// with the ids a lone page's first number gives (the page's own).
+    fn one_page_body(
+        f: &PapPageFrame,
+        strings: &mut StringTable,
+        secrecy: &mut std::collections::BTreeMap<u64, Secrecy>,
+    ) -> Result<Vec<String>, String> {
+        use prost::Message as _;
+        let (layout, number) = (Layout::Single, 0);
+        let mut out = Vec::new();
+        match f {
+            PapPageFrame::Snapshot(s) => {
+                let nodes = s
+                    .nodes
+                    .iter()
+                    .map(|n| node_pb(n, layout, number, strings))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for u in &nodes {
+                    secrecy.insert(u.id, Secrecy::default().after(u));
+                }
+                let actions = s
+                    .actions
+                    .iter()
+                    .flatten()
+                    .map(|a| action_pb(a, layout, number, strings))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let body = pb::Snapshot {
+                    root: layout.node_out(number, s.root)?,
+                    nodes,
+                    focus: s.focus.map(|f| layout.focus_out(number, f)).transpose()?,
+                    new_strings: strings.take_new(),
+                    actions,
+                    more: s.more,
+                    documents: Vec::new(),
+                };
+                out.push(format!("snapshot {}", hex(&body.encode_to_vec())));
+            }
+            PapPageFrame::Diff(d) => {
+                out.push(format!("cost {}", held_cost(d)));
+                let mut parts = diff_parts(d, layout, number, strings)?;
+                for u in &mut parts.upserts {
+                    let before = secrecy.get(&u.id).copied();
+                    secrecy.insert(u.id, drop_secrets(u, before));
+                }
+                let focus = d.focus.map(|f| layout.focus_out(number, f)).transpose()?;
+                let cut = cut_diff(
+                    parts.upserts,
+                    parts.removed,
+                    focus,
+                    parts.actions,
+                    strings.take_new(),
+                )?;
+                for c in cut {
+                    out.push(format!("diff {}", hex(&c.encode_to_vec())));
+                }
+            }
+            _ => {}
+        }
+        Ok(out)
+    }
+
+    /// The recorded page frames through this file's functions, one line a
+    /// body (or an error), then the invoke statuses' numbers.
+    fn one_page_bodies(pages: &[PapPageFrame]) -> Vec<String> {
+        let mut strings = StringTable::default();
+        let mut secrecy = std::collections::BTreeMap::new();
+        let mut out = Vec::new();
+        for f in pages {
+            match one_page_body(f, &mut strings, &mut secrecy) {
+                Ok(lines) => out.extend(lines),
+                Err(e) => out.push(format!("error {e}")),
+            }
+        }
+        for s in [
+            PapInvokeStatus::Done,
+            PapInvokeStatus::Refused,
+            PapInvokeStatus::Failed,
+        ] {
+            out.push(format!("status {}", status(s) as i32));
+        }
+        out
+    }
+
+    /// The recorded page frames through a lone page's surface: every frame
+    /// it sent, header and all, and any frame it refused.
+    fn one_page_wire(pages: &[PapPageFrame]) -> Vec<String> {
+        let (mut s, rec, _) = surface(Layout::Single);
+        let mut out = Vec::new();
+        let mut seen = 0;
+        for f in pages {
+            if let Err(e) = s.page_frame(f.clone()) {
+                out.push(format!("error {e}"));
+            }
+            let sent = rec.sent.borrow();
+            out.extend(sent[seen..].iter().map(|b| format!("frame {}", hex(b))));
+            seen = sent.len();
+        }
+        out
+    }
+
+    /// What a page's frames become is byte for byte what it was before the
+    /// encoder moved to pap-page: the bodies this file's functions make and
+    /// the frames a surface sends. `PAP_RECORD=1` prints them instead (run
+    /// on the code before a move, to record).
+    #[test]
+    fn page_frame_encodes_as_before() {
+        let pages = recorded_pages();
+        let bodies = one_page_bodies(&pages);
+        let wire = one_page_wire(&pages);
+        if std::env::var_os("PAP_RECORD").is_some() {
+            for (name, lines) in [
+                ("one-page-bodies.txt", &bodies),
+                ("one-page-wire.txt", &wire),
+            ] {
+                for l in lines {
+                    println!("RECORD {name} {l}");
+                }
+            }
+            return;
+        }
+        for (name, lines) in [
+            ("one-page-bodies.txt", &bodies),
+            ("one-page-wire.txt", &wire),
+        ] {
+            let want = std::fs::read_to_string(recorded(name)).unwrap();
+            let want: Vec<&str> = want.lines().collect();
+            assert_eq!(lines.len(), want.len(), "{name}: {lines:#?}");
+            for (i, (got, want)) in lines.iter().zip(want).enumerate() {
+                assert_eq!(got, want, "{name} line {}", i + 1);
+            }
+        }
+    }
 }
