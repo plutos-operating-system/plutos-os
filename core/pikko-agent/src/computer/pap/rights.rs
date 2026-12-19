@@ -538,8 +538,7 @@ impl PapRights {
                             let pages = top_documents(m, w.id);
                             // No page found at all: nobody can tell which
                             // site it shows (fail closed).
-                            // RED: switched off until the next commit.
-                            if pages.is_empty() && pages.len() == 1 {
+                            if pages.is_empty() {
                                 push(&mut unknown_sites, app);
                                 untitled.insert(w.id);
                                 if blacked.insert(w.id) {

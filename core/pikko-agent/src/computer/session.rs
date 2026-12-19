@@ -1267,8 +1267,7 @@ impl Session {
     /// decides the black-out anew (a page may have moved to another site).
     /// A read that fails leaves the last decision.
     async fn refresh_picture_gate(&mut self, deps: &SessionDeps) -> Result<(), HelperError> {
-        // RED: switched off until the next commit.
-        if !self.text_on(deps) || !self.text.browsers || deps.pictures || !deps.pictures {
+        if !self.text_on(deps) || !self.text.browsers {
             return Ok(());
         }
         match self.read_tree(deps).await {

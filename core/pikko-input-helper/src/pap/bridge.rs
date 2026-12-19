@@ -755,8 +755,7 @@ fn build_nodes<R: AtspiRead>(
             scrub_node(n, title, hosts);
         }
     }
-    // RED: switched off until the next commit.
-    if browser && nodes.is_empty() {
+    if browser {
         // The browser's own parts (the address bar) show an open page's
         // site, never its whole address; with no open page, no address at
         // all. A tab that isn't the one shown has no title (its site may be
@@ -816,8 +815,7 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
     let rights = site.as_ref().map_or(0, |s| cx.site_rights(s));
     // Only the page shown is read (6.4): a background tab's page is closed,
     // and not even its site is named (nobody is asked about it).
-    // RED: switched off until the next commit.
-    let shown = raw.states.iter().any(|s| s == "showing") || raw.doc_url.is_some();
+    let shown = raw.states.iter().any(|s| s == "showing");
     match site {
         Some(site) if shown && !never && rights & SITE_SEE != 0 => Doc::Open(Page {
             site,

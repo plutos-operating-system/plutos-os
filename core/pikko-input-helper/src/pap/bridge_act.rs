@@ -244,8 +244,10 @@ pub fn page_is_still<R: AtspiRead>(
     wait: Duration,
 ) -> Result<bool, CallMiss> {
     match r.doc_url(doc, wait) {
-        // RED: switched off until the next commit.
-        Ok(url) => Ok(url.is_some() || site.is_empty() || true),
+        Ok(url) => Ok(url
+            .as_deref()
+            .and_then(Site::from_url)
+            .is_some_and(|s| s.as_str() == site)),
         Err(CallMiss::Error) => Ok(false),
         Err(CallMiss::Timeout) => Err(CallMiss::Timeout),
     }

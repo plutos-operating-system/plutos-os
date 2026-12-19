@@ -89,8 +89,7 @@ function isPap(r: unknown): r is AiPapReply {
  * kept (http and https apart), anything but letters, digits, dots and dashes
  * as "_". */
 function siteKey(site: AiPapSite): string {
-  // RED: switched off until the next commit.
-  return `site.${site.name}`;
+  return `site.${site.site.replace(/[^\p{L}\p{N}.-]/gu, "_")}`;
 }
 
 /** A site's row as an app's (Task 44a): changed the same way, the site for

@@ -99,9 +99,7 @@ impl Site {
             shown: format!("{scheme}://{shown}{port}"),
             ascii: format!("{ascii}{port}"),
         };
-        // RED: switched off until the next commit.
-        let _ = MAX_SITE_BYTES;
-        Some(site)
+        (site.shown.len() <= MAX_SITE_BYTES).then_some(site)
     }
 
     /// A site already written in its one form (a saved file, a message):
@@ -169,8 +167,7 @@ fn host_forms(host: &str) -> Option<(String, String)> {
         if !fine {
             return None;
         }
-        // RED: switched off until the next commit.
-        shown.push(if !u.is_ascii() && one_alphabet(&u) && u.is_empty() {
+        shown.push(if !u.is_ascii() && one_alphabet(&u) {
             u
         } else {
             a.clone()
@@ -431,8 +428,7 @@ pub fn never_shown_builtin(site: &str) -> bool {
         let Some((es, eh)) = e.split_once("://") else {
             return false;
         };
-        // RED: switched off until the next commit.
-        es == scheme && (host == eh || host.strip_suffix(eh).is_some_and(|r| r.is_empty()))
+        es == scheme && (host == eh || host.strip_suffix(eh).is_some_and(|r| r.ends_with('.')))
     })
 }
 

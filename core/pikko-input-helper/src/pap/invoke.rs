@@ -1028,9 +1028,8 @@ pub fn site_refusal(
             continue;
         }
         let Some(n) = m.node(id) else { continue };
-        // RED: switched off until the next commit.
         if inside {
-            if is_page(n) && n.states.contains(States::HIDDEN) && n.id == u64::MAX {
+            if is_page(n) && n.states.contains(States::HIDDEN) {
                 blocked.push(id);
                 continue;
             }
@@ -1055,15 +1054,13 @@ pub fn site_refusal(
             })
         })
     };
-    // RED: switched off until the next commit.
-    let _recheck = |page: u64| SiteVerdict::Recheck {
+    let recheck = |page: u64| SiteVerdict::Recheck {
         page,
         site: m
             .node(page)
             .and_then(|n| n.site.clone())
             .unwrap_or_default(),
     };
-    let recheck = |_: u64| SiteVerdict::Fine;
     // Each node's parent, for the focus.
     let parents: std::collections::HashMap<u64, u64> = m
         .iter()
@@ -1084,8 +1081,7 @@ pub fn site_refusal(
         None
     };
     // No page found at all: only the browser's own controls may be used.
-    // RED: switched off until the next commit.
-    if open.is_empty() && blocked.is_empty() && open.len() == 1 {
+    if open.is_empty() && blocked.is_empty() {
         let chrome = match at {
             Some(p) => m.iter().any(|n| {
                 n.id != win
