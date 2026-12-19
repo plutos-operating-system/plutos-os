@@ -27,7 +27,6 @@ mod input;
 mod language;
 mod net;
 mod notify;
-mod pap;
 mod phone;
 mod power;
 mod print;
@@ -81,7 +80,9 @@ pub use language::{
 };
 pub use net::{HiddenSecurity, LinkView, ProxyMode, WifiListReply, WifiNetView};
 pub use notify::{NotifyAppView, NotifyRule, NotifyRulesReply};
-pub use pap::{
+// PAP's page contract lives in pap-page, shared with every other host of
+// pages; the bridge checks a page's frames with it.
+pub use pap_page::{
     MAX_PAGE_ID, MAX_PAP_DOCUMENTS, MAX_PAP_MESSAGE_BYTES, MAX_PAP_REQUEST_ID,
     MAX_PAP_RESULT_MESSAGE_BYTES, PapActivatedFrame, PapDiffFrame, PapHostEvent, PapInvokeStatus,
     PapPageFrame, PapPageInvoke, PapPageNode, PapPageResult, PapParam, PapParamKind, PapRect,
