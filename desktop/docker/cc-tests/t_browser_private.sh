@@ -42,6 +42,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 # shellcheck source=../rig/rig.sh
 . desktop/docker/rig/rig.sh
+# shellcheck source=pap_lib.sh
+. desktop/docker/cc-tests/pap_lib.sh
 
 TMP="$(mktemp -d /tmp/cc-browser-private.XXXXXX)"
 SESS_PID=""
@@ -82,6 +84,18 @@ DRIVE="$PWD/core/target/debug/examples/drive"
 HELPER="$PWD/core/target/debug/pikko-input-helper"
 export PIKKO_INPUT_HELPER="$HELPER"
 export PIKKO_BROWSER_FILTERS="$PWD/desktop/apps/browser/data/filters/test-trackers.json"
+# A window is read only when its process is in an app's unit, and only with
+# the rights the shell gives its app (PAP stage 3): pap_lib stands in for the
+# session and the shell. The ordinary window of the control below runs as
+# the browser would from the dock, in org.pikkoos.Browser's unit.
+pap_build "$TMP/pap"
+AS_BROWSER="$TMP/pap/bin/as-browser"
+cat >"$AS_BROWSER" <<E2
+#!/usr/bin/env bash
+printf '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-pikko-org.pikkoos.Browser@%s.service\n' "\$\$" >"$TMP/pap/cgroups/\$\$"
+exec "$BROWSER" "\$@"
+E2
+chmod +x "$AS_BROWSER"
 
 # ---- the local server: one JSON line per request (host, path, cookie)
 cat >"$TMP/server.py" <<'PY'
@@ -142,6 +156,8 @@ PY
 
 export GTK_A11Y=atspi
 rig_up --trusted
+pap_admin_up
+pap_grant org.pikkoos.Browser 7
 export XDG_SESSION_TYPE=wayland HOME="$TMP/home"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$HOME"
@@ -374,7 +390,7 @@ browser_stop
 jq '. + [{"trigger": {"url-filter": "^https?://127\\.0\\.0\\.9[:/]"}, "action": {"type": "block"}}]' \
   "$PIKKO_BROWSER_FILTERS" >"$TMP/trackers-b.json"
 TAMIL_BEFORE="$(requests /tamil | grep -c . || true)"
-PIKKO_BROWSER_FILTERS="$TMP/trackers-b.json" browser_start browser5.log "$SITE/tamil"
+BROWSER="$AS_BROWSER" PIKKO_BROWSER_FILTERS="$TMP/trackers-b.json" browser_start browser5.log "$SITE/tamil"
 rig_wait '[ "$(requests /tamil | grep -c .)" -gt "$TAMIL_BEFORE" ]' 60 || { echo "the ordinary window never loaded the Tamil page" >&2; exit 1; }
 rig_wait '[ -n "$(wins "$ORDINARY")" ]' 20 || { echo "no ordinary browser window" >&2; exit 1; }
 sleep 2
