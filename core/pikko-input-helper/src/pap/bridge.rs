@@ -1269,7 +1269,7 @@ fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
         role,
         role_raw: (role == Role::Unknown && !raw.role.is_empty()).then(|| label(&raw.role)),
         name: atspi_text(&raw.name),
-        description: atspi_text(&raw.description),
+        description: shown_marks(raw, role) + &atspi_text(&raw.description),
         value,
         states,
         bounds: rel.and_then(rect_i),

@@ -734,7 +734,7 @@ pub fn node_risk(verb: &str, label: &str, path: &[&Node]) -> Risk {
         || marks.screen_shows.as_deref().is_some_and(|w| !has_words(w));
     // Words on screen other than its name: it can't be judged by either
     // alone, so it asks too (with the higher risk of the two, above).
-    let two_faced = false;
+    let two_faced = marks.screen_shows.is_some();
     if on_page && verb != "set_value" && (unreadable || two_faced) && n.role != Role::Window {
         risk = risk.max(Risk::Send);
     }

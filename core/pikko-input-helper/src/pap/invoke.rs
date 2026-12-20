@@ -631,6 +631,16 @@ async fn invoke_once(
         } => {
             let risk = risk.max(inv.risk);
             let mut tried = false;
+            // A press on a page with no way to check what is on top of it
+            // (its object isn't known, or no bus) is never done by the
+            // mouse unchecked: agentd asks first (Task 44f).
+            if on_page
+                && press.is_some()
+                && !inv.press_unchecked
+                && (job.is_none() || env.bridge().is_none())
+            {
+                return Ok(PapInvokeOutcome::Refused(CANT_CHECK_TOP.into()));
+            }
             if let (Some(job), Some(bus)) = (job, env.bridge()) {
                 // Nothing lands over what the person is typing.
                 if env.user_active_since(began).await? {

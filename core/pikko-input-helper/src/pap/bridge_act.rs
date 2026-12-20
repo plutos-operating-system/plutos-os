@@ -187,6 +187,18 @@ pub fn act<R: AtspiRead>(r: &mut R, job: &BridgeJob, typing: &dyn Fn() -> bool) 
             Err(_) => return BusDone::Unanswered,
         }
     }
+    // A press on a page lands only where the button is on top, at its
+    // middle (Task 44f): never through something drawn over it.
+    if job.call == Call::Press
+        && let Some((doc, _)) = &job.page
+    {
+        match on_top(r, &job.node, doc, &left) {
+            Ok(true) => {}
+            Ok(false) => return BusDone::Covered,
+            Err(_) if job.unchecked_ok => {}
+            Err(_) => return BusDone::TopUnchecked,
+        }
+    }
     if left().is_zero() {
         return BusDone::Unanswered;
     }
