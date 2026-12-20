@@ -349,7 +349,6 @@ pub fn serve(input: RawFd, output: RawFd, socket: &Path) -> io::Result<()> {
                 continue;
             }
         };
-        changed_only = false;
         match relay(&mut browser, &mut out, &mut helper)? {
             Ended::BrowserGone => return Ok(()),
             Ended::HelperGone => {

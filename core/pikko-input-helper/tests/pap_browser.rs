@@ -24,10 +24,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use pap::bridge_act::{BridgeBus, BridgeJob, BridgeRate, BusDone, Gate};
+use pap::browser::NOT_FRONT_WORDS;
 use pap::browser::{
     BrowserDoor, DocEncoder, HOST_EXE, NOT_SAME_PERSON, Owners, PeerRules, peer_allowed,
 };
-use pap::desktop::{Desktop, NodeOrigin, View};
+use pap::desktop::{Desktop, NodeOrigin, SourceRef, View};
+use pap::invoke::{InvokeEnv, NO_ACT_SITE_WORDS, RequestIds, SITE_CHANGED_WORDS, invoke};
 use pap::serve::serve;
 use pap::sources::{DocInfo, NativeSource, SharedSources, Taken};
 use pap_page::browser::{
@@ -35,11 +38,11 @@ use pap_page::browser::{
 };
 use pap_page::{PapPageFrame, decode_frame};
 use pap_schema::{decode_frame as decode_pap, pb};
-use pap_tree::{Mirror, Node, RectI, Role, Shape, Site};
-use pikko::atspi::{AtspiTree, FixtureAtspi};
+use pap_tree::{Mirror, Node, RectI, Risk, Role, Shape, Site};
+use pikko::atspi::{AtspiTree, FixtureAtspi, NodeRef};
 use pikko::windows::CompWindow;
-use pikko_agent::computer::pap::{PapRead, PapScope};
-use pikko_agent::computer::{NeverShow, Rect};
+use pikko_agent::computer::pap::{PapInvoke, PapInvokeOutcome, PapRead, PapScope};
+use pikko_agent::computer::{HelperError, NeverShow, Rect};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -573,8 +576,8 @@ fn scope(pid: i32) -> Option<String> {
 }
 
 /// A document of Firefox's (pid 7) at `url`, the tab shown, with the
-/// snapshot's tree.
-fn doc_source(url: &str) -> (SharedSources, u64) {
+/// snapshot's tree; and where its invokes go.
+fn doc_source(url: &str) -> (SharedSources, u64, mpsc::Receiver<pb::Invoke>) {
     let shared = SharedSources::default();
     let info = DocInfo {
         owner: 7,
@@ -583,7 +586,7 @@ fn doc_source(url: &str) -> (SharedSources, u64) {
         site: Site::from_url(url),
         front: true,
     };
-    let (tx, _rx) = mpsc::channel(4);
+    let (tx, rx) = mpsc::channel(4);
     let mut src = NativeSource::document(info, FIREFOX.into(), tx);
     let f = DocEncoder::default()
         .encode(&snapshot(1, "Send"))
@@ -592,7 +595,7 @@ fn doc_source(url: &str) -> (SharedSources, u64) {
     assert!(matches!(src.take(&f), Taken::Applied(_)));
     let serial = src.serial;
     shared.lock().unwrap().add_document(0x8000_0001, src);
-    (shared, serial)
+    (shared, serial, rx)
 }
 
 /// One read of the desktop, the session having said yes to the mail site,
@@ -637,7 +640,7 @@ fn pages(m: &Mirror) -> Vec<&Node> {
 
 #[test]
 fn document_is_placed_where_the_browser_says() {
-    let (shared, serial) = doc_source(ADDRESS);
+    let (shared, serial, _rx) = doc_source(ADDRESS);
     let (d, m, _) = read(&[(TITLE, ADDRESS)], &shared);
     let page = pages(&m)[0];
     assert_eq!(page.site.as_deref(), Some(MAIL));
@@ -678,7 +681,7 @@ fn document_is_placed_where_the_browser_says() {
 
 #[test]
 fn two_windows_that_fit_use_the_bridge() {
-    let (shared, _) = doc_source(ADDRESS);
+    let (shared, _, _rx) = doc_source(ADDRESS);
     let other = "Inbox (2) - Mail";
     let (_, m, _) = read(&[(TITLE, ADDRESS), (other, ADDRESS)], &shared);
     assert_eq!(pages(&m).len(), 2, "both windows' pages are read");
@@ -689,12 +692,12 @@ fn two_windows_that_fit_use_the_bridge() {
 #[test]
 fn address_mismatch_uses_the_bridge() {
     // The same site, another page: the add-on's document isn't this one.
-    let (shared, _) = doc_source("https://mail.example.com/inbox/43?token=SECRET");
+    let (shared, _, _rx) = doc_source("https://mail.example.com/inbox/43?token=SECRET");
     let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
     assert!(named(&m, "Send").is_empty());
     assert_eq!(named(&m, "Compose").len(), 1, "the bridge reads the page");
     // Nor a document that isn't the tab shown.
-    let (shared, _) = doc_source(ADDRESS);
+    let (shared, _, _rx) = doc_source(ADDRESS);
     with_doc(&shared, ADDRESS, |s| {
         s.document.as_mut().unwrap().front = false
     });
@@ -705,7 +708,7 @@ fn address_mismatch_uses_the_bridge() {
 
 #[test]
 fn full_address_never_reaches_agentd() {
-    let (shared, _) = doc_source(ADDRESS);
+    let (shared, _, _rx) = doc_source(ADDRESS);
     let (_, m, frames) = read(&[(TITLE, ADDRESS)], &shared);
     assert_eq!(named(&m, "Send").len(), 1, "the document is placed");
     let sent: Vec<u8> = frames.concat();
@@ -720,4 +723,145 @@ fn full_address_never_reaches_agentd() {
         with_doc(&shared, ADDRESS, |s| s.document.clone()).unwrap()
     );
     assert!(shown.contains(MAIL) && !shown.contains("SECRET"), "{shown}");
+}
+
+// ---- an invoke on a placed page --------------------------------------------------
+
+/// The bus as the gate sees it: the site's `act`, and whether the page is
+/// still that site and the tab shown.
+struct Bus {
+    acts: bool,
+    still: bool,
+    rate: BridgeRate,
+}
+
+#[async_trait]
+impl BridgeBus for Bus {
+    async fn locked(&self) -> Result<Option<String>, HelperError> {
+        Ok(None)
+    }
+    async fn gate(&self, window: u32) -> Result<Gate, HelperError> {
+        assert_eq!(window, 5, "the window the page was placed in");
+        Ok(Gate::Go(FIREFOX.into()))
+    }
+    fn rate(&self) -> &BridgeRate {
+        &self.rate
+    }
+    fn site_acts(&self, site: &str) -> bool {
+        self.acts && site == MAIL
+    }
+    async fn run(&self, _job: BridgeJob, _began: Instant) -> Result<BusDone, HelperError> {
+        panic!("a document's node never goes through the bus");
+    }
+    async fn page_still(&self, _page: &NodeRef, site: &str) -> Result<bool, HelperError> {
+        Ok(self.still && site == MAIL)
+    }
+}
+
+struct Env(Bus);
+
+#[async_trait]
+impl InvokeEnv for Env {
+    fn now_unix_ms(&self) -> u64 {
+        1_765_000_000_000
+    }
+    async fn user_active_since(&self, _t: Instant) -> Result<bool, HelperError> {
+        Ok(false)
+    }
+    async fn press_node(&self, _id: u64, _seq: u64, _name: &str) -> Result<(), HelperError> {
+        panic!("nothing is pressed by input here");
+    }
+    async fn shortcut(&self, _src: &SourceRef, _combo: &str) -> Result<bool, HelperError> {
+        Ok(false)
+    }
+    fn bridge(&self) -> Option<&dyn BridgeBus> {
+        Some(&self.0)
+    }
+}
+
+fn env(acts: bool, still: bool) -> Env {
+    Env(Bus {
+        acts,
+        still,
+        rate: BridgeRate::default(),
+    })
+}
+
+#[tokio::test]
+async fn an_invoke_on_a_placed_page_is_checked_first_and_carries_what_was_judged() {
+    let (shared, _, mut rx) = doc_source(ADDRESS);
+    let (d, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    let desktop = std::sync::Mutex::new(d);
+    let send = named(&m, "Send")[0].clone();
+    let press = || PapInvoke {
+        node: Some(send.id),
+        action: "press".into(),
+        params: Value::Null,
+        change_id: uuid::Uuid::new_v4(),
+        pap_seq: m.seq(),
+        risk: Risk::Spend,
+        wait_for: None,
+        timeout_ms: 2000,
+    };
+    let ids = RequestIds::new();
+    let run = |e: Env| {
+        let (desktop, shared, ids, inv) = (&desktop, &shared, &ids, press());
+        async move { invoke(desktop, shared, ids, &e, inv).await }
+    };
+    let refused = |w: &str| PapInvokeOutcome::Refused(w.into());
+    // The site may be read, not used.
+    assert_eq!(
+        run(env(false, true)).await.unwrap(),
+        refused(NO_ACT_SITE_WORDS)
+    );
+    // The page moved on since (another site, or another tab shown).
+    assert_eq!(
+        run(env(true, false)).await.unwrap(),
+        refused(SITE_CHANGED_WORDS)
+    );
+    // The document isn't the tab shown any more.
+    with_doc(&shared, ADDRESS, |s| {
+        s.document.as_mut().unwrap().front = false
+    });
+    assert_eq!(
+        run(env(true, true)).await.unwrap(),
+        refused(NOT_FRONT_WORDS)
+    );
+    with_doc(&shared, ADDRESS, |s| {
+        s.document.as_mut().unwrap().front = true
+    });
+    assert!(rx.try_recv().is_err(), "nothing went to the page");
+    // All well: it goes, with what was judged.
+    let answer = async {
+        let got = tokio::time::timeout(WAIT, rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let expect = with_doc(&shared, ADDRESS, |s| s.take_expect(got.request_id)).flatten();
+        with_doc(&shared, ADDRESS, |s| {
+            s.answered(&pb::InvokeResult {
+                request_id: got.request_id,
+                status: pb::InvokeStatus::Done as i32,
+                ..Default::default()
+            })
+        });
+        (got, expect)
+    };
+    let (out, (got, expect)) = tokio::join!(run(env(true, true)), answer);
+    assert!(matches!(out.unwrap(), PapInvokeOutcome::Done { .. }));
+    assert_eq!(
+        (got.node, got.action),
+        (Some(2), 1),
+        "the page's own node, press"
+    );
+    assert_eq!(
+        expect,
+        Some(InvokeExpect {
+            name: "Send".into(),
+            shown: "Send".into(),
+            address: "https://mail.example.com/send".into(),
+            method: String::new(),
+            target: String::new(),
+        })
+    );
 }
