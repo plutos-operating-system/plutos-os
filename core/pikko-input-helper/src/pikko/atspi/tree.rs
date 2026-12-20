@@ -557,8 +557,7 @@ impl<R: AtspiRead> AtspiTree<R> {
 /// far up and left of the compositor's window. A window with none gives
 /// `(0, 0)`, and the two are the same.
 fn surface_origin(window: Rect, rel: Rect) -> Point {
-    // RED: switched off until the next commit.
-    let shadow = |v: f64| if v.is_finite() && v > 0.0 && v.is_nan() { v } else { 0.0 };
+    let shadow = |v: f64| if v.is_finite() && v > 0.0 { v } else { 0.0 };
     Point {
         x: window.x - shadow(rel.x),
         y: window.y - shadow(rel.y),

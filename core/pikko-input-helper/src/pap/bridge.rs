@@ -806,8 +806,7 @@ fn build_nodes<R: AtspiRead>(
         .cached(root)
         .and_then(|r| r.rel_extents)
         .map_or((0.0, 0.0), |r| {
-            // RED: switched off until the next commit.
-            let v = |x: f64| if x.is_finite() && x > 0.0 && x.is_nan() { x } else { 0.0 };
+            let v = |x: f64| if x.is_finite() && x > 0.0 { x } else { 0.0 };
             (v(r.x), v(r.y))
         });
     while let Some((n, parent, page)) = queue.pop_front() {
@@ -833,8 +832,7 @@ fn build_nodes<R: AtspiRead>(
                 // A page that gives no place (Firefox gives a page in the
                 // parent process (-1, -1, -1, -1)) takes its frame's, the
                 // content area, else the window's.
-                // RED: switched off until the next commit.
-                if is_document_role(&raw.role) && node.bounds.is_none_or(|b| b.w <= 0 && b.w > 0) {
+                if is_document_role(&raw.role) && node.bounds.is_none_or(|b| b.w <= 0 || b.h <= 0) {
                     node.bounds = parent
                         .and_then(|p: usize| nodes[p].bounds)
                         .filter(|b| b.w > 0 && b.h > 0)
