@@ -166,7 +166,7 @@ async function scan() {
  * private, of a site the helper reads, and not read already. */
 function consider(tab: Tab) {
   const id = tab.id;
-  if (allowed.size === 0 || id === undefined || !tab.active || tab.incognito || tab.status !== "complete") return;
+  if (allowed.size === 0 || id === undefined || !tab.active || tab.status !== "complete") return;
   const site = siteOf(tab.url);
   if (site === null || !allowed.has(site) || byTab.has(id)) return;
   const until = injecting.get(id);
@@ -193,7 +193,6 @@ function connected(port: Port) {
     tab !== undefined &&
     tabId !== undefined &&
     s.frameId === 0 &&
-    !tab.incognito &&
     tab.active &&
     site !== null &&
     siteOf(tab.url) === site &&
@@ -259,7 +258,6 @@ async function tellNow(doc: Doc) {
   const url = tab.url ?? "";
   if (
     !tab.active ||
-    tab.incognito ||
     siteOf(url) !== doc.origin ||
     !allowed.has(doc.origin) ||
     new TextEncoder().encode(url).length > MAX_URL_BYTES ||

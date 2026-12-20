@@ -54,7 +54,15 @@ export interface Browser {
     onDetached: Listener<[number, unknown]>;
     onZoomChange: Listener<[{ tabId: number; newZoomFactor: number }]>;
   };
+  windows: {
+    get(id: number): Promise<{ id?: number; state?: string; incognito: boolean }>;
+    onFocusChanged: Listener<[number]>;
+  };
   scripting: {
-    executeScript(o: { target: { tabId: number; frameIds?: number[] }; files: string[] }): Promise<unknown[]>;
+    executeScript(
+      o:
+        | { target: { tabId: number; frameIds?: number[] }; files: string[] }
+        | { target: { tabId: number; frameIds?: number[] }; func: (...args: string[]) => void; args: string[] },
+    ): Promise<unknown[]>;
   };
 }

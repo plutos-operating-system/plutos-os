@@ -20,6 +20,8 @@ Prints "FIREFOX TEST OK" and exits 0 only if all of them pass.
 import http.server
 import json
 import os
+import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -38,6 +40,10 @@ THEME = "theme@pikkoos.org"
 XPI = "/usr/share/pikko/firefox/pikko-browser.xpi"
 # The add-on's internal id is random per profile unless set before it installs.
 ADDON_UUID = "6f1f6b4e-3c1a-4b8e-9a51-5d0c1a2b7e01"
+# A test-only copy of the page tools, allowed in private windows (spanning_test).
+TEST_ADDON = "browser-test@pikkoos.org"
+TEST_UUID = "6f1f6b4e-3c1a-4b8e-9a51-5d0c1a2b7e02"
+TEST_HOST = "org.pikkoos.browser_host_test"
 PORT = 9222
 # Two local sites: the one the helper reads, and another.
 SITE_PORT = 18431
@@ -193,6 +199,15 @@ class Helper:
             return False
         return True
 
+    def reaccept(self, timeout):
+        """The host went: take the next one's connection."""
+        if self.conn is not None:
+            self.conn.close()
+        self.conn = None
+        self.buf = b""
+        self.eof = False
+        return self.accept(timeout)
+
     def close(self):
         for s in (self.conn, self.srv):
             if s is not None:
@@ -278,7 +293,8 @@ def expect_from_node(name, description):
 def start_firefox(profile, runtime, extra_prefs=()):
     with open(os.path.join(profile, "user.js"), "w", encoding="utf-8") as f:
         f.write('user_pref("xpinstall.signatures.required", false);\n')
-        f.write('user_pref("extensions.webextensions.uuids", %s);\n' % json.dumps(json.dumps({ADDON: ADDON_UUID})))
+        f.write('user_pref("extensions.webextensions.uuids", %s);\n'
+                % json.dumps(json.dumps({ADDON: ADDON_UUID, TEST_ADDON: TEST_UUID})))
         f.write('user_pref("browser.shell.checkDefaultBrowser", false);\n')
         # The policy engine's messages (errors included) go to the browser
         # console, and from there to this log.
@@ -473,6 +489,23 @@ def pap_tests(bidi, ext, runtime):
           "site_comes_from_firefox_not_the_message: a message's own address, site and document count for nothing,"
           " and a port Firefox didn't open for a read page is closed", after)
 
+    # The tab moved on between the check and the injection: page.js lands in a
+    # document of another site, with the site it was put in for, or with none.
+    # It does nothing at all there.
+    mark = helper.mark()
+    ext.run_in_page(tab_x, "globalThis.plutosPapFor = %s; return 'set';" % json.dumps(SITE))
+    ext.js("browser.scripting.executeScript({target: {tabId: %d, frameIds: [0]}, files: ['pap/page.js']})" % tab_x)
+    stale = ext.probe(tab_x)
+    left = ext.run_in_page(tab_x, "return typeof globalThis.plutosPapFor;")
+    ext.js("browser.scripting.executeScript({target: {tabId: %d, frameIds: [0]}, files: ['pap/page.js']})" % tab_x)
+    bare = ext.probe(tab_x)
+    helper.pump(2)
+    other = [m for m in helper.got[mark:] if m.get("type") == "doc" or m.get("doc") != da]
+    check(stale == "none" and bare == "none" and left == "undefined" and not other,
+          "script_only_on_allowed_sites: page.js landing in another site's document does nothing:"
+          " no port, no listener, no read", {"for the site read": stale, "for none": bare, "left": left,
+                                             "helper got": other[:3]})
+
     # An action the helper asks for, checked against what it judged.
     if press is not None:
         mark = helper.mark()
@@ -569,15 +602,72 @@ def pap_tests(bidi, ext, runtime):
     check(not helper.docs(mark) and tab_a4 is not None and ext.probe(tab_a4) == "none",
           "no_script_in_any_page_while_unobserved: a page loaded after that has no script", helper.docs(mark))
 
+    # The host goes again and again: the background opens its port again,
+    # after a wait that doubles, and again once it has slept (Firefox drops
+    # a sleeping background's timers; the next tab event wakes it).
+    url_a5 = f"{SITE}/a?five"
+    doc_a5 = reconnect_test(bidi, helper, w1, url_a5)
+    if doc_a5 is None:
+        return
+    tab_a5 = ext.tab(url_a5)
+
     # The helper goes (its session ended): the host says stop, and every
     # provider stops.
-    mark = helper.mark()
-    helper.send({"type": "observe", "sites": [SITE]})
-    doc_a4 = helper.wait(lambda m: m.get("type") == "doc" and m.get("url") == url_a4, mark)
     helper.close()
     time.sleep(2)
-    check(doc_a4 is not None and ext.probe(tab_a4) == "stopped",
-          "no_script_in_any_page_while_unobserved: the provider stops when the helper goes", doc_a4)
+    check(doc_a5 is not None and tab_a5 is not None and ext.probe(tab_a5) == "stopped",
+          "no_script_in_any_page_while_unobserved: the provider stops when the helper goes", doc_a5)
+
+
+def kill_hosts():
+    """Kills every pikko-browser-host (as if it crashed); how many."""
+    n = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                exe = f.read().split(b"\0")[0]
+        except OSError:
+            continue
+        if exe.endswith(b"pikko-browser-host"):
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
+def reconnect_test(bidi, helper, ctx, url):
+    """background_survives_while_the_port_is_open: the host is killed three
+    times. Each time the background's port opens again, after 1 s, then 2 s;
+    the third wait (4 s) is longer than Firefox's idle limit, so the
+    background may sleep and lose its timer: a page loading (`url` in `ctx`)
+    wakes it, and it opens its port at once. Then it reads again: the
+    document read, or None."""
+    for i in range(2):
+        killed = kill_hosts()
+        helper.wait(lambda m: False, helper.mark(), timeout=3)  # reads to the end
+        back = helper.reaccept(15)
+        check(killed >= 1 and back, f"background_survives_while_the_port_is_open: the host killed ({i + 1}), the port opens again",
+              killed)
+        if not back:
+            return None
+    kill_hosts()
+    helper.wait(lambda m: False, helper.mark(), timeout=3)
+    early = helper.reaccept(IDLE_MS * 4 / 1000)
+    print(f"     after the third kill the port {'came back on its own' if early else 'waited for a tab event'}")
+    navigate(bidi, ctx, url)
+    back = early or helper.reaccept(15)
+    check(back, "background_survives_while_the_port_is_open: after it may have slept, a tab event brings the port back")
+    if not back:
+        return None
+    mark = helper.mark()
+    helper.send({"type": "observe", "sites": [SITE]})
+    doc = helper.wait(lambda m: m.get("type") == "doc" and m.get("url") == url, mark)
+    check(doc is not None, "background_survives_while_the_port_is_open: and the site is read again", helper.got[mark:mark + 3])
+    return doc
 
 
 def private_window(bidi, ext, helper, da):
@@ -617,31 +707,143 @@ def private_window(bidi, ext, helper, da):
               ".filter((w) => PrivateBrowsingUtils.isWindowPrivate(w)).forEach((w) => w.close()), 'closed'")
 
 
-def private_test():
-    """Firefox in private windows only: the add-on never sees a page."""
-    profile = tempfile.mkdtemp(prefix="pikko-ff-private-")
+def test_addon(work, runtime):
+    """A test-only copy of the page tools as they ship, with its own id, allowed
+    in private windows (`"incognito": "spanning"`), and its own native host name.
+    That host is the installed one, run with `runtime` as XDG_RUNTIME_DIR (so
+    its helper is not the shipped add-on's). Its folder."""
+    root = os.path.join(work, "addon")
+    with zipfile.ZipFile(XPI) as z:
+        z.extractall(root)
+    path = os.path.join(root, "manifest.json")
+    with open(path, encoding="utf-8") as f:
+        manifest = json.load(f)
+    manifest["incognito"] = "spanning"
+    manifest["browser_specific_settings"]["gecko"]["id"] = TEST_ADDON
+    manifest["name"] = "Plutos page tools (test copy)"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f)
+    path = os.path.join(root, "pap", "background.js")
+    with open(path, encoding="utf-8") as f:
+        code = f.read()
+    quoted = json.dumps(HOST)
+    if code.count(quoted) != 1:
+        raise RuntimeError(f"the host's name is in pap/background.js {code.count(quoted)} times")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(code.replace(quoted, json.dumps(TEST_HOST)))
+    wrapper = os.path.join(work, "host.sh")
+    with open(wrapper, "w", encoding="utf-8") as f:
+        f.write(f"#!/bin/sh\nXDG_RUNTIME_DIR={runtime} exec /usr/libexec/pikko/pikko-browser-host \"$@\"\n")
+    os.chmod(wrapper, 0o755)
+    hosts = os.path.expanduser("~/.mozilla/native-messaging-hosts")
+    os.makedirs(hosts, exist_ok=True)
+    with open(os.path.join(hosts, f"{TEST_HOST}.json"), "w", encoding="utf-8") as f:
+        json.dump({"name": TEST_HOST, "description": "test", "path": wrapper, "type": "stdio",
+                   "allowed_extensions": [TEST_ADDON]}, f)
+    return root
+
+
+GRANT_PRIVATE = """(async () => {
+  const { ExtensionPermissions } = ChromeUtils.importESModule("resource://gre/modules/ExtensionPermissions.sys.mjs");
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  await ExtensionPermissions.add(%(id)s, { permissions: ["internal:privateBrowsingAllowed"], origins: ["<all_urls>"] });
+  const addon = await AddonManager.getAddonByID(%(id)s);
+  await addon.reload();
+  for (let i = 0; i < 100; i++) {
+    const p = WebExtensionPolicy.getByID(%(id)s);
+    if (p && p.privateBrowsingAllowed) return "allowed";
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return "not allowed";
+})()"""
+
+
+def spanning_test():
+    """private_window_is_never_seen, the add-on's own guard: a test copy of the
+    page tools that Firefox lets into private windows (spanning, private access
+    granted) still never reads one. It does read a normal window beside it."""
+    work = tempfile.mkdtemp(prefix="pikko-span-")
+    profile = tempfile.mkdtemp(prefix="pikko-ff-span-")
     runtime = new_runtime()
-    srv_helper = Helper(runtime)
-    srv_helper.open()
-    ff, bidi, _log = start_firefox(profile, runtime, ['user_pref("browser.privatebrowsing.autostart", true);'])
+    test_runtime = new_runtime()
+    root = test_addon(work, test_runtime)
+    helper = Helper(test_runtime)
+    ff, bidi, _log = start_firefox(profile, runtime)
     try:
-        reached = srv_helper.accept(30)
-        print(f"     a private-only Firefox: the add-on's port {'reached' if reached else 'did not reach'} the helper")
-        if reached:
-            srv_helper.send({"type": "observe", "sites": [SITE]})
-        ctx = bidi.call("browsingContext.getTree")["contexts"][0]["context"]
-        navigate(bidi, ctx, f"{SITE}/a?private")
-        if reached:
-            srv_helper.pump(4)
-        else:
-            time.sleep(4)
-        shown = bidi.evaluate(ctx, "document.title")
-        check(shown == "Plutos test site" and srv_helper.got == [],
-              "a Firefox in private windows only reads no page",
-              (shown, srv_helper.got[:3]))
+        got = bidi.call("webExtension.install", extensionData={"type": "path", "path": root})
+        chrome = bidi.call("browsingContext.getTree", **{"moz:scope": "chrome"})["contexts"][0]["context"]
+
+        def in_chrome(expr):
+            r = bidi.call("script.evaluate", expression=expr, target={"context": chrome}, awaitPromise=True)
+            if r.get("type") == "exception":
+                raise RuntimeError(r["exceptionDetails"].get("text"))
+            return r["result"].get("value")
+
+        granted = in_chrome(GRANT_PRIVATE % {"id": json.dumps(TEST_ADDON)})
+        check(got.get("extension") == TEST_ADDON and granted == "allowed",
+              "the test copy is installed and allowed in private windows", (got, granted))
+        # The host of the copy before its reload has gone by now.
+        time.sleep(2)
+        helper.open()
+        if not helper.accept(30):
+            check(False, "the test copy's port reaches its helper")
+            return
+        helper.send({"type": "observe", "sites": [SITE]})
+        # Beside it, a normal window on the site: read.
+        url_n = f"{SITE}/a?span"
+        win = bidi.call("browsingContext.create", type="window")["context"]
+        navigate(bidi, win, url_n)
+        normal = helper.wait(lambda m: m.get("type") == "doc" and m.get("url") == url_n)
+        # A private window on the site.
+        mark = helper.mark()
+        url_p = f"{SITE}/a?span-private"
+        in_chrome(f"openTrustedLinkIn({json.dumps(url_p)}, 'window', {{ private: true }}), 'opened'")
+        loaded = False
+        for _ in range(40):
+            ctx = next((c for c in bidi.call("browsingContext.getTree")["contexts"] if c.get("url") == url_p), None)
+            if ctx is not None and bidi.evaluate(ctx["context"], "document.readyState") == "complete":
+                loaded = True
+                break
+            time.sleep(0.5)
+        helper.pump(5)
+        # The copy is shown the private tab: its own checks are what keep it out.
+        navigate(bidi, win, f"moz-extension://{TEST_UUID}/popup.html")
+        seen = json.loads(bidi.evaluate(win, "browser.tabs.query({}).then((ts) => JSON.stringify("
+                                             "ts.map((t) => [t.url, t.incognito])))"))
+        told = [m for m in helper.got[mark:] if m.get("type") == "doc" and m.get("url") == url_p]
+        frames = [m for m in helper.got[mark:] if m.get("doc") != (normal or {}).get("doc")]
+        check(normal is not None, "private_window_is_never_seen: the test copy reads a normal window", helper.got[:3])
+        check(loaded and [url_p, True] in seen and not told and not frames,
+              "private_window_is_never_seen: shown a private tab of the site read, the add-on still never reads it",
+              {"loaded": loaded, "the copy sees": seen, "helper got": helper.got[mark:mark + 3]})
         bidi.call("session.end")
     finally:
-        srv_helper.close()
+        helper.close()
+        stop_firefox(ff)
+        os.unlink(os.path.expanduser(f"~/.mozilla/native-messaging-hosts/{TEST_HOST}.json"))
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def restart_test(profile, runtime):
+    """background_survives_while_the_port_is_open: Firefox started again on the
+    same profile starts the background, whose port reaches the helper."""
+    helper = Helper(runtime)
+    helper.open()
+    ff, bidi, _log = start_firefox(profile, runtime)
+    try:
+        reached = helper.accept(30)
+        check(reached, "background_survives_while_the_port_is_open: Firefox started again on its profile,"
+                       " the add-on's port reaches the helper")
+        if reached:
+            helper.send({"type": "observe", "sites": [SITE]})
+            ctx = bidi.call("browsingContext.getTree")["contexts"][0]["context"]
+            url = f"{SITE}/a?again"
+            navigate(bidi, ctx, url)
+            doc = helper.wait(lambda m: m.get("type") == "doc" and m.get("url") == url)
+            check(doc is not None, "and it reads the site", helper.got[:3])
+        bidi.call("session.end")
+    finally:
+        helper.close()
         stop_firefox(ff)
 
 
@@ -730,9 +932,13 @@ def main():
         stop_firefox(ff)
 
     try:
-        private_test()
+        restart_test(profile, runtime)
     except Exception as e:  # noqa: BLE001
-        check(False, "a Firefox in private windows only ran", repr(e))
+        check(False, "Firefox started again on its profile ran", repr(e))
+    try:
+        spanning_test()
+    except Exception as e:  # noqa: BLE001
+        check(False, "private_window_is_never_seen: the test copy ran", repr(e))
     for s in sites:
         s.shutdown()
 
