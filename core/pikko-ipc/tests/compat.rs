@@ -1513,6 +1513,36 @@ fn pap_ask_round_trips() {
     assert!(serde_json::from_str::<v030::Response>(&json(&ask)).is_err());
 }
 
+// ------------------------------------------------- approval card pictures (Task 36)
+
+/// A risky screen step's picture is an event of its own, for the
+/// computer's card. The question it belongs to is the line it always was.
+#[test]
+fn question_picture_round_trips_and_questions_are_unchanged() {
+    let pic = Response::QuestionPicture {
+        id: Uuid::nil(),
+        png_base64: "iVBORw0K".into(),
+    };
+    assert_eq!(
+        json(&pic),
+        r#"{"type":"question_picture","data":{"id":"00000000-0000-0000-0000-000000000000","png_base64":"iVBORw0K"}}"#
+    );
+    assert_eq!(serde_json::from_str::<Response>(&json(&pic)).unwrap(), pic);
+    // An older client doesn't know it, and shows the question without it.
+    assert!(serde_json::from_str::<v030::Response>(&json(&pic)).is_err());
+
+    let q = PendingQuestion {
+        id: Uuid::nil(),
+        summary: "Send now on \"Save\"".into(),
+        details: vec![CHECK_ON_COMPUTER.into()],
+        approve_label: Some("Click".into()),
+        place: Some(Where::Cloud),
+    };
+    let line = r#"{"id":"00000000-0000-0000-0000-000000000000","summary":"Send now on \"Save\"","details":["Check the screen on your computer before you approve."],"approve_label":"Click","where":"cloud"}"#;
+    assert_eq!(json(&q), line, "byte for byte as before");
+    assert_eq!(serde_json::from_str::<PendingQuestion>(line).unwrap(), q);
+}
+
 // ------------------------------------------------------------ show-me (Task 33)
 
 /// A `do` without show-me is the line every older client sends, byte for

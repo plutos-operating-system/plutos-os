@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::consent::{PendingStore, QUESTION_TTL, ScreenAccess};
 pub use super::helper::HELPER_STOPPED;
 use super::helper::{BarState, Capture, HelperError, HelperEvent, InputHelper, Permission};
+use super::pap::ocr::{LabelCheck, TesseractCheck};
 use super::pap::rights::{
     ALWAYS, NO, THIS_TIME, app_name, question_details, question_summary, site_question_details,
     site_question_summary,
@@ -218,6 +219,9 @@ struct Active {
 #[derive(Default)]
 struct Slot {
     helper: Option<Arc<dyn InputHelper>>,
+    /// A lesson's flag (ADR-0040) may still be on in this helper: its end
+    /// wasn't confirmed. It is replaced before anything uses it again.
+    lesson_stale: bool,
     /// Bumped on every use; an idle timer only closes the helper if no use came after it.
     uses: u64,
 }
@@ -253,6 +257,9 @@ pub struct ComputerService {
     /// `pap-rights.toml` (the shell writes it), read at each session's
     /// start; none: no rights gate (Task 24).
     pap_rights: Mutex<Option<PathBuf>>,
+    /// Reads the words in an approval card's picture (Task 36): tesseract
+    /// when it is installed, else none (no check).
+    label_check: Mutex<Option<Arc<dyn LabelCheck>>>,
 }
 
 impl ComputerService {
@@ -286,7 +293,16 @@ impl ComputerService {
             policy: Mutex::new(None),
             changes: Mutex::new(None),
             pap_rights: Mutex::new(None),
+            label_check: Mutex::new(
+                TesseractCheck::installed().map(|t| Arc::new(t) as Arc<dyn LabelCheck>),
+            ),
         })
+    }
+
+    /// Sessions read the words in approval cards' pictures with this
+    /// (none: no check). By default tesseract, when it is installed.
+    pub fn set_label_check(&self, check: Option<Arc<dyn LabelCheck>>) {
+        *self.label_check.lock().unwrap_or_else(|e| e.into_inner()) = check;
     }
 
     /// Sessions go by the apps' rights saved here (`pap-rights.toml`), read
@@ -533,6 +549,11 @@ impl ComputerService {
         let Some(me) = self.me.upgrade() else {
             return Self::refused("I can't start that right now.");
         };
+        // Busy first: fetching the helper may replace one (a lesson's flag
+        // not confirmed ended), which must never be one a session still uses.
+        if self.session_active() {
+            return Self::refused(BUSY_WORDS);
+        }
         let helper = match self.helper() {
             Ok(h) => h,
             Err(words) => return Self::refused(words),
@@ -652,6 +673,11 @@ impl ComputerService {
         deps.bench = super::bench::sink_for(&deps.pap);
         deps.policy = self.session_policy();
         deps.rights = rights.clone();
+        deps.label_check = self
+            .label_check
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if let Some(c) = self
             .changes
             .lock()
@@ -690,10 +716,14 @@ impl ComputerService {
             }
             if let SessionState::WaitingApproval { id, preview } = session.state().clone() {
                 let (tx, mut rx) = mpsc::unbounded_channel();
+                // A send, delete or spend by name: what it would press, for
+                // this computer's card only, and its lines, which every card
+                // shows, with the picture or without it (Task 36).
+                let card = session.card().cloned().unwrap_or_default();
                 let question = PendingQuestion {
                     id: Uuid::new_v4(),
                     summary: preview,
-                    details: Vec::new(),
+                    details: card.notes,
                     approve_label: Some("Click".into()),
                     place: Some(place),
                 };
@@ -702,6 +732,16 @@ impl ComputerService {
                     Question::Click { sid, answers: tx },
                     self.clock.now(),
                 );
+                if let Some(png) = &card.picture {
+                    use base64::Engine as _;
+                    // Before the question, as `PapAsk`: the card has it
+                    // when it shows. Never in `Pending` or `QuestionDetails`,
+                    // and held back from subscribers while locked.
+                    self.events.publish(Response::QuestionPicture {
+                        id: question.id,
+                        png_base64: base64::engine::general_purpose::STANDARD.encode(png),
+                    });
+                }
                 self.publish_question(&question);
                 self.publish_view(&mut last, &session, &estimate, place);
                 loop {
@@ -720,8 +760,9 @@ impl ComputerService {
                         }
                     }
                 }
-                self.questions
-                    .remove_where(|q| matches!(q, Question::Click { sid: s, .. } if *s == sid));
+                // Answered, it is gone already; left open by a Stop, it is
+                // closed for every client (the dock drops its picture).
+                self.close_clicks(sid);
             } else {
                 let running = session.state() == &SessionState::Running;
                 {
@@ -773,9 +814,18 @@ impl ComputerService {
             // The bar goes away on every path, and the apps' trees aren't
             // watched with no session to read them.
             let _ = helper.bar(BarState::Hidden).await;
-            if session.read_trees() {
+            if session.read_trees() && !session.lesson_flag_sent() {
                 let _ = helper.pap_end().await;
             }
+        }
+        // A lesson's flag lasts its session (ADR-0040): it is ended even
+        // when a call found the display gone (the helper may still run).
+        // If that isn't confirmed, the helper is replaced before its next use.
+        if session.lesson_flag_sent() && helper.pap_end().await.is_err() {
+            self.slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .lesson_stale = true;
         }
         let mut view = view_of(&session, &estimate, place);
         if let Some(note) = final_note {
@@ -784,8 +834,7 @@ impl ComputerService {
         if last.as_ref() != Some(&view) {
             self.publish_session(view);
         }
-        self.questions
-            .remove_where(|q| matches!(q, Question::Click { sid: s, .. } if *s == sid));
+        self.close_clicks(sid);
         // An unanswered first-use question goes with its session.
         for id in self
             .questions
@@ -812,6 +861,21 @@ impl ComputerService {
         // The helper is dropped after its idle time, like after a look.
         self.slot.lock().unwrap_or_else(|e| e.into_inner()).uses += 1;
         self.schedule_idle_close();
+    }
+
+    /// Closes session `sid`'s open click question, if any, for every client
+    /// (`QuestionClosed`): a Stop, the helper going away or the session's end
+    /// leaves nothing waiting, and the dock drops its card and picture.
+    fn close_clicks(&self, sid: u64) {
+        for id in self
+            .questions
+            .drain_where(|q| matches!(q, Question::Click { sid: s, .. } if *s == sid))
+        {
+            self.events.publish(Response::QuestionClosed {
+                id,
+                how: Settled::Expired,
+            });
+        }
     }
 
     /// The apps the session reads, when that changed since the shell was
@@ -1198,6 +1262,11 @@ impl ComputerService {
 
     fn helper(&self) -> Result<Arc<dyn InputHelper>, String> {
         let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        // A helper that may still hold a lesson's flag would refuse every
+        // action and the person's Undo: a new one starts without it.
+        if std::mem::take(&mut slot.lesson_stale) {
+            slot.helper = None;
+        }
         if slot.helper.is_none() {
             slot.helper = Some(self.factory.start()?);
         }

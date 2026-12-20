@@ -341,6 +341,7 @@ fn show(resp: Response) -> u8 {
         | Response::Progress { .. }
         | Response::Question { .. }
         | Response::QuestionClosed { .. }
+        | Response::QuestionPicture { .. }
         | Response::PapGrant { .. }
         | Response::PapAsk { .. }
         | Response::PapReading { .. }

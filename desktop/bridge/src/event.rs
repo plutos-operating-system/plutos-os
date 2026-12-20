@@ -212,6 +212,10 @@ pub enum AgentCard {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         decline_label: Option<String>,
+        /// What a risky screen step would press, as on screen now (PNG, base64).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        picture: Option<String>,
     },
     Refused {
         message: String,
@@ -719,6 +723,11 @@ pub enum Event {
     /// The dock queues it like agentd's own cards, so it never replaces the
     /// card shown, nor is replaced by a later answer.
     AgentCardQueued(AgentCard),
+    /// Approval `id` closed (answered anywhere, expired, or its session
+    /// ended): the dock drops its picture (Task 36).
+    AgentCardClosed {
+        id: Uuid,
+    },
     A11y {
         high_contrast: bool,
         reduce_motion: bool,

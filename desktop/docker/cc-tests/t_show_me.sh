@@ -107,9 +107,12 @@ name_of() {
 # reads the desktop once the file GO is there, then waits at most `$1` ms for
 # `pressed export.pdf`. Its answer goes to wait.out, its trace to wait.err.
 WAIT_PID=""
+# With LESSON_CONFIG set, the helper is told first that this is a lesson.
+LESSON_CONFIG=""
 wait_begin() {
   rm -f "$PAP_TMP/go" "$PAP_TMP/wait.out" "$PAP_TMP/wait.err"
-  "$DRIVE" --fake-guard "$RIG_RUNTIME/guard.json" "wait:$PAP_TMP/go" pap-tree \
+  # shellcheck disable=SC2086 # LESSON_CONFIG is one request or nothing
+  "$DRIVE" --fake-guard "$RIG_RUNTIME/guard.json" $LESSON_CONFIG "wait:$PAP_TMP/go" pap-tree \
     "{\"op\": \"pap_wait\", \"cond\": \"pressed export.pdf\", \"timeout_ms\": $1}" \
     >"$PAP_TMP/wait.out" 2>"$PAP_TMP/wait.err" &
   WAIT_PID=$!
@@ -178,4 +181,33 @@ TA="$LESSON"
 echo "Tamil: $TA"
 # ---- same_lesson_runs_in_tamil_ui
 rig_assert_eq "$TA" "$EN" "the same lesson runs the same in Tamil"
+
+# ---- a_lessons_click_moves_it_on (ADR-0040)
+# In a lesson the helper expects the person's mouse too: a button press
+# heard during the wait (hw button, as libinput reports one) doesn't pause
+# it, and their press of Export PDF ends it. Outside a lesson the same
+# button press ends the wait as Interrupted (t_pause_latch). The assistant's
+# own named action is refused while the lesson lasts.
+LANGUAGE=en APP_PAGE="" app_start office "$BOOK"
+rig_wait '[ "$(name_of export.pdf)" = "Export PDF" ]' 30 || fail "Office did not open again"
+out="$(pap focus export.pdf)"
+echo "$out" | grep -qi '"done"' || fail "export.pdf took no focus: $out"
+LESSON_CONFIG='{"op":"pap_config","config":{"invoke_timeout_ms":2000,"settle_ms":150,"canvas_fps":5,"thin_min_nodes":5,"tile_px":64,"lesson":true}}'
+wait_begin 20000
+hw button
+sleep 0.3
+hw motion
+hw key
+rig_key Return
+wait "$WAIT_PID" || true
+WAIT_PID=""
+rig_assert_eq "$(wait_end)" true "a click and a key in a lesson move it on"
+grep -q '^needs_you Your turn: press "Export PDF"\.$' "$RIG_RUNTIME/guard.json.bars" ||
+  fail "the lesson's bar still asks for the keyboard: $(tail -n 2 "$RIG_RUNTIME/guard.json.bars")"
+# The assistant's own press, in a lesson: refused by the helper itself.
+out="$("$DRIVE" --fake-guard "$RIG_RUNTIME/guard.json" "$LESSON_CONFIG" \
+  "{\"PapInvoke\": {\"app_id\": \"org.pikkoos.Office\", \"verb\": \"press\", \"params\": {}, \"timeout_ms\": 2000, \"key\": \"export.pdf\"}}" | tail -n 1)"
+echo "$out" | grep -q "This is a lesson, so I don't use the screen myself." ||
+  fail "the helper didn't refuse the assistant's press in a lesson: $out"
+LESSON_CONFIG=""
 echo "t_show_me: PASS"

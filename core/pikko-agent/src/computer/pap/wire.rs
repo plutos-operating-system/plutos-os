@@ -104,6 +104,14 @@ pub struct PapConfig {
     pub canvas_fps: u8,
     pub thin_min_nodes: u16,
     pub tile_px: u16,
+    /// This session is a lesson (Task 33, ADR-0040): the helper expects the
+    /// person's clicks and typing all session (they end a step's wait, and
+    /// never pause it), and refuses every `Perform` and `PapInvoke` itself.
+    /// It lasts the session: `pap_end` clears it, and so does a helper
+    /// restart. Left out when false, so an older helper reads the line as
+    /// before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lesson: bool,
 }
 
 impl Default for PapConfig {
@@ -115,12 +123,23 @@ impl Default for PapConfig {
             canvas_fps: 5,
             thin_min_nodes: 5,
             tile_px: 64,
+            lesson: false,
         }
     }
 }
 
 /// What a helper without named actions answers `pap_invoke` with.
 pub const CANT_INVOKE: &str = "This helper can't use apps' named actions.";
+
+/// What a helper answers the assistant's own input during a lesson
+/// (ADR-0040): a lesson only points; the person does each step.
+pub const LESSON_REFUSES: &str = "This is a lesson, so I don't use the screen myself.";
+
+/// A helper that doesn't confirm a lesson's config (an older one): it
+/// wouldn't refuse the assistant's input or expect the person's, so no
+/// lesson starts.
+pub const NO_LESSON_HERE: &str =
+    "This screen helper can't run a lesson. Update Plutos and try again.";
 
 /// What the helper answers when the node, its verb or its risk is no
 /// longer what was judged in the tree `pap_seq` names.

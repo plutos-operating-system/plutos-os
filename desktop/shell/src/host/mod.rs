@@ -3205,6 +3205,10 @@ impl Host {
         if let Some(card) = card {
             self.card_to_dock(Event::AgentCardPushed(card));
         }
+        // A closed question's picture goes from the dock page too (Task 36).
+        if let AgentSignal::Event(Response::QuestionClosed { id, .. }) = s {
+            self.card_to_dock(Event::AgentCardClosed { id: *id });
+        }
     }
 
     /// An approval an app's module handed over with `Shell1.ShowApproval`

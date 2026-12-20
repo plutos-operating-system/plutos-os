@@ -2094,3 +2094,223 @@ fn the_built_in_never_show_sites_cover_their_subdomains() {
     assert!(ns.hides_site("https://intranet.example.com"));
     assert!(!ns.hides_site("https://www.intranet.example.com"));
 }
+
+// ---- approval cards show the real button (Task 36) -----------------------------
+
+use base64::Engine as _;
+use pikko_agent::computer::pap::WORDS_NOT_CHECKED;
+use pikko_agent::ipc::CHECK_ON_COMPUTER;
+
+const MAIL_WITH_PIXELS: &str = "[apps.\"org.example.Mail\"]\nsee = true\nsee_text = true\nact = true\npixels = true\nteach = true\n";
+
+/// Mail (0,0 100x75) with "Send" (6, at 80,10 40x20, `mail.send`), half
+/// over Notes (100,0 100x75, built in: its Pixels switch is off).
+fn card_desk() -> Mirror {
+    card_desk_with(|_| {})
+}
+
+/// `card_desk()` with its nodes changed by `edit` first.
+fn card_desk_with(edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
+    let mut nodes = vec![
+        Node {
+            key: Some("desktop".into()),
+            children: vec![2, 30],
+            bounds: rect(0, 0, 200, 150),
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            key: Some(format!("window.{MAIL}")),
+            name: "Practice Mail".into(),
+            bounds: rect(0, 0, 100, 75),
+            children: vec![6],
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            bounds: rect(80, 10, 40, 20),
+            actions: vec![1, 100],
+            ..node(6, Role::Button, "Send")
+        },
+        Node {
+            key: Some(format!("window.{NOTES}")),
+            name: "Notes".into(),
+            bounds: rect(100, 0, 100, 75),
+            children: vec![31],
+            ..Node::new(30, Role::Window)
+        },
+        Node {
+            bounds: rect(110, 10, 40, 20),
+            actions: vec![1],
+            ..node(31, Role::Button, "New note")
+        },
+    ];
+    edit(&mut nodes);
+    let mut m = Mirror::from_tree(0, 1, nodes, Some(6));
+    m.set_actions(vec![pap_tree::Action {
+        index: 100,
+        id: "mail.send".into(),
+        label: "Send".into(),
+        params: vec![],
+        risk: pap_tree::Risk::Send,
+        undo: pap_tree::UndoKind::None,
+        shortcut: None,
+    }]);
+    m
+}
+
+fn screen_px(x: u32, y: u32) -> Rgba<u8> {
+    Rgba([(x % 200) as u8 + 30, (y % 100) as u8 + 60, 200, 255])
+}
+
+fn send_by_name() -> Value {
+    json!({ "node": "#6", "action": "mail.send" })
+}
+
+/// The card's picture is for the person (F19): the Pixels switch, which
+/// is what the assistant may see, changes nothing in it. A password field
+/// in it is black.
+#[tokio::test(start_paused = true)]
+async fn a_card_shows_its_crop_whatever_the_pixels_switch() {
+    for saved in [MAIL_WITH_PIXELS, MAIL_SAVED] {
+        let r = rig(true, gate(Some(saved)));
+        // A password field under the left of "Send".
+        let desk = card_desk_with(|nodes| {
+            nodes[1].children.push(7);
+            nodes.push(Node {
+                states: States::ENABLED | States::SECURE,
+                bounds: rect(80, 10, 10, 20),
+                ..node(7, Role::PasswordInput, "Password")
+            });
+        });
+        r.helper.push_pap(snap(&desk, 10));
+        let mut s = session();
+        let st = step(&r, &mut s, ACT, send_by_name()).await;
+        assert!(matches!(st, SessionState::WaitingApproval { .. }), "{st:?}");
+        let card = s.card().expect("a send shows what it would press");
+        let png = card.picture.as_deref().expect("a picture, Pixels or not");
+        let img = image::load_from_memory_with_format(png, ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(img.dimensions(), (40, 20));
+        for (x, y, p) in img.enumerate_pixels() {
+            if x < 10 {
+                assert_eq!(*p, Rgba([0, 0, 0, 255]), "password at {x},{y}");
+            } else {
+                assert_eq!(*p, screen_px(80 + x, 10 + y), "{saved}: at {x},{y}");
+            }
+        }
+        assert_eq!(
+            card.notes,
+            vec![WORDS_NOT_CHECKED.to_string(), CHECK_ON_COMPUTER.to_string()]
+        );
+    }
+}
+
+/// "This device only" keeps the card's picture: it never leaves this
+/// computer. The model is still sent none.
+#[tokio::test(start_paused = true)]
+async fn this_device_only_keeps_the_card_picture() {
+    let mut r = rig(true, gate(Some(MAIL_WITH_PIXELS)));
+    r.deps.pictures = false;
+    r.helper.push_pap(snap(&card_desk(), 10));
+    let mut s = session();
+    let st = step(&r, &mut s, ACT, send_by_name()).await;
+    assert!(matches!(st, SessionState::WaitingApproval { .. }), "{st:?}");
+    let card = s.card().expect("a card");
+    assert!(card.picture.is_some(), "the person's picture");
+    assert_eq!(r.helper.captures(), 1, "the card's alone");
+    assert!(r.model.calls().iter().all(|c| c.picture.is_none()));
+}
+
+/// The card's picture goes to this computer's card alone: an event just
+/// before its question, never in the question itself (what `Pending` and
+/// `QuestionDetails` answer, and so what pikko-link shows a phone), and
+/// never to the model. A phone's card gets the line instead.
+#[tokio::test]
+async fn crop_never_goes_to_phone_or_model() {
+    let s = svc(Some(MAIL_WITH_PIXELS));
+    s.computer.set_label_check(None);
+    let mut rx = s.events.subscribe();
+    s.helper.push_pap(snap(&card_desk(), 10));
+    s.model.push(ACT, send_by_name());
+    let ask = s.computer.start("Send the draft".into(), false).await;
+    s.computer.approve(approval_id(&ask)).await.expect("ours");
+    until("the send question", || s.computer.pending().len() == 1).await;
+    let q = s.computer.pending().remove(0);
+    assert!(q.summary.contains("Send"), "{}", q.summary);
+    // The question itself carries its lines, so a card that never gets the
+    // picture (a phone's, or this computer's after a reconnect) still says
+    // to check the screen.
+    let lines = vec![WORDS_NOT_CHECKED.to_string(), CHECK_ON_COMPUTER.to_string()];
+    assert_eq!(q.details, lines);
+    // The events: the picture, then the question it belongs to.
+    let mut events = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        events.push(e);
+    }
+    let at = |want: &dyn Fn(&Response) -> bool| events.iter().position(want);
+    let pic = at(&|e| matches!(e, Response::QuestionPicture { id, .. } if *id == q.id))
+        .expect("the picture event");
+    let asked = at(&|e| matches!(e, Response::NeedsApproval { id, .. } if *id == q.id))
+        .expect("the question");
+    assert!(pic < asked, "the picture comes first");
+    let Response::NeedsApproval { details, .. } = &events[asked] else {
+        unreachable!()
+    };
+    assert_eq!(details, &lines, "without the picture too");
+    let Response::QuestionPicture { png_base64, .. } = &events[pic] else {
+        unreachable!()
+    };
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(png_base64)
+        .unwrap();
+    let img = image::load_from_memory_with_format(&png, ImageFormat::Png)
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(img.dimensions(), (40, 20));
+    // Nowhere else: not in any other event, not in the question as any
+    // client (a phone included) reads it.
+    for (i, e) in events.iter().enumerate() {
+        if i != pic {
+            let line = serde_json::to_string(e).unwrap();
+            assert!(!line.contains(png_base64.as_str()), "{line}");
+        }
+    }
+    let listed = serde_json::to_string(&Response::Pending(s.computer.pending())).unwrap();
+    assert!(!listed.contains(png_base64.as_str()));
+    assert!(!listed.contains("iVBOR"), "no PNG at all");
+    let one = serde_json::to_string(&s.computer.pending_one(q.id)).unwrap();
+    assert!(!one.contains("iVBOR"));
+    // Never the model's.
+    for c in s.model.calls() {
+        assert_ne!(c.picture.as_ref(), Some(&png));
+        assert_ne!(c.png, png);
+    }
+    s.computer.decline(q.id).expect("ours");
+    until("the session to end", || !s.computer.session_active()).await;
+}
+
+/// A session stopped while its card is open closes the question for every
+/// client: the dock drops the card and its picture on `QuestionClosed`
+/// (shell-core's `a_closed_question_drops_its_picture`), so nothing keeps
+/// or hands them again.
+#[tokio::test]
+async fn stop_closes_an_open_card_question() {
+    let s = svc(Some(MAIL_WITH_PIXELS));
+    s.computer.set_label_check(None);
+    s.helper.push_pap(snap(&card_desk(), 10));
+    s.model.push(ACT, send_by_name());
+    let ask = s.computer.start("Send the draft".into(), false).await;
+    s.computer.approve(approval_id(&ask)).await.expect("ours");
+    until("the send question", || s.computer.pending().len() == 1).await;
+    let q = s.computer.pending().remove(0);
+    let mut rx = s.events.subscribe();
+    s.computer.stop().await;
+    assert!(s.computer.pending().is_empty());
+    let mut closed = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        if let Response::QuestionClosed { id, .. } = e {
+            closed.push(id);
+        }
+    }
+    assert_eq!(closed, vec![q.id], "the card's question is closed");
+}

@@ -266,6 +266,7 @@ async fn session_start_sends_pap_config() {
             canvas_fps: 7,
             thin_min_nodes: 3,
             tile_px: 32,
+            lesson: false,
         }],
         "exactly one, from [pap]"
     );

@@ -177,11 +177,11 @@ pub enum AppCall {
     /// PAP: one frame of the page's tree (`desktop/ui/src/lib/pap`). The
     /// host checks it, encodes it and passes it on.
     PapFrame {
-        frame: crate::pap::PapPageFrame,
+        frame: pap_page::PapPageFrame,
     },
     /// PAP: how an invoke the host sent (`pap_invoke`) went.
     PapResult {
-        result: crate::pap::PapPageResult,
+        result: pap_page::PapPageResult,
     },
     /// Ask the assistant (Files only).
     AgentAsk {

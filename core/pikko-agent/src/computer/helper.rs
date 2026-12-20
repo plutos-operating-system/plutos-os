@@ -322,6 +322,14 @@ struct State {
     /// What `pap_sites` was told, in order.
     pap_sites: Vec<std::collections::BTreeMap<String, u8>>,
     pap_ends: usize,
+    /// A lesson's flag (ADR-0040), as a real helper keeps it: set by a
+    /// lesson's `pap_config`, cleared by a `pap_end` that works or a
+    /// restart. While it is on, the assistant's input is refused.
+    lesson: bool,
+    /// `pap_end` fails (the helper can't confirm the session is over).
+    pap_end_fails: bool,
+    /// It can't run a lesson (an older helper).
+    no_lessons: bool,
     /// "config" and "read", in the order they came.
     pap_calls: Vec<&'static str>,
     invokes: Vec<PapInvoke>,
@@ -471,6 +479,22 @@ impl FakeHelper {
     /// How many times it was told nobody needs the trees (`pap_end`).
     pub fn pap_ends(&self) -> usize {
         self.st().pap_ends
+    }
+    /// Whether a lesson's flag is on in it (ADR-0040).
+    pub fn in_lesson(&self) -> bool {
+        self.st().lesson
+    }
+    /// Makes `pap_end` fail (true), or work again.
+    pub fn fail_pap_end(&self, fail: bool) {
+        self.st().pap_end_fails = fail;
+    }
+    /// It answers a lesson's config as a helper that can't run one.
+    pub fn refuse_lessons(&self) {
+        self.st().no_lessons = true;
+    }
+    /// A new helper process starts (a test factory's restart): no lesson.
+    pub fn restarted(&self) {
+        self.st().lesson = false;
     }
     /// Queues what one `pap_invoke` answers. With none queued it answers
     /// done.
@@ -646,6 +670,9 @@ impl InputHelper for FakeHelper {
         pap_seq: Option<u64>,
     ) -> Result<(), HelperError> {
         self.check()?;
+        if self.st().lesson {
+            return Err(HelperError::Failed(super::pap::wire::LESSON_REFUSES.into()));
+        }
         if let Some(e) = self.st().perform_fail.take() {
             return Err(e);
         }
@@ -737,7 +764,12 @@ impl InputHelper for FakeHelper {
     }
     async fn pap_end(&self) -> Result<(), HelperError> {
         self.check()?;
-        self.st().pap_ends += 1;
+        let mut s = self.st();
+        s.pap_ends += 1;
+        if s.pap_end_fails {
+            return Err(HelperError::Unreachable);
+        }
+        s.lesson = false;
         Ok(())
     }
     async fn pap_rights(
@@ -759,12 +791,20 @@ impl InputHelper for FakeHelper {
     async fn pap_config(&self, c: PapConfig) -> Result<(), HelperError> {
         self.check()?;
         let mut s = self.st();
+        let lesson = c.lesson;
         s.pap_configs.push(c);
         s.pap_calls.push("config");
+        if lesson && s.no_lessons {
+            return Err(HelperError::Failed(super::pap::wire::NO_LESSON_HERE.into()));
+        }
+        s.lesson = lesson;
         Ok(())
     }
     async fn pap_invoke(&self, inv: PapInvoke) -> Result<PapInvokeOutcome, HelperError> {
         self.check()?;
+        if self.st().lesson {
+            return Err(HelperError::Failed(super::pap::wire::LESSON_REFUSES.into()));
+        }
         let next = {
             let mut s = self.st();
             s.invokes.push(inv);

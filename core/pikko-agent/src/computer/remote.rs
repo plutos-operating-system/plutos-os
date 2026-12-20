@@ -561,7 +561,24 @@ impl InputHelper for RemoteHelper {
         }
     }
     async fn pap_config(&self, config: PapConfig) -> Result<(), HelperError> {
-        old_helper(self.ask(&Request::PapConfig { config }, done).await)
+        if !config.lesson {
+            return old_helper(self.ask(&Request::PapConfig { config }, done).await);
+        }
+        // A lesson must be confirmed (ADR-0040): a helper that answers a
+        // plain Done (an older one) neither expects the person's input nor
+        // refuses the assistant's.
+        let on = self
+            .ask(&Request::PapConfig { config }, |r| match r {
+                Response::LessonOn => Some(true),
+                Response::Done => Some(false),
+                _ => None,
+            })
+            .await;
+        match old_helper(on) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(HelperError::Failed(super::pap::wire::NO_LESSON_HERE.into())),
+            Err(e) => Err(e),
+        }
     }
     async fn pap_rights(
         &self,

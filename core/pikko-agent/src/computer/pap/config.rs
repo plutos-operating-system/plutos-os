@@ -227,6 +227,7 @@ impl PapSettings {
             canvas_fps: self.canvas_fps,
             thin_min_nodes: self.thin_min_nodes,
             tile_px: self.tile_px,
+            lesson: false,
         }
     }
 

@@ -797,6 +797,9 @@ impl Link {
                     let _ = self.inner.events.send(v);
                 }
             }
+            // What a risky screen step would press is for the computer's own
+            // card alone: never sent on, not even to say it exists.
+            Response::QuestionPicture { .. } => {}
             // Everything else (changes, cloud use, settled results) stays on the computer.
             _ => {}
         }

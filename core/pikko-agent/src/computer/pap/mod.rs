@@ -9,6 +9,8 @@
 //!   helper at session start, `PapConfig`).
 //! - [`context`]: the text-first loop's turns, what the model reads of
 //!   them, and when a picture goes too (Task 5).
+//! - [`ocr`]: the words on screen against the name an app gave what a
+//!   risky step would press (Task 36).
 //! - [`read`]: `computer.node.read_text`, answered from agentd's own copy
 //!   of the tree.
 //! - [`rights`]: what each app lets the text loop see and do, and its
@@ -21,6 +23,7 @@
 
 pub mod config;
 pub mod context;
+pub mod ocr;
 pub mod read;
 pub mod rights;
 pub mod stream;
@@ -33,6 +36,9 @@ pub use context::{
     SettleView, TextContext, Turn, UNANSWERED_WINDOW, canvas_elements, canvas_to_crop,
     focused_window, hidden_elements, is_thin, is_thin_without_canvas, is_unanswered,
     node_to_element, tree_elements, turns_text,
+};
+pub use ocr::{
+    LabelCheck, LabelWords, MISMATCH, TesseractCheck, WORDS_MATCH, WORDS_NOT_CHECKED, label_says,
 };
 pub use read::{CANT_READ_FIELD, MAX_READ_CHARS, read_text};
 pub use rights::{Decision, Gated, PapRights};

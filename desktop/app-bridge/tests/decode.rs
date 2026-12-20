@@ -595,11 +595,13 @@ fn read_dir_files(dir: &Path) -> BTreeMap<String, String> {
 /// Rust types generate now.
 #[test]
 fn bindings_are_current() {
-    // `export_to` is "../../ui/src/gen/apps/" relative to the export base, so a
-    // base two levels below `<tmp>` puts the files at `<tmp>/ui/src/gen/apps`.
+    // `export_to` is "../../ui/src/gen/apps/" relative to the export base
+    // (pap-page's PAP types: "../../../desktop/ui/src/gen/apps/"), so a base
+    // at `<tmp>/desktop/a/bindings` puts them all at
+    // `<tmp>/desktop/ui/src/gen/apps`.
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bindings_are_current");
     let _ = std::fs::remove_dir_all(&tmp);
-    let cfg = Config::new().with_out_dir(tmp.join("a/bindings"));
+    let cfg = Config::new().with_out_dir(tmp.join("desktop/a/bindings"));
     AppEnvelope::export_all(&cfg).unwrap();
     AppAgentReply::export_all(&cfg).unwrap();
     AppNs::export_all(&cfg).unwrap();
@@ -625,7 +627,7 @@ fn bindings_are_current() {
     pikko_app_bridge::ExtractReply::export_all(&cfg).unwrap();
     pikko_app_bridge::JobsView::export_all(&cfg).unwrap();
 
-    let fresh = read_dir_files(&tmp.join("ui/src/gen/apps"));
+    let fresh = read_dir_files(&tmp.join("desktop/ui/src/gen/apps"));
     let committed = read_dir_files(&committed_gen_dir());
     assert!(!fresh.is_empty());
     // The roots above pull in the types they name, not every exported type,

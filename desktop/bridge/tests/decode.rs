@@ -3156,6 +3156,7 @@ fn a_queued_chat_card_has_its_own_event() {
         place: Some(pikko_ipc::Where::Device),
         always_label: None,
         decline_label: None,
+        picture: None,
     };
     let v = serde_json::to_value(Event::AgentCardQueued(card.clone())).unwrap();
     assert_eq!(v["event"], "agent_card_queued");

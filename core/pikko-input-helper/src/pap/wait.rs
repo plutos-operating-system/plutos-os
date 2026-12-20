@@ -137,6 +137,11 @@ pub trait WaitWatch: Send + Sync {
     fn press_over(&self, press: Option<Instant>, within: Duration) {
         let _ = (press, within);
     }
+    /// This session is a lesson (ADR-0040): the person's mouse works for
+    /// a press too, so the bar doesn't ask for the keyboard.
+    fn lesson(&self) -> bool {
+        false
+    }
     /// Shows the student it is their turn: the bar's NeedsYou with
     /// `words` ([`your_turn_words`]).
     async fn your_turn(&self, words: &str) {
@@ -293,7 +298,7 @@ pub async fn wait(
     });
     if let Some(pw) = &press_wait {
         pw.watch.expect_press();
-        let words = your_turn_words(press_name.as_deref());
+        let words = your_turn_words(press_name.as_deref(), watch.lesson());
         let _ = bounded(deadline, limits.watch_every, watch.your_turn(&words)).await;
         keys_follow_focus(
             watch,
@@ -527,10 +532,13 @@ const BAR_NAME_CHARS: usize = 60;
 /// or format characters, spaces run together, and at most
 /// [`BAR_NAME_CHARS`] characters. The keyboard is said, as pointer input
 /// pauses the session (its window can't be told).
-pub fn your_turn_words(name: Option<&str>) -> String {
+pub fn your_turn_words(name: Option<&str>, lesson: bool) -> String {
+    // In a lesson the mouse works too (ADR-0040); elsewhere only a key
+    // into the press's window is excused.
+    let how = if lesson { "" } else { " with the keyboard" };
     match name.map(bar_name).filter(|n| !n.is_empty()) {
-        Some(n) => format!("Your turn: press \"{n}\" with the keyboard."),
-        None => "Your turn: press it with the keyboard.".to_string(),
+        Some(n) => format!("Your turn: press \"{n}\"{how}."),
+        None => format!("Your turn: press it{how}."),
     }
 }
 

@@ -14,23 +14,25 @@ use super::bench::{BenchPath, BenchSink, Fallback, NoBench, StepTiming};
 use super::helper::{
     BarState, HELPER_STOPPED, HelperError, HelperEvent, INPUT_CUT_SHORT, InputHelper,
 };
+use super::pap::ocr::{LabelCheck, LabelWords, label_words};
 use super::pap::read::{fence, read_window};
 use super::pap::rights::app_name;
 use super::pap::undo::{CANT_UNDO_THIS, NoChanges, ScreenChanges, ScreenStep, ScreenToken};
-use super::pap::wire::{CANT_WAIT_HERE, MAX_PRESS_WAIT_MS, MAX_WAIT_MS};
+use super::pap::wire::{CANT_WAIT_HERE, MAX_PRESS_WAIT_MS, MAX_WAIT_MS, NO_LESSON_HERE};
 use super::pap::{
-    CANT_CROP, CANT_INVOKE, CANT_READ_TREES, Mark, NO_CANVAS_PIXELS, PapFilesQuery, PapInvoke,
-    PapInvokeOutcome, PapRead, PapRights, PapScope, PapSettings, PapUpdate, TextContext, Turn,
-    canvas_elements, canvas_to_crop, focused_window, hidden_elements, is_thin,
+    CANT_CROP, CANT_INVOKE, CANT_READ_TREES, Mark, NO_CANVAS_PIXELS, PapConfig, PapFilesQuery,
+    PapInvoke, PapInvokeOutcome, PapRead, PapRights, PapScope, PapSettings, PapUpdate, TextContext,
+    Turn, canvas_elements, canvas_to_crop, focused_window, hidden_elements, is_thin,
     is_thin_without_canvas, is_unanswered, node_to_element, resolve_marks, tree_elements,
 };
-use super::redact::{is_notification_owner, redact};
+use super::redact::{card_png, crop_redacted, is_notification_owner, ocr_png, redact};
 use super::rules::{
     LIMITED_UNDO, NO_ACT_WORDS, NeverShow, PapPlan, RIGHTS_WORDS, SEE_ONLY_WORDS, SETTINGS_WORDS,
     UNPROVEN_WORDS, Verdict, input_refused, judge, judge_pap_in, judge_text, namespace, path_at,
     path_to, plan_pap,
 };
 use super::show_me;
+use crate::ipc::CHECK_ON_COMPUTER;
 use crate::ipc::pap_rights::Rights;
 use crate::model::{ModelError, Usage};
 use crate::tier::Policy;
@@ -172,7 +174,11 @@ impl Budget for NoBudget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub max_steps: u32,
+    /// The assistant's own time. In a lesson, time spent waiting for the
+    /// person doesn't count (ADR-0040).
     pub max_time: Duration,
+    /// A whole lesson, on the wall clock (ADR-0040).
+    pub max_lesson_time: Duration,
 }
 
 impl Default for Limits {
@@ -180,6 +186,7 @@ impl Default for Limits {
         Self {
             max_steps: 40,
             max_time: Duration::from_secs(10 * 60),
+            max_lesson_time: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -212,10 +219,14 @@ pub struct SessionDeps {
     /// first-use questions to ask; the service answers them. By default no
     /// gate.
     pub rights: Arc<Mutex<PapRights>>,
-    /// False: no picture is ever taken ("This device only", Task 38). The
-    /// text loop goes on without one where it would send one, and today's
-    /// screenshot loop is never run.
+    /// False: no picture is ever taken for the model ("This device only",
+    /// Task 38). The text loop goes on without one where it would send one,
+    /// and today's screenshot loop is never run. An approval card's picture
+    /// (Task 36) is still taken: it never leaves this computer.
     pub pictures: bool,
+    /// Reads the words in an approval card's picture (Task 36); none: no
+    /// check. agentd's sessions use tesseract when it is installed.
+    pub label_check: Option<Arc<dyn LabelCheck>>,
 }
 
 impl SessionDeps {
@@ -248,6 +259,7 @@ impl SessionDeps {
             changes: Arc::new(NoChanges),
             rights: Arc::new(Mutex::new(PapRights::open())),
             pictures: true,
+            label_check: None,
         }
     }
 }
@@ -264,6 +276,37 @@ pub enum SessionState {
     LimitReached { which: Limit },
 }
 
+/// What the question about a send, delete or spend step by name shows
+/// besides its words (Task 36): the thing it would press as it is on screen,
+/// so an app that names a button one thing and draws another is caught.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ApprovalCard {
+    /// A PNG cut from today's picture of the screen at the node's bounds,
+    /// with the same black-outs as any look, taken while the node was where
+    /// the model's tree has it. It is for the person on this computer, so
+    /// it needs no Pixels switch (that is what the assistant may see, F19).
+    /// Only this computer's card shows it, from memory: never a model, a
+    /// request, a phone, a log or the disk.
+    pub picture: Option<Vec<u8>>,
+    /// The question's details, on every card (with the picture or without
+    /// it): what the label check found, or why there is no picture, then
+    /// "Check the screen on your computer before you approve."
+    pub notes: Vec<String>,
+}
+
+/// Why a card has no picture: no place on screen, a tree that can't be
+/// read again, or a picture that couldn't be taken or hidden.
+pub const CANT_SHOW_BUTTON: &str = "I can't show the button here.";
+
+/// Why a card has no picture: the node wasn't where the model's tree has
+/// it, just before or just after the picture was taken.
+pub const BUTTON_MOVED: &str = "The button moved while I looked, so I can't show it here.";
+
+/// The log's line when what the person said yes to changed before it was
+/// pressed: nothing is pressed, and they are asked again.
+pub const CHANGED_AFTER_YES: &str =
+    "What you said yes to changed on screen before I pressed it, so I didn't. I'll ask again.";
+
 /// What one step did, in words. Never holds a picture.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepLog {
@@ -276,6 +319,28 @@ struct Pending {
     preview: String,
     /// Earlier questions about this same action that already got a yes.
     agreed: Vec<String>,
+    /// The node a card's picture showed, as it was then (Task 36): the yes
+    /// is for it, and only while it is still so.
+    bound: Option<(u64, NodeSig)>,
+}
+
+/// What must not change about a node between its card's picture and the
+/// press: where it is, what it is and what it is called.
+#[derive(Debug, Clone, PartialEq)]
+struct NodeSig {
+    bounds: Option<pap_tree::RectI>,
+    role: Role,
+    name: String,
+}
+
+impl NodeSig {
+    fn of(n: &pap_tree::Node) -> NodeSig {
+        NodeSig {
+            bounds: n.bounds,
+            role: n.role,
+            name: n.name.clone(),
+        }
+    }
 }
 
 pub struct Session {
@@ -328,6 +393,16 @@ pub struct Session {
     /// Do-it-yourself mode (Task 33): the model only points, and each step
     /// waits for the person to do it. Nothing is ever done on screen.
     show_me: bool,
+    /// A lesson's time spent waiting for the person: its steps' waits, and
+    /// while it was paused or handed over (ADR-0040).
+    waited: Duration,
+    /// Since when a lesson has been waiting for the person to resume it.
+    idle_since: Option<Instant>,
+    /// A lesson's config went to the helper (ADR-0040): its flag must be
+    /// ended with the session, or the helper replaced.
+    lesson_flag_sent: bool,
+    /// The open question's picture and lines (Task 36), if it has them.
+    card: Option<ApprovalCard>,
 }
 
 /// One step's timings and what it sent (Task 7).
@@ -490,6 +565,10 @@ impl Session {
             fallback: None,
             task: None,
             show_me: false,
+            waited: Duration::ZERO,
+            idle_since: None,
+            lesson_flag_sent: false,
+            card: None,
         }
     }
 
@@ -504,6 +583,32 @@ impl Session {
     /// True for a lesson.
     pub fn is_show_me(&self) -> bool {
         self.show_me
+    }
+
+    /// Whether a lesson's config was sent to the helper (ADR-0040): the
+    /// session's end must then end the lesson's flag in it, or replace it.
+    pub fn lesson_flag_sent(&self) -> bool {
+        self.lesson_flag_sent
+    }
+
+    /// A lesson past its wall-clock cap (ADR-0040) ends, whatever state it
+    /// is in: paused or handed over too. True when it ended it.
+    fn lesson_cap(&mut self, deps: &SessionDeps) -> bool {
+        if !self.show_me || !self.begun || self.is_over() {
+            return false;
+        }
+        let elapsed = deps.clock.now().saturating_duration_since(self.started);
+        if elapsed < deps.limits.max_lesson_time {
+            return false;
+        }
+        let mins = deps.limits.max_lesson_time.as_secs() / 60;
+        let _ = self.limit(
+            Limit::Time,
+            format!(
+                "I stopped because this lesson has gone on for {mins} minutes, the longest a lesson can take."
+            ),
+        );
+        true
     }
 
     /// The PAP tree the model is shown for its next action (the text loop,
@@ -528,6 +633,15 @@ impl Session {
         &self.state
     }
 
+    /// The open question's picture and lines (Task 36): a send, delete or
+    /// spend step by name has one; any other question none.
+    pub fn card(&self) -> Option<&ApprovalCard> {
+        match self.state {
+            SessionState::WaitingApproval { .. } => self.card.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Says yes to the question with this id. Any other id does nothing.
     pub fn approve(&mut self, id: u64) {
         if !matches!(&self.state, SessionState::WaitingApproval { id: waiting, .. } if *waiting == id)
@@ -535,6 +649,7 @@ impl Session {
             return;
         }
         self.approved = self.pending.take();
+        self.card = None;
         self.state = SessionState::Running;
         self.since = None;
     }
@@ -547,6 +662,7 @@ impl Session {
             return;
         }
         self.pending = None;
+        self.card = None;
         self.log("You said no, so I skipped it.".into());
         self.state = SessionState::Running;
         self.since = None;
@@ -564,6 +680,7 @@ impl Session {
         }
         self.pending = None;
         self.approved = None;
+        self.card = None;
         self.pause_held = false;
     }
 
@@ -628,6 +745,12 @@ impl Session {
     /// Only a running session looks or acts. Every action the model picks is
     /// treated as coming after untrusted screen content: risky clicks always ask.
     pub async fn step(&mut self, deps: &SessionDeps) -> SessionState {
+        // The lesson's hour holds while it is paused or handed over too:
+        // the driver calls this all along (ADR-0040).
+        if self.lesson_cap(deps) {
+            self.show_bar(deps).await;
+            return self.state.clone();
+        }
         if let Err(e) = self.run(deps).await {
             // The step's line is still the bench's, though the session ends
             // here (a read or an action the helper failed).
@@ -640,6 +763,15 @@ impl Session {
                 other => other.to_string(),
             };
             self.end(SessionState::GaveUp { reason });
+        }
+        // A lesson that waits for the person to resume it: their time.
+        if self.show_me
+            && self.begun
+            && !self.is_over()
+            && self.state != SessionState::Running
+            && self.idle_since.is_none()
+        {
+            self.idle_since = Some(deps.clock.now());
         }
         self.show_bar(deps).await;
         self.state.clone()
@@ -658,6 +790,9 @@ impl Session {
             // The clock starts at the yes, not while the question was open.
             self.begun = true;
             self.started = now;
+        }
+        if let Some(t) = self.idle_since.take() {
+            self.waited += now.saturating_duration_since(t);
         }
         if let Some(t) = self.since
             && deps.helper.user_active_since(t).await?
@@ -687,9 +822,14 @@ impl Session {
             self.acted = false;
             self.wait_for = None;
             self.fallback = None;
-            self.lap.act_began_us = Some(unix_us());
-            self.check_and_act(deps, yes.action, &elements, &agreed, now)
-                .await?;
+            // A yes to a card's picture is for that node as it was then.
+            if self.still_as_shown(deps, yes.bound.as_ref()).await {
+                self.lap.act_began_us = Some(unix_us());
+                self.check_and_act(deps, yes.action, &elements, &agreed, now)
+                    .await?;
+            } else {
+                self.ask_again(deps, yes.action, now).await?;
+            }
             self.lap.act = t.elapsed();
             if text && std::mem::take(&mut self.acted) {
                 let t = Instant::now();
@@ -708,11 +848,16 @@ impl Session {
                 format!("I stopped after {n} steps, the most I take for one job."),
             );
         }
-        if now.duration_since(self.started) >= deps.limits.max_time {
+        let elapsed = now.duration_since(self.started);
+        if self.lesson_cap(deps) {
+            return Ok(());
+        }
+        // In a lesson the person's time doesn't count: only the assistant's.
+        if elapsed.saturating_sub(self.waited) >= deps.limits.max_time {
             let mins = deps.limits.max_time.as_secs() / 60;
             let note = if self.show_me {
                 format!(
-                    "I stopped because this lesson has gone on for {mins} minutes, the longest one can take for now."
+                    "I stopped because I'd spent {mins} minutes of my own time on this lesson, the longest I take."
                 )
             } else {
                 format!(
@@ -935,10 +1080,23 @@ impl Session {
         let t = Instant::now();
         if !self.text.config_sent {
             // Once, before the first read (F28).
-            match h.pap_config(deps.pap.helper_config()).await {
+            // A lesson says so: the helper then expects the person's input
+            // and refuses the assistant's own (ADR-0040).
+            let config = PapConfig {
+                lesson: self.show_me,
+                ..deps.pap.helper_config()
+            };
+            // Asked, so it must be ended, whatever the answer says.
+            self.lesson_flag_sent |= self.show_me;
+            match h.pap_config(config).await {
                 Ok(()) => self.text.config_sent = true,
                 Err(HelperError::Failed(w)) if w == CANT_READ_TREES => {
                     return Ok(TextStep::NoTrees);
+                }
+                // An older helper can't run a lesson: none starts.
+                Err(HelperError::Failed(w)) if w == NO_LESSON_HERE => {
+                    self.end(SessionState::GaveUp { reason: w });
+                    return Ok(TextStep::Done);
                 }
                 Err(e) => return Err(e),
             }
@@ -1304,6 +1462,130 @@ impl Session {
         })
     }
 
+    /// The card of a send, delete or spend question by name (Task 36):
+    /// the node cut from a picture of the screen taken now, through the
+    /// same black-outs as any look, and the label check. The tree is read
+    /// again just before and just after the picture: unless the node is
+    /// where the model's tree has it both times, no picture is shown. The
+    /// node as it was is given back with a picture, for the yes. When it
+    /// can't be shown, the card says so. It never fails the step.
+    async fn approval_card(
+        &mut self,
+        deps: &SessionDeps,
+        t: CardTarget,
+    ) -> (ApprovalCard, Option<(u64, NodeSig)>) {
+        let check = CHECK_ON_COMPUTER.to_string();
+        let without = |why: &str| {
+            (
+                ApprovalCard {
+                    picture: None,
+                    notes: vec![why.to_string(), check.clone()],
+                },
+                None,
+            )
+        };
+        let Some(b) = t.bounds.filter(|b| b.w > 0 && b.h > 0) else {
+            return without(CANT_SHOW_BUTTON);
+        };
+        match self.node_now(deps, t.id).await {
+            None => return without(CANT_SHOW_BUTTON),
+            Some(now) if now != t.sig => return without(BUTTON_MOVED),
+            Some(_) => {}
+        }
+        let area = Rect {
+            x: f64::from(b.x),
+            y: f64::from(b.y),
+            width: f64::from(b.w),
+            height: f64::from(b.h),
+        };
+        let Ok(capture) = deps.helper.capture(None).await else {
+            return without(CANT_SHOW_BUTTON);
+        };
+        let Ok(mut hide) = deps.helper.elements().await else {
+            return without(CANT_SHOW_BUTTON);
+        };
+        match self.node_now(deps, t.id).await {
+            None => return without(CANT_SHOW_BUTTON),
+            Some(now) if now != t.sig => return without(BUTTON_MOVED),
+            Some(_) => {}
+        }
+        hide.extend(t.hide);
+        hide.extend(self.blackout_elements());
+        let crop = crop_redacted(&capture, &hide, &self.never_show_now(deps), &area);
+        drop(capture);
+        let Some(png) = crop.as_ref().and_then(card_png) else {
+            return without(CANT_SHOW_BUTTON);
+        };
+        // A window's name is its title, not words on a button.
+        let mut words = LabelWords::NotChecked;
+        if !t.window
+            && let Some(reader) = deps.label_check.clone()
+            && let Some(read) = crop.as_ref().and_then(ocr_png)
+        {
+            let name = t.sig.name.clone();
+            words = tokio::task::spawn_blocking(move || label_words(&*reader, &read, &name))
+                .await
+                .unwrap_or(LabelWords::NotChecked);
+        }
+        let card = ApprovalCard {
+            picture: Some(png),
+            notes: vec![words.line().to_string(), check],
+        };
+        (card, Some((t.id, t.sig)))
+    }
+
+    /// Node `id` as the helper's tree has it now (agentd's copy read
+    /// again), or `None` when the tree can't be read or the node is gone.
+    async fn node_now(&mut self, deps: &SessionDeps, id: u64) -> Option<NodeSig> {
+        match self.read_tree(deps).await {
+            Ok(true) => self.text.mirror.node(id).map(NodeSig::of),
+            _ => None,
+        }
+    }
+
+    /// True when nothing binds the yes, or the node its card showed is
+    /// still as it was. A tree that can't be read counts as changed.
+    async fn still_as_shown(&mut self, deps: &SessionDeps, bound: Option<&(u64, NodeSig)>) -> bool {
+        let Some((id, sig)) = bound else {
+            return true;
+        };
+        self.node_now(deps, *id).await.as_ref() == Some(sig)
+    }
+
+    /// What the person said yes to changed before it was pressed: the yes
+    /// is set aside, and they are asked again about the node where it is
+    /// now, with a new picture (in the tree just read, as the next step
+    /// would show it). If that tree can't be shown as it is (an app waits
+    /// for its answer, its rights changed), the next step looks again.
+    async fn ask_again(
+        &mut self,
+        deps: &SessionDeps,
+        action: ComputerAction,
+        step_start: Instant,
+    ) -> Result<(), HelperError> {
+        self.log(CHANGED_AFTER_YES.into());
+        if !self.text.have_tree {
+            return Ok(());
+        }
+        let (gated, open) = {
+            let mut rights = deps.rights.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                rights.gate_for(&self.text.mirror, deps.pictures && !self.show_me),
+                rights.is_open(),
+            )
+        };
+        let same_rights = open || self.text.rights_sent.as_ref() == Some(&gated.decided);
+        if !same_rights || !gated.undecided.is_empty() || gated.cant_hide {
+            return Ok(());
+        }
+        self.text.hidden_apps = gated.hidden;
+        self.text.blackout = gated.blackout;
+        self.text.no_act = gated.no_act;
+        self.text.waiting = gated.waiting;
+        self.show_tree(gated.tree);
+        self.act_by_name(deps, action, &[], step_start, false).await
+    }
+
     /// Secure stand-ins for the windows a picture must black out (Task 24).
     fn blackout_elements(&self) -> Vec<Element> {
         self.text
@@ -1550,9 +1832,9 @@ impl Session {
         let shown = self.steps[logged..]
             .iter()
             .any(|l| l.text.starts_with(TEACH_SHOWN));
-        // Input from here on is the person's: during the wait the helper
-        // excuses only their press, and any other input pauses the next
-        // step, as in any wait for them (Task 29).
+        // Input from here on is the person's: a lesson's helper expects
+        // all of it (ADR-0040), so it never pauses the lesson. A helper
+        // that can't tell keeps Task 29's rule: only the press is excused.
         self.since = Some(deps.clock.now());
         if self.state != SessionState::Running {
             return Ok(());
@@ -1577,21 +1859,34 @@ impl Session {
     /// - Anything else: the bar says it is their turn. The helper waits at
     ///   most `MAX_WAIT_MS` at a time for it, so it is asked again until
     ///   the step's time is up.
-    /// - Their own input that isn't the press pauses the lesson (Task 29);
-    ///   Resume goes on from what the screen shows then. Stop ends it.
+    /// - Their clicks and typing are expected all lesson (ADR-0040: the
+    ///   helper told so at session start): they end a step's wait, never
+    ///   pause it. The bar's Pause pauses it, and Resume goes on from what
+    ///   the screen shows then. Stop ends it.
+    /// - The wait is the person's time: it doesn't count toward the
+    ///   10-minute limit (a lesson has a 60-minute cap instead).
     /// - Nothing done in the step's time pauses it too.
     /// - A step the helper can't watch (an app the accessibility bridge
     ///   reads, an older helper) is handed over: they press Resume when
     ///   they have done it.
     async fn lesson_wait(&mut self, deps: &SessionDeps, cond: &str) -> Result<(), HelperError> {
         let theirs = pap_tree::parse(cond).is_ok_and(|c| c.waits_for_the_student());
+        let step_ms = deps.pap.show_me_step_ms;
+        // Never past the lesson's hour (ADR-0040), and no "Your turn" for
+        // a step there is no time left for.
+        let left = deps
+            .limits
+            .max_lesson_time
+            .saturating_sub(deps.clock.now().saturating_duration_since(self.started));
+        let step = Duration::from_millis(u64::from(step_ms)).min(left);
+        if step.is_zero() {
+            return Ok(()); // the next step ends the lesson at its hour
+        }
         if !theirs {
             let bar = BarState::NeedsYou(SHOW_ME_YOUR_TURN.into());
             let _ = deps.helper.bar(bar.clone()).await;
             self.bar = Some(bar);
         }
-        let step_ms = deps.pap.show_me_step_ms;
-        let step = Duration::from_millis(u64::from(step_ms));
         // How long the helper waits at most each time it is asked.
         let each = if theirs {
             MAX_PRESS_WAIT_MS
@@ -1617,6 +1912,8 @@ impl Session {
                 break;
             }
         }
+        // The person's time (ADR-0040): it doesn't count toward the limit.
+        self.waited += deps.clock.now().saturating_duration_since(began);
         // agentd's own bar goes up again after the wait.
         self.bar = None;
         match out {
@@ -1907,6 +2204,7 @@ impl Session {
                     action,
                     preview: preview.clone(),
                     agreed: approved.to_vec(),
+                    bound: None,
                 });
                 self.state = SessionState::WaitingApproval { id, preview };
                 return Ok(());
@@ -2066,6 +2364,11 @@ impl Session {
         match verdict {
             Verdict::Allow => {}
             Verdict::AskFirst { preview } => {
+                // A send, delete or spend shows what it would press (Task 36).
+                let target = plan
+                    .as_ref()
+                    .filter(|p| p.risk >= Risk::Send)
+                    .and_then(|p| card_target(&view.mirror, p));
                 let id = self.next_id;
                 self.next_id += 1;
                 self.log(format!("Asked you first: {preview}"));
@@ -2073,7 +2376,18 @@ impl Session {
                     action,
                     preview: preview.clone(),
                     agreed: approved.to_vec(),
+                    bound: None,
                 });
+                self.card = match target {
+                    Some(t) => {
+                        let (card, bound) = self.approval_card(deps, t).await;
+                        if let Some(p) = self.pending.as_mut() {
+                            p.bound = bound;
+                        }
+                        Some(card)
+                    }
+                    None => None,
+                };
                 self.state = SessionState::WaitingApproval { id, preview };
                 return Ok(());
             }
@@ -2302,6 +2616,7 @@ impl Session {
         self.state = SessionState::Paused { why: why.into() };
         self.pending = None;
         self.approved = None;
+        self.card = None;
         self.pause_held = false;
     }
 
@@ -2309,6 +2624,7 @@ impl Session {
         self.state = state;
         self.pending = None;
         self.approved = None;
+        self.card = None;
         self.pause_held = false;
     }
 
@@ -2591,6 +2907,30 @@ fn click_fallback(v: &PapView, action: &ComputerAction) -> Option<Fallback> {
                 Fallback::Picture
             }
         }
+    })
+}
+
+/// What a card's picture is cut from (Task 36): the node's bounds and
+/// name, whether it is a window, and what the tree says to black out
+/// besides the helper's list (hidden and never-readable windows, password
+/// fields, protected panes).
+struct CardTarget {
+    id: u64,
+    bounds: Option<pap_tree::RectI>,
+    /// The node as the model's tree has it.
+    sig: NodeSig,
+    window: bool,
+    hide: Vec<Element>,
+}
+
+fn card_target(m: &Mirror, p: &PapPlan) -> Option<CardTarget> {
+    let node = m.node(p.node?)?;
+    Some(CardTarget {
+        id: node.id,
+        bounds: node.bounds,
+        sig: NodeSig::of(node),
+        window: node.role == Role::Window,
+        hide: hidden_elements(m),
     })
 }
 

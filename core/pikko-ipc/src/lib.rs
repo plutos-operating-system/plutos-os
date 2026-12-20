@@ -17,8 +17,9 @@ use uuid::Uuid;
 ///
 /// 6: `approve_always` and the `pap_grant` event (the rights of apps, PAP),
 /// with the `pap_reading` event and `pap_stop_reading` (the looking dot),
-/// and `show_me` on `do` (do-it-yourself mode). Protocol 6 isn't in a
-/// release yet, so all of them are in it.
+/// and `show_me` on `do` (do-it-yourself mode), and the `question_picture`
+/// event (approval cards that show the real button). Protocol 6 isn't in a release yet, so all of them are
+/// in it.
 pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The `features` word of an agentd that takes `show_me` on `do`. A client
@@ -684,6 +685,12 @@ pub struct PendingQuestion {
     pub place: Option<Where>,
 }
 
+/// The last line of every question about a risky screen step (a send,
+/// delete or spend by name), on every card: this computer's, which may
+/// also show its picture (`QuestionPicture`), and a phone's, which never
+/// does.
+pub const CHECK_ON_COMPUTER: &str = "Check the screen on your computer before you approve.";
+
 /// Where a screen session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -977,6 +984,22 @@ pub enum Response {
         #[serde(rename = "where", default, skip_serializing_if = "Option::is_none")]
         place: Option<Where>,
         expires_in_secs: u64,
+    },
+    /// Event, just before the `NeedsApproval` of question `id` (a send,
+    /// delete or spend of a screen session by name): what it would press,
+    /// as it was on screen when the question was asked. One PNG, base64
+    /// text, cut from the same picture of the screen a look takes, with the
+    /// same parts blacked out (password fields, never-readable and hidden
+    /// windows, protected panes). It is for the person on this computer, so
+    /// no Pixels switch is needed. It is never in `Pending` or
+    /// `QuestionDetails`, pikko-link never passes it to a phone, no model is
+    /// sent it, and no subscriber is sent it while the screen is locked. The
+    /// dock drops it when the question closes (`QuestionClosed`). A client
+    /// that doesn't know it shows the question without it; the question's
+    /// own lines still say to check the screen.
+    QuestionPicture {
+        id: Uuid,
+        png_base64: String,
     },
     /// Event: that question was answered (from anywhere), or ran out of time.
     QuestionClosed {

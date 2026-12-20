@@ -64,7 +64,7 @@ use std::sync::Arc;
 use pikko_agent::computer::consent::ScreenAccess;
 use pikko_agent::computer::helper_protocol::handle;
 use pikko_agent::computer::pap::undo::{AppUndo, ScreenToken};
-use pikko_agent::computer::pap::{Mark, PapInvoke, PapRead, PapScope, PapUpdate};
+use pikko_agent::computer::pap::{Mark, PapConfig, PapInvoke, PapRead, PapScope, PapUpdate};
 use pikko_agent::computer::service::{ComputerService, HelperFactory, VisionSource};
 use pikko_agent::computer::{
     Button, ChildLauncher, ComputerAction, ElementId, InputHelper, RemoteHelper, Request,
@@ -201,10 +201,18 @@ async fn main() -> std::process::ExitCode {
         };
     }
     let mut seen = pap_tree::Mirror::new();
+    // The last `PapConfig` asked for (a lesson's, say): a named action sends
+    // it again before it reads, not the defaults.
+    let mut config = PapConfig::default();
     let mut last_canvas: Option<u64> = None;
     for request in requests {
         let request = match request {
-            Req::Plain(r) => r,
+            Req::Plain(r) => {
+                if let Request::PapConfig { config: c } = &r {
+                    config = c.clone();
+                }
+                r
+            }
             Req::Wait(file) => {
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
                 while !file.exists() {
@@ -261,7 +269,7 @@ async fn main() -> std::process::ExitCode {
                     None => continue,
                 }
             }
-            Req::Named(n) => match n.request(&remote).await {
+            Req::Named(n) => match n.request(&remote, &config).await {
                 Ok(request) => request,
                 Err(e) => {
                     eprintln!("{e}");
@@ -524,9 +532,9 @@ impl Named {
     /// The request, on the node it names in the helper's tree now: read
     /// again every 200 ms, for at most 5 s, until it is there (an app
     /// reaches a new helper's PAP socket a moment after it starts).
-    async fn request(self, remote: &RemoteHelper) -> Result<Request, String> {
+    async fn request(self, remote: &RemoteHelper, config: &PapConfig) -> Result<Request, String> {
         remote
-            .pap_config(Default::default())
+            .pap_config(config.clone())
             .await
             .map_err(|e| format!("The helper didn't start: {e}"))?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);

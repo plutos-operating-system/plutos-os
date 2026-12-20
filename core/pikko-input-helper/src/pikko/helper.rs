@@ -143,6 +143,9 @@ pub struct PikkoHelper {
     /// rig test can have the agent press something during a wait.
     #[cfg(feature = "test-hooks")]
     held_invoke: std::sync::Mutex<Option<(PapInvoke, std::time::Duration)>>,
+    /// How many held actions ran (test builds).
+    #[cfg(feature = "test-hooks")]
+    held_runs: std::sync::atomic::AtomicUsize,
     /// The connection thread to the trusted display, started on first use.
     pub(super) wl: tokio::sync::Mutex<Option<Arc<WlHandle>>>,
     /// The latest screen picture, in memory only and overwritten by the next.
@@ -244,6 +247,8 @@ fn a11y_release(
         t.note_gap();
     }
 }
+
+use pikko_agent::computer::pap::wire::LESSON_REFUSES;
 
 impl PikkoHelper {
     /// Every canvas's kept picture goes, and the canvas copies' session
@@ -358,6 +363,8 @@ impl PikkoHelper {
                 .map(std::time::Duration::from_millis),
             #[cfg(feature = "test-hooks")]
             held_invoke: std::sync::Mutex::new(None),
+            #[cfg(feature = "test-hooks")]
+            held_runs: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -846,6 +853,10 @@ impl InputHelper for PikkoHelper {
         a: &ComputerAction,
         pap_seq: Option<u64>,
     ) -> Result<(), HelperError> {
+        // A lesson never acts (ADR-0040): the helper refuses it itself.
+        if self.latch.lesson() {
+            return Err(HelperError::Failed(LESSON_REFUSES.into()));
+        }
         // The shell opens apps and needs no screen; everything else does.
         let on_screen = !matches!(
             a,
@@ -933,6 +944,8 @@ impl InputHelper for PikkoHelper {
         Ok(())
     }
     async fn pap_end(&self) -> Result<(), HelperError> {
+        // A lesson lasts its session.
+        self.latch.set_lesson(false);
         // The session is over: its teaching marks go (best effort).
         self.stop_teaching();
         let teacher = self.teacher();
@@ -974,6 +987,8 @@ impl InputHelper for PikkoHelper {
         self.canvas_now(node).await
     }
     async fn pap_config(&self, c: PapConfig) -> Result<(), HelperError> {
+        // A lesson (ADR-0040), or a session that isn't one.
+        self.latch.set_lesson(c.lesson);
         // Kept for the stages that use it (settle, canvas).
         *self.pap_config.lock().unwrap_or_else(|e| e.into_inner()) = c;
         // A session reads from now: the AT-SPI reader listens at its next
@@ -983,6 +998,9 @@ impl InputHelper for PikkoHelper {
         Ok(())
     }
     async fn pap_invoke(&self, inv: PapInvoke) -> Result<PapInvokeOutcome, HelperError> {
+        if self.latch.lesson() {
+            return Err(HelperError::Failed(LESSON_REFUSES.into()));
+        }
         #[cfg(feature = "test-hooks")]
         if let Some(ms) = std::env::var("PIKKO_HELPER_TEST_INVOKE_IN_NEXT_WAIT_MS")
             .ok()
@@ -1013,6 +1031,12 @@ impl InputHelper for PikkoHelper {
             if let Some((inv, after)) = held {
                 let (out, done) = tokio::join!(self.wait_now(cond, timeout), async {
                     tokio::time::sleep(after).await;
+                    // A lesson never acts, in test builds too (ADR-0040).
+                    if self.latch.lesson() {
+                        return Err(HelperError::Failed(LESSON_REFUSES.into()));
+                    }
+                    self.held_runs
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     self.invoke_now(inv).await
                 });
                 eprintln!("test hook: the held invoke ran during the wait: {done:?}");
@@ -1197,6 +1221,9 @@ impl crate::pap::wait::WaitWatch for PikkoHelper {
     /// again after the wait.
     async fn your_turn(&self, words: &str) {
         let _ = InputHelper::bar(self, BarState::NeedsYou(words.to_string())).await;
+    }
+    fn lesson(&self) -> bool {
+        self.latch.lesson()
     }
 }
 
@@ -1608,5 +1635,102 @@ mod log_tests {
         }
         assert_eq!(native_line_due(&last, (3, 1)), Some((3, 1)));
         assert_eq!(native_line_due(&last, (0, 0)), Some((0, 0)), "all gone");
+    }
+}
+
+/// ADR-0040: while a lesson's flag is on, the helper itself refuses all of
+/// the assistant's own input, whatever agentd asks. The flag lasts one
+/// session: `pap_end` clears it, and a new helper (a restart) starts
+/// without it.
+#[cfg(test)]
+mod lesson_tests {
+    use super::*;
+    use pikko_agent::computer::{Button, NeverShow, Point, Target};
+
+    fn helper() -> PikkoHelper {
+        PikkoHelper::new(PikkoConfig {
+            never_show: NeverShow::default(),
+            display: std::path::PathBuf::from("/nonexistent/plutos-lesson-test/wayland-0"),
+            force_screencopy: false,
+            rings: Default::default(),
+            waits: Default::default(),
+        })
+    }
+
+    fn refused<T: std::fmt::Debug>(r: Result<T, HelperError>) -> bool {
+        matches!(r, Err(HelperError::Failed(w)) if w == LESSON_REFUSES)
+    }
+
+    /// Test builds: a named action held for the next wait (the rig's
+    /// `PIKKO_HELPER_TEST_INVOKE_IN_NEXT_WAIT_MS`) never runs in a lesson.
+    #[cfg(feature = "test-hooks")]
+    #[tokio::test]
+    async fn a_held_invoke_never_runs_in_a_lesson() {
+        let h = helper();
+        let inv = PapInvoke {
+            node: Some(5),
+            action: "press".into(),
+            params: serde_json::json!({}),
+            change_id: uuid::Uuid::new_v4(),
+            pap_seq: 1,
+            risk: pap_tree::Risk::Read,
+            wait_for: None,
+            timeout_ms: 2000,
+        };
+        *h.held_invoke.lock().unwrap() = Some((inv, std::time::Duration::from_millis(1)));
+        h.pap_config(PapConfig {
+            lesson: true,
+            ..PapConfig::default()
+        })
+        .await
+        .unwrap();
+        let _ = h
+            .pap_wait("pressed save", std::time::Duration::from_millis(50))
+            .await;
+        assert_eq!(h.held_runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(h.held_invoke.lock().unwrap().is_none(), "dropped, not kept");
+    }
+
+    #[tokio::test]
+    async fn a_lesson_refuses_the_assistants_own_input() {
+        let lesson = PapConfig {
+            lesson: true,
+            ..PapConfig::default()
+        };
+        let click = ComputerAction::Click {
+            target: Target::Point(Point { x: 1.0, y: 1.0 }),
+            button: Button::Left,
+            count: 1,
+        };
+        let typing = ComputerAction::Type { text: "a".into() };
+        let invoke = PapInvoke {
+            node: Some(5),
+            action: "press".into(),
+            params: serde_json::json!({}),
+            change_id: uuid::Uuid::new_v4(),
+            pap_seq: 1,
+            risk: pap_tree::Risk::Read,
+            wait_for: None,
+            timeout_ms: 2000,
+        };
+        let h = helper();
+        assert!(!refused(h.perform(&click).await), "no lesson yet");
+        h.pap_config(lesson.clone()).await.unwrap();
+        assert!(refused(h.perform(&click).await));
+        assert!(refused(h.perform_seen(&typing, Some(3)).await));
+        assert!(refused(h.pap_invoke(invoke.clone()).await));
+        // The session ends: no longer a lesson.
+        tokio::time::timeout(std::time::Duration::from_secs(10), h.pap_end())
+            .await
+            .expect("pap_end answers")
+            .unwrap();
+        assert!(!refused(h.perform(&click).await));
+        assert!(!refused(h.pap_invoke(invoke.clone()).await));
+        // A session that isn't a lesson turns it off too.
+        h.pap_config(lesson).await.unwrap();
+        h.pap_config(PapConfig::default()).await.unwrap();
+        assert!(!refused(h.perform(&click).await));
+        // A restarted helper starts without it.
+        assert!(!refused(helper().perform(&click).await));
     }
 }

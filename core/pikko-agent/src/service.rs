@@ -586,8 +586,20 @@ impl Service {
     /// when it fell too far behind to have them all. `None` once no more
     /// events can come.
     pub async fn next_event(&self, rx: &mut broadcast::Receiver<Response>) -> Option<Response> {
-        let next = rx.recv().await;
-        self.event_line(next).await
+        loop {
+            let next = rx.recv().await;
+            if matches!(&next, Ok(r) if self.withholds(r)) {
+                continue;
+            }
+            return self.event_line(next).await;
+        }
+    }
+
+    /// True for an event no subscriber is sent now: an approval card's
+    /// picture (Task 36) while the screen is locked, as `Snapshot` is
+    /// refused then. The question it belongs to still goes.
+    pub fn withholds(&self, event: &Response) -> bool {
+        matches!(event, Response::QuestionPicture { .. }) && self.lock.locked()
     }
 
     /// What to send a subscriber for what its receiver gave (see [`next_event`](Self::next_event)).

@@ -2090,6 +2090,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pap-page"
+version = "0.4.1"
+dependencies = [
+ "pap-schema",
+ "prost",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "pap-schema"
 version = "0.4.1"
 dependencies = [
@@ -2157,6 +2168,7 @@ name = "pikko-app-bridge"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
+ "pap-page",
  "pap-schema",
  "pikko-appsrc",
  "pikko-bridge",
@@ -2754,6 +2766,7 @@ dependencies = [
  "glib-unix",
  "gtk4",
  "gtk4-layer-shell",
+ "pap-page",
  "pap-schema",
  "pap-tree",
  "pikko-app-bridge",

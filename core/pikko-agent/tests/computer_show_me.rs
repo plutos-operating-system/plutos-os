@@ -612,6 +612,7 @@ async fn a_change_between_rounds_is_the_students_step() {
 }
 
 /// The review's Minor 2: a lesson's time limit says it is the lesson's.
+/// Here the 10 minutes are the assistant's own (no wait for the person).
 #[tokio::test(start_paused = true)]
 async fn a_lessons_time_limit_says_so() {
     let clock = Arc::new(FakeClock::new());
@@ -624,8 +625,253 @@ async fn a_lessons_time_limit_says_so() {
     assert!(matches!(st, SessionState::LimitReached { .. }), "{st:?}");
     assert!(
         s.report()
-            .starts_with("I stopped because this lesson has gone on for 10 minutes"),
+            .starts_with("I stopped because I'd spent 10 minutes of my own time on this lesson"),
         "{}",
         s.report()
     );
+}
+
+// ---- ADR-0040: the person's input and time -----------------------------------
+
+/// A lesson tells the helper it is one: from then on the helper expects the
+/// person's clicks and typing, and refuses the assistant's own input. An
+/// ordinary session doesn't.
+#[tokio::test(start_paused = true)]
+async fn a_lesson_tells_the_helper_it_is_one() {
+    let r = rig(text_on());
+    let mut s = lesson();
+    step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    let configs = r.helper.pap_configs();
+    assert_eq!(configs.len(), 1);
+    assert!(configs[0].lesson);
+    let r = rig(text_on());
+    let mut s = Session::new("Export it");
+    s.approve(1);
+    step(&r, &mut s, DONE, json!({ "summary": "ok" })).await;
+    assert!(!r.helper.pap_configs()[0].lesson);
+}
+
+/// The person's time on a step, and while the lesson is paused, doesn't
+/// count toward the 10-minute limit; the 40-step cap stays.
+#[tokio::test(start_paused = true)]
+async fn the_persons_time_doesnt_count() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let mut s = lesson();
+    // Three steps of 9 minutes each: 27 minutes of the person's time.
+    for _ in 0..3 {
+        let c = clock.clone();
+        r.helper.push_wait_doing(
+            Ok(WaitOutcome::True {
+                after_ms: 540_000,
+                idle: None,
+            }),
+            move || c.advance(Duration::from_secs(540)),
+        );
+        let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+        assert_eq!(st, SessionState::Running);
+    }
+    // Paused for 20 minutes (nothing done in time), then resumed.
+    r.helper.push_wait(Ok(WaitOutcome::TimedOut));
+    let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    assert!(matches!(st, SessionState::Paused { .. }), "{st:?}");
+    clock.advance(Duration::from_secs(20 * 60));
+    s.resume();
+    let st = step(&r, &mut s, DONE, json!({ "summary": "Done." })).await;
+    assert!(matches!(st, SessionState::Done { .. }), "{st:?}");
+    // The step cap stays: 40 model calls, whatever the time.
+    let r = rig(text_on());
+    let mut s = lesson();
+    for _ in 0..40 {
+        step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    }
+    let st = step(&r, &mut s, DONE, json!({ "summary": "x" })).await;
+    assert_eq!(
+        st,
+        SessionState::LimitReached {
+            which: Limit::Steps
+        }
+    );
+}
+
+/// A whole lesson stops at 60 minutes of wall-clock time, in plain words.
+#[tokio::test(start_paused = true)]
+async fn a_lesson_stops_after_an_hour() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    assert_eq!(r.deps.limits.max_lesson_time, Duration::from_secs(60 * 60));
+    let mut s = lesson();
+    for _ in 0..7 {
+        let c = clock.clone();
+        r.helper.push_wait_doing(
+            Ok(WaitOutcome::True {
+                after_ms: 540_000,
+                idle: None,
+            }),
+            move || c.advance(Duration::from_secs(540)),
+        );
+        let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+        assert_eq!(st, SessionState::Running);
+    }
+    // 63 minutes on the wall clock, almost none of it the assistant's.
+    let st = step(&r, &mut s, DONE, json!({ "summary": "x" })).await;
+    assert_eq!(st, SessionState::LimitReached { which: Limit::Time });
+    assert!(
+        s.report()
+            .starts_with("I stopped because this lesson has gone on for 60 minutes"),
+        "{}",
+        s.report()
+    );
+    assert_eq!(r.model.calls().len(), 7, "no model call after the cap");
+}
+
+// ---- ADR-0040, fix round 1 -------------------------------------------------
+
+/// A step whose wait the helper answers after 9 minutes of the person's
+/// time.
+fn nine_minute_step(r: &Rig, clock: &Arc<FakeClock>, minutes: u64) {
+    let c = clock.clone();
+    r.helper.push_wait_doing(
+        Ok(WaitOutcome::True {
+            after_ms: 1000,
+            idle: None,
+        }),
+        move || c.advance(Duration::from_secs(minutes * 60)),
+    );
+}
+
+/// The 60-minute cap ends a paused lesson too, without a Resume: the
+/// driver keeps calling `step` while it is paused.
+#[tokio::test(start_paused = true)]
+async fn a_paused_lesson_ends_at_an_hour_without_resume() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let mut s = lesson();
+    for _ in 0..5 {
+        nine_minute_step(&r, &clock, 9);
+        step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    }
+    // 45 minutes in, nothing done in the step's time: paused.
+    r.helper.push_wait(Ok(WaitOutcome::TimedOut));
+    let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    assert!(matches!(st, SessionState::Paused { .. }), "{st:?}");
+    // Still paused at 61 minutes: the next poll ends it.
+    clock.advance(Duration::from_secs(16 * 60));
+    let st = s.step(&r.deps).await;
+    assert_eq!(st, SessionState::LimitReached { which: Limit::Time });
+    assert!(
+        s.report()
+            .starts_with("I stopped because this lesson has gone on for 60 minutes"),
+        "{}",
+        s.report()
+    );
+    // The same while handed over.
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let mut s = lesson();
+    r.helper
+        .push_wait(Err(HelperError::Failed(pap_tree::CANT_WAIT.into())));
+    let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    assert!(matches!(st, SessionState::HandedOver { .. }), "{st:?}");
+    clock.advance(Duration::from_secs(61 * 60));
+    assert!(matches!(
+        s.step(&r.deps).await,
+        SessionState::LimitReached { .. }
+    ));
+}
+
+/// A step's wait never runs past the lesson's hour.
+#[tokio::test(start_paused = true)]
+async fn a_steps_wait_is_bounded_by_the_lessons_time_left() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let mut s = lesson();
+    for _ in 0..6 {
+        nine_minute_step(&r, &clock, 9);
+        step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    }
+    nine_minute_step(&r, &clock, 4);
+    step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    // 58 minutes in: the next wait has 2 minutes, not 5.
+    step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    let waits = r.helper.pap_waits();
+    assert_eq!(waits.len(), 8);
+    assert_eq!(waits[7].1, Duration::from_secs(120));
+}
+
+/// Waits aren't over-counted: more than 10 minutes of the assistant's own
+/// time ends a lesson, however long the person took besides.
+#[tokio::test(start_paused = true)]
+async fn the_assistants_own_time_still_counts_in_a_lesson() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let c = clock.clone();
+    // Each model call takes 4 minutes.
+    r.model
+        .on_call(move |_| c.advance(Duration::from_secs(4 * 60)));
+    let mut s = lesson();
+    for _ in 0..3 {
+        nine_minute_step(&r, &clock, 9);
+        let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+        assert_eq!(st, SessionState::Running);
+    }
+    // 39 minutes in all, 12 of them the assistant's.
+    let st = step(&r, &mut s, DONE, json!({ "summary": "x" })).await;
+    assert_eq!(st, SessionState::LimitReached { which: Limit::Time });
+    assert!(
+        s.report()
+            .starts_with("I stopped because I'd spent 10 minutes of my own time on this lesson"),
+        "{}",
+        s.report()
+    );
+}
+
+/// An ordinary session's paused time still counts toward its 10 minutes.
+#[tokio::test(start_paused = true)]
+async fn an_ordinary_sessions_paused_time_still_counts() {
+    let clock = Arc::new(FakeClock::new());
+    let mut r = rig(text_on());
+    r.deps.clock = clock.clone();
+    let mut s = Session::new("Export it");
+    s.approve(1);
+    step(&r, &mut s, LOOK, json!({})).await;
+    r.helper.push_events(vec![HelperEvent::Pause]);
+    let st = s.step(&r.deps).await;
+    assert!(matches!(st, SessionState::Paused { .. }), "{st:?}");
+    clock.advance(Duration::from_secs(11 * 60));
+    s.step(&r.deps).await;
+    s.resume();
+    let st = step(&r, &mut s, DONE, json!({ "summary": "x" })).await;
+    assert_eq!(st, SessionState::LimitReached { which: Limit::Time });
+    assert!(
+        s.report()
+            .starts_with("I stopped because I'd been at it for 10 minutes"),
+        "{}",
+        s.report()
+    );
+}
+
+/// A helper that can't confirm a lesson (an older one) means no lesson,
+/// said plainly, before any model call.
+#[tokio::test(start_paused = true)]
+async fn a_lesson_needs_a_helper_that_confirms_it() {
+    use pikko_agent::computer::pap::wire::NO_LESSON_HERE;
+    let r = rig(text_on());
+    r.helper.refuse_lessons();
+    let mut s = lesson();
+    let st = step(&r, &mut s, SHOW, arrow_on("[export.pdf]")).await;
+    assert_eq!(
+        st,
+        SessionState::GaveUp {
+            reason: NO_LESSON_HERE.into()
+        }
+    );
+    assert!(r.model.calls().is_empty());
+    assert!(s.lesson_flag_sent(), "asked: it must be ended");
 }
