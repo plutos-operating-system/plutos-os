@@ -601,8 +601,7 @@ impl PapRights {
                             }
                             // A picture never shows a page's full address: the
                             // browser's address bar is blacked out (A2).
-                            // RED: switched off until the next commit.
-                            if !blacked.contains(&w.id) && blacked.contains(&u64::MAX) {
+                            if !blacked.contains(&w.id) {
                                 match address_strip(m, w) {
                                     Some(rects) => blackout.extend(rects),
                                     None => cant_hide = true,

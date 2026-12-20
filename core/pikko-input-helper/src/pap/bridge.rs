@@ -838,8 +838,7 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
                 .collect();
             // The address's own host and port too, site or not (an intranet
             // host with no dot, a port, an underscore, an IPv6 address).
-            // RED: switched off until the next commit.
-            hosts.extend(raw.doc_url.as_deref().and_then(authority).filter(|_| false));
+            hosts.extend(raw.doc_url.as_deref().and_then(authority));
             Doc::Closed {
                 site: site
                     .filter(|_| shown && !never)
