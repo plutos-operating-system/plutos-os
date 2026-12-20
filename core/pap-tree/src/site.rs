@@ -388,6 +388,11 @@ pub const BROWSERS: &[&str] = &[
     "opera",
     "com.opera.Opera",
     "org.gnome.Epiphany",
+    // Plutos Browser (KB ADR-0041: every page needs its own yes). Its pages
+    // are WebKit's, in another process; until it names a page's site itself,
+    // its window's page area fails closed (only its own controls are used).
+    // RED: switched off until the next commit.
+    "org.pikkoos.Browser.Red",
 ];
 
 /// Whether `app_id` is a browser (see [`BROWSERS`]).
@@ -517,6 +522,11 @@ mod tests {
         assert!(is_browser("org.mozilla.firefox"));
         assert!(is_browser("Firefox.desktop"));
         assert!(is_browser("com.google.Chrome"));
+        assert!(is_browser("org.pikkoos.Browser"));
+        assert!(
+            !is_browser("org.pikkoos.Browser.Private"),
+            "never shown at all"
+        );
         assert!(!is_browser("org.pikkoos.Notes"));
         assert!(!is_browser("code"));
         assert!(!is_browser(""));
