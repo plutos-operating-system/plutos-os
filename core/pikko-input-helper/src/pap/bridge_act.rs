@@ -340,18 +340,35 @@ fn on_top<R: AtspiRead>(
     let b = r.extents(node, left())?.ok_or(CallMiss::Error)?;
     let x = (b.x + b.width / 2.0).floor() as i32;
     let y = (b.y + b.height / 2.0).floor() as i32;
-    let mut at = doc.clone();
-    for _ in 0..64 {
-        match r.at_point(&at, x, y, left())? {
-            Some(next) if next != at => at = next,
-            _ => break,
+    // Firefox answers with the document alone until it has the page's
+    // boxes to hand, which the first ask of them starts (seen on 153 ESR):
+    // asked again a few times, then it is a hit test that failed.
+    for tries in (0..HIT_TRIES).rev() {
+        let mut at = doc.clone();
+        for _ in 0..64 {
+            match r.at_point(&at, x, y, left())? {
+                Some(next) if next != at => at = next,
+                _ => break,
+            }
         }
+        if at == *node {
+            return Ok(true);
+        }
+        if at != *doc {
+            return Ok(r.ancestors(&at, left())?.contains(node));
+        }
+        if tries == 0 || left() <= HIT_PAUSE {
+            break;
+        }
+        std::thread::sleep(HIT_PAUSE);
     }
-    if at == *node {
-        return Ok(true);
-    }
-    Ok(at != *doc && r.ancestors(&at, left())?.contains(node))
+    Err(CallMiss::Error)
 }
+
+/// How often a hit test that lands on the page itself is asked (Task 44f),
+/// and the pause between.
+const HIT_TRIES: u32 = 6;
+const HIT_PAUSE: Duration = Duration::from_millis(100);
 
 /// Whether page `doc` is still on `site` and still the tab shown (Task
 /// 44a): its address and its states are read again, within `wait`. A page
