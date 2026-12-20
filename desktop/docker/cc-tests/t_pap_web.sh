@@ -122,6 +122,10 @@ user_pref("toolkit.telemetry.reportingPolicy.firstRun", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("app.update.disabledForTesting", true);
 user_pref("widget.wayland.opaque-region.enabled", true);
+user_pref("gfx.webrender.software", true);
+user_pref("gfx.webrender.compositor", false);
+user_pref("widget.dmabuf.textures.enabled", false);
+user_pref("widget.wayland.vsync.enabled", false);
 JS
 printf '%s\n' "\${FF_PREFS:-}" >>"\$profile/user.js"
 remote=()
@@ -320,7 +324,7 @@ firefox_on() { # HOME URL: Firefox on the screen, in a unit of its own; sets FFP
   local home="$1" url="$2"
   [ -z "$FFPID" ] || { kill "$FFPID" 2>/dev/null || true; wait "$FFPID" 2>/dev/null || true; }
   mkdir -p "$home"
-  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 FF_PREFS="${FF_PREFS:-}" FF_GRANT="${FF_GRANT:-}" "$FF" "$url" \
+  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 LIBGL_ALWAYS_SOFTWARE=1 FF_PREFS="${FF_PREFS:-}" FF_GRANT="${FF_GRANT:-}" "$FF" "$url" \
     >>"$TMP/firefox-$(basename "$home").log" 2>&1
   FFPID="$RIG_LAST_PID"
   FFAPP=""
