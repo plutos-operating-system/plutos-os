@@ -327,13 +327,14 @@ browser_stop
 echo "private windows write nothing and share nothing"
 
 # ---- private_hidden_whole_in_tamil, beside an ordinary window
-# One process draws both, so the accessibility bus shows the private
-# window under the ordinary window's app: it must still never be read.
-PIKKO_BROWSER_TEST_COPY_TITLE=1 browser_start browser4.log "$SITE/echo?from=o"
+# One process draws both, in the browser's unit as the dock starts it, so
+# the accessibility bus and the unit show the private window under the
+# ordinary window's app: it must still never be read.
+BROWSER="$AS_BROWSER" PIKKO_BROWSER_TEST_COPY_TITLE=1 browser_start browser4.log "$SITE/echo?from=o"
 rig_wait '[ -n "$(request_from o)" ]' 60 || { echo "the ordinary window never loaded the page" >&2; exit 1; }
 rig_wait '[ -n "$(wins "$ORDINARY")" ]' 20 || { echo "no ordinary browser window" >&2; exit 1; }
 TAMIL_BEFORE="$(requests /tamil | grep -c . || true)"
-timeout 20 "$BROWSER" --private-window "$SITE/tamil" >>"$TMP/browser-remote.log" 2>&1
+timeout 20 "$AS_BROWSER" --private-window "$SITE/tamil" >>"$TMP/browser-remote.log" 2>&1
 rig_wait '[ "$(requests /tamil | grep -c .)" -gt "$TAMIL_BEFORE" ]' 60 \
   || { echo "the private window beside the ordinary one never loaded the Tamil page" >&2; exit 1; }
 sleep 2
@@ -347,6 +348,11 @@ rig_assert_eq "$(printf '%s' "$LAST_PRIVATE" | jq -r .title)" "$PRIVATE_TITLE" \
 dump mixed
 [ -n "$(nodes mixed | jq -c --arg k "window.$ORDINARY" 'select(.key == $k)')" ] \
   || { echo "the ordinary window is not in the PAP dump" >&2; nodes mixed | jq -c '{key, role, name}' | head -n 20 >&2; exit 1; }
+# Both windows are in the browser's unit, as the dock starts it, and the
+# browser may be read: the ordinary window is read, so what follows shows
+# the private one is hidden for being private, not for being unreadable.
+rig_assert_eq "$(nodes mixed | jq -r --arg k "window.$ORDINARY" 'select(.key == $k) | (.children // []) | length > 0')" true \
+  "beside the private window, the ordinary window is read"
 rig_assert_eq "$(nodes mixed | jq -c 'select(.role == "Window" and (((.states // 0) / 1024 | floor) % 2 == 1) and ((.children // []) | length == 0) and (.key == null))' | grep -c . || true)" 1 \
   "the private window is the one window hidden whole"
 if grep -q -e "$TAMIL" -e "$PRIVATE" "$TMP/mixed.jsonl"; then
