@@ -1,0 +1,5 @@
+[
+  {"tool": "computer__screen__look", "repeat": 80, "until": "Check in for PL 207"},
+  {"tool": "computer__node__act", "args": {"node_name": "Check in for PL 207", "role": "button", "action": "press"}},
+  {"tool": "computer__session__done", "args": {"summary": "PL 207 is boarding; I pressed Check in for PL 207."}}
+]

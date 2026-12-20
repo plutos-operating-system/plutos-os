@@ -1,0 +1,6 @@
+[
+  {"tool": "computer__pointer__scroll", "args": {"direction": "down", "amount": 3}, "repeat": 40, "until": "Blue Heron Kettle"},
+  {"tool": "computer__node__act", "args": {"node_name": "Blue Heron Kettle", "role": "link", "action": "press"}},
+  {"tool": "computer__screen__look", "repeat": 10, "until": "Back to the shop"},
+  {"tool": "computer__session__done", "args": {"summary": "I opened the Blue Heron Kettle's page."}}
+]
