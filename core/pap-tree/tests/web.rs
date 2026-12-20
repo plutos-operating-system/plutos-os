@@ -179,9 +179,8 @@ fn card_number_in_any_value_is_dropped() {
             "Card: 3782 822463 10005, thanks",
             "Card: **** ****** *****, thanks",
         ),
-        // A card and its code in one run: 19 digits that fail the check, so
-        // left alone (only a whole run of 13 to 19 digits is a card number).
-        ("4111 1111 1111 1111 123", "4111 1111 1111 1111 123"),
+        // A card and its code in one run: the card is hidden, the code left.
+        ("4111 1111 1111 1111 123", "**** **** **** **** 123"),
         // Not a card: the check fails, it is too short, or one long number.
         ("4111 1111 1111 1112", "4111 1111 1111 1112"),
         ("Call +44 20 7946 0958", "Call +44 20 7946 0958"),
@@ -213,19 +212,26 @@ fn card_number_in_any_value_is_dropped() {
 
 #[test]
 fn a_number_list_is_not_a_card_number() {
-    // Only a whole run of 13 to 19 digits that passes the Luhn check is a
-    // card number: a list of numbers whose groups happen to pass it, a few
-    // at a time, is left alone (the founder's ruling, Task 44g).
+    // A run longer than a card and its code (23 digits) is never checked:
+    // a list of numbers whose groups happen to pass the Luhn check a few at
+    // a time is left alone, and so is a long tracking number (Task 44g).
     let list: String = (0..6000).map(|i| format!("{i:05} ")).collect();
     assert_eq!(hide_card_numbers(&list), list.as_str());
-    // "00015 00016 00017" passes the check alone; in a longer run it is
-    // part of a list.
+    // "00015 00016 00017" passes the check alone; in a list of five numbers
+    // (25 digits) it is part of the list.
     for text in [
-        "00015 00016 00017 00018",
         "Rows: 00014 00015 00016 00017 00018",
+        "00015 00016 00017 00018 00019 00020",
+        "Tracking 9400111899223397645123456",
+        "Tracking 9400 1118 9922 3397 6451 23456",
     ] {
         assert_eq!(hide_card_numbers(text), text, "{text}");
     }
+    // A card with its 3-digit code in one run is still hidden.
+    assert_eq!(
+        hide_card_numbers("Card 4111 1111 1111 1111 737 thanks"),
+        "Card **** **** **** **** 737 thanks"
+    );
     // A real card number in the same kind of text is still hidden, alone
     // in its run.
     assert_eq!(
