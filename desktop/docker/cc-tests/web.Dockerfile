@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && { [ -n "$want" ] && [ "$got" = "$want" ] || { echo "Mozilla key fingerprint is '$got', pinned '$want'" >&2; exit 1; }; } \
  && install -D -m 644 /tmp/mozilla/packages.mozilla.org.asc /usr/share/keyrings/packages.mozilla.org.asc \
  && install -m 644 /tmp/mozilla/mozilla.sources /etc/apt/sources.list.d/mozilla.sources \
- && apt-get update && apt-get install -y --no-install-recommends firefox-esr \
+ && apt-get update && apt-get install -y --no-install-recommends firefox-esr python3-websocket \
  && rm -rf /var/lib/apt/lists/* /tmp/mozilla
 COPY --from=ff /debs/ /tmp/debs/
 RUN dpkg -i /tmp/debs/pikko-browser_*.deb && rm -rf /tmp/debs

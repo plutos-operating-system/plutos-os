@@ -123,9 +123,67 @@ user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("app.update.disabledForTesting", true);
 JS
 printf '%s\n' "\${FF_PREFS:-}" >>"\$profile/user.js"
-exec firefox-esr \${FF_HEADLESS:+--headless} --no-remote --new-instance --profile "\$profile" "\$@"
+remote=()
+if [ -n "\${FF_GRANT:-}" ]; then
+  remote=(--remote-debugging-port=9333 --remote-allow-system-access)
+  python3 -I "$TMP/grant.py" 9333 >>"\$profile/grant.log" 2>&1 &
+fi
+exec firefox-esr \${FF_HEADLESS:+--headless} --no-remote --new-instance --profile "\$profile" "\${remote[@]}" "\$@"
 SH
 chmod +x "$FF"
+# The person's yes to the add-on's optional page data (the popup's "Allow
+# it"), granted the way Firefox's own settings do, once the add-on is in.
+cat >"$TMP/grant.py" <<'PY'
+import json
+import sys
+import time
+
+import websocket
+
+port = sys.argv[1]
+GRANT = """(async () => {
+  const { ExtensionPermissions } = ChromeUtils.importESModule("resource://gre/modules/ExtensionPermissions.sys.mjs");
+  const policy = WebExtensionPolicy.getByID("browser@pikkoos.org");
+  if (!policy) return "not yet";
+  await ExtensionPermissions.add("browser@pikkoos.org",
+    { permissions: [], origins: [], data_collection: ["browsingActivity", "websiteActivity"] }, policy.extension);
+  return "granted";
+})()"""
+end = time.time() + 90
+ws = None
+while ws is None:
+    try:
+        ws = websocket.create_connection(f"ws://127.0.0.1:{port}/session", timeout=60, suppress_origin=True)
+    except OSError:
+        if time.time() > end:
+            sys.exit("no remote agent")
+        time.sleep(0.5)
+n = 0
+
+
+def call(method, **params):
+    global n
+    n += 1
+    ws.send(json.dumps({"id": n, "method": method, "params": params}))
+    while True:
+        m = json.loads(ws.recv())
+        if m.get("id") == n:
+            return m
+
+
+call("session.new", capabilities={})
+while time.time() < end:
+    tree = call("browsingContext.getTree", **{"moz:scope": "chrome"})
+    contexts = tree.get("result", {}).get("contexts", [])
+    if contexts:
+        r = call("script.evaluate", expression=GRANT, target={"context": contexts[0]["context"]}, awaitPromise=True)
+        value = r.get("result", {}).get("result", {}).get("value")
+        print(value, flush=True)
+        if value == "granted":
+            sys.exit(0)
+    time.sleep(0.5)
+sys.exit("never granted")
+PY
 
 rig_spawn python3 desktop/docker/web-pages/sites.py --log "$TMP/sites.log" "$HONEST_PORT" "$HOSTILE_PORT" "$OTHER_PORT" \
   >"$TMP/sites.out" 2>&1
@@ -141,8 +199,10 @@ mkdir -m 700 "$CONF_RT"
 conf() { # NAME ARG…: the checker on a page, through Firefox and the add-on
   local name="$1" rc=0
   shift
-  mkdir -p "$TMP/home-$name"
-  XDG_RUNTIME_DIR="$CONF_RT" HOME="$TMP/home-$name" FF_HEADLESS=1 timeout 400 \
+  mkdir -p "$TMP/home-$name/.config/pikko"
+  # The add-on's route on (ADR-0043): its host reads agentd's config.
+  printf '[pap]\nbrowser_addon = true\n' >"$TMP/home-$name/.config/pikko/config.toml"
+  XDG_RUNTIME_DIR="$CONF_RT" XDG_CONFIG_HOME="$TMP/home-$name/.config" HOME="$TMP/home-$name" FF_HEADLESS=1 FF_GRANT=1 timeout 400 \
     "$CONF" "$@" --browser "$FF" --wait 90 >"$TMP/$name.out" 2>"$TMP/$name.err" || rc=$?
   echo "$rc"
 }
@@ -259,7 +319,7 @@ firefox_on() { # HOME URL: Firefox on the screen, in a unit of its own; sets FFP
   local home="$1" url="$2"
   [ -z "$FFPID" ] || { kill "$FFPID" 2>/dev/null || true; wait "$FFPID" 2>/dev/null || true; }
   mkdir -p "$home"
-  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 FF_PREFS="${FF_PREFS:-}" "$FF" "$url" \
+  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 FF_PREFS="${FF_PREFS:-}" FF_GRANT="${FF_GRANT:-}" "$FF" "$url" \
     >>"$TMP/firefox-$(basename "$home").log" 2>&1
   FFPID="$RIG_LAST_PID"
   FFAPP=""
@@ -739,7 +799,10 @@ gates() { # ROUTE HOME
 
 # The bridge first: it is the default (ADR-0043).
 gates bridge "$TMP/home-bridge"
-gates addon "$TMP/home-gates-addon"
+mkdir -p "$XDG_CONFIG_HOME/pikko"
+printf '[pap]\nbrowser_addon = true\n' >"$XDG_CONFIG_HOME/pikko/config.toml"
+FF_GRANT=1 gates addon "$TMP/home-gates-addon"
+rm -f "$XDG_CONFIG_HOME/pikko/config.toml"
 
 if [ "$failed" -eq 0 ]; then
   echo "ok: hostile_page_gets_nothing_past_the_gates"
