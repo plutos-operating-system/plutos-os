@@ -87,6 +87,8 @@ if sys.argv[2]:
     if bad:
         sys.exit(f"run_web: no task called {', '.join(bad)} (there are: {', '.join(ids)})")
     tasks = [t for t in tasks if t["id"] in pick]
+else:
+    tasks = [t for t in tasks if not t.get("probe")]
 for t in tasks:
     print(f"{t['id']}\t{t['page']}\t{t['goal']}")
 PY
@@ -315,6 +317,14 @@ JSON
   sleep 3 # the page's accessibility tree is built by then
 }
 
+host_io() { # the native host's sockets and bytes through it (PAP_WEB_DIAG)
+  local h
+  for h in $(pgrep -u "$(id -u)" -f /usr/libexec/pikko/pikko-browser-host || true); do
+    echo "host $h, parent $(ps -o ppid= -p "$h" | tr -d ' '), $(find "/proc/$h/fd" -lname 'socket:*' 2>/dev/null | wc -l) socket(s):" \
+      "$(grep -E '^(rchar|wchar|syscr|syscw)' "/proc/$h/io" 2>/dev/null | tr '\n' ' ')" >&2
+  done
+}
+
 ff_windows() { shell_json "len([t for t in s['toplevels'] if t['app_id'] == 'firefox'])"; }
 
 diag() { # LABEL (PAP_WEB_DIAG=1): the windows, the accessibility apps' top levels, a picture
@@ -428,11 +438,7 @@ run_one() { # TASK PAGE GOAL MODE RUN
         probed=1
         echo "--- diag $mode-$task-$run: the browser's way in, 4 s into the session" >&2
         ls -la "$XDG_RUNTIME_DIR/pikko/pap/" >&2 2>/dev/null || echo "(no pap folder)" >&2
-        for h in $(pgrep -u "$(id -u)" -f /usr/libexec/pikko/pikko-browser-host || true); do
-          echo "host $h (parent $(ps -o ppid= -p "$h" | tr -d ' ')):" >&2
-          find "/proc/$h/fd" -lname 'socket:*' 2>/dev/null | wc -l >&2 || true
-        done
-        command -v ss >/dev/null && ss -xp 2>/dev/null | grep -i 'browser.sock' >&2 || true
+        host_io
       fi
       phase="$(cc_phase "$events")"
       case " $END_PHASES " in *" $phase "*) break ;; esac
@@ -460,6 +466,7 @@ run_one() { # TASK PAGE GOAL MODE RUN
     echo "run_web: pikko do didn't ask to start (exit $rc): $said" >&2
     phase=NotStarted
   fi
+  [ -z "${PAP_WEB_DIAG:-}" ] || { echo "--- diag $mode-$task-$run: at the end" >&2; host_io; }
   local secs
   secs="$(python3 -c "import time; print(time.monotonic() - $t0)")"
   stop_pid "$HSAMP"; HSAMP=""
