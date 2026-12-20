@@ -287,6 +287,15 @@ user_pref("extensions.autoDisableScopes", 0);
 user_pref("network.dns.disableIPv6", true);
 user_pref("browser.translations.automaticallyPopup", false);
 JS
+  # The window opens maximised. Firefox draws its own title bar, and a
+  # window that isn't maximised has a shadow around it: its accessibility
+  # frame then sits that far inside the compositor's window, the helper
+  # can't match the two, and the window is hidden whole on both ways (a
+  # finding of this bench, written up in the design). Maximised, there is
+  # no shadow.
+  [ -n "${PAP_WEB_UNMAXIMISED:-}" ] || cat >"$profile/xulstore.json" <<'JSON'
+{"chrome://browser/content/browser.xhtml": {"main-window": {"sizemode": "maximized"}}}
+JSON
   policies "$1"
   : >"$TMP/ff.out"
   # The unit is written before Firefox runs (the same pid: exec), and
