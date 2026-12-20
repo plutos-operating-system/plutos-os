@@ -484,6 +484,19 @@ add-on:
 7. **On the add-on, pressing a product link asked for a picture of it**, which
    a site's rights don't include, so it was handed to the person (3 of 3 runs).
 
+**Measured, and off by default (ADR-0043, 20 December 2026).** Task 44h
+found the add-on short of the bar above, so its route is off by default.
+Pages are read through the bridge, under the same site rights and web rules.
+
+- `browser_addon = true` under `[pap]` in agentd's config file turns the
+  route on. agentd tells the helper, which only then opens the browser's
+  socket. The add-on's native host reads the same key, and connects only
+  when it is on.
+- The add-on declares a page's content as the data it sends by default,
+  for "Summarise this page". The activity on a page and its address are
+  declared optional: the add-on reads no page until the person allows them,
+  which the popup offers once Plutos wants to read one.
+
 ## 11. Decisions, approved 17 December 2026
 
 | # | Question | Decision |
