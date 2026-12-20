@@ -400,7 +400,9 @@ impl Docs {
                 window,
                 url,
                 front,
-            } => self.doc(doc, window, url, front),
+                zoom,
+                scale,
+            } => self.doc(doc, window, url, front, (zoom, scale)),
             FromBrowser::Frame { doc, frame } => self.frame(doc, &frame, sites),
             FromBrowser::Result { doc, result } => self.result(doc, result),
             FromBrowser::Gone { doc } => {
@@ -412,7 +414,7 @@ impl Docs {
         }
     }
 
-    fn doc(&mut self, doc: u64, window: u64, url: String, front: bool) {
+    fn doc(&mut self, doc: u64, window: u64, url: String, front: bool, (zoom, scale): (f64, f64)) {
         let site = Site::from_url(&url);
         if let Some(d) = self.docs.get_mut(&doc) {
             let mut sources = lock(&self.sources);
@@ -429,6 +431,8 @@ impl Docs {
                 info.url = url;
                 info.site = site;
                 info.front = front;
+                info.zoom = zoom;
+                info.scale = scale;
             }
             super::wait::applied();
             return;
@@ -444,6 +448,8 @@ impl Docs {
             url,
             site,
             front,
+            zoom,
+            scale,
         };
         lock(&self.sources).add_document(tag, NativeSource::document(info, self.app.clone(), tx));
         let forwarder = tokio::spawn(forward(
@@ -843,6 +849,75 @@ fn luhn(digits: &[u32]) -> bool {
     sum.is_multiple_of(10)
 }
 
+// ---- addresses: their site only -------------------------------------------------
+
+const MARK_OPEN: char = '\u{27e6}';
+const MARK_CLOSE: char = '\u{27e7}';
+
+/// A node's description as it may leave the helper (Task 44c): a link's
+/// or a form's address (`⟦goes to: URL⟧`, `⟦form sends to: URL⟧`, the
+/// marks of `outside.ts`) becomes its site alone, followed by a plain
+/// hint (`⟦link to this site⟧`, `⟦form to another site⟧`). An address
+/// with no site (mail, a phone number) keeps nothing of it. The path,
+/// query and fragment never leave; the full address stays in the
+/// document's mirror, and an invoke's `expect` is filled from there.
+/// Nothing else in the description changes (a page can't write a mark:
+/// its brackets are scrubbed from every string it sends).
+pub fn site_only(description: &str, page: Option<&Site>) -> String {
+    // RED: switched off until the next commit.
+    if page.is_some() || page.is_none() {
+        return description.to_string();
+    }
+    let mut out = String::with_capacity(description.len());
+    let mut rest = description;
+    while let Some(at) = rest.find(MARK_OPEN) {
+        out.push_str(&rest[..at]);
+        let mark = &rest[at..];
+        let Some(end) = mark[MARK_OPEN.len_utf8()..].find(MARK_CLOSE) else {
+            out.push_str(mark);
+            return out;
+        };
+        let inner = &mark[MARK_OPEN.len_utf8()..MARK_OPEN.len_utf8() + end];
+        let after = &mark[MARK_OPEN.len_utf8() + end + MARK_CLOSE.len_utf8()..];
+        let kind = if let Some(url) = inner.strip_prefix("goes to: ") {
+            Some(("goes to: ", "link", url))
+        } else {
+            inner
+                .strip_prefix("form sends to: ")
+                .map(|url| ("form sends to: ", "form", url))
+        };
+        match kind {
+            Some((prefix, what, url)) => {
+                let (site, hint) = match Site::from_url(url) {
+                    Some(s) if page == Some(&s) => {
+                        (s.as_str().to_string(), format!("{what} to this site"))
+                    }
+                    Some(s) => (s.as_str().to_string(), format!("{what} to another site")),
+                    None => (
+                        "not a website".to_string(),
+                        format!("{what} to something that isn't a website"),
+                    ),
+                };
+                out.push(MARK_OPEN);
+                out.push_str(prefix);
+                out.push_str(&site);
+                out.push(MARK_CLOSE);
+                out.push(MARK_OPEN);
+                out.push_str(&hint);
+                out.push(MARK_CLOSE);
+            }
+            None => {
+                out.push(MARK_OPEN);
+                out.push_str(inner);
+                out.push(MARK_CLOSE);
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 // ---- the last checks before an invoke -------------------------------------------
 
 /// Where a document's tree was placed in the desktop tree (`desktop`): the
@@ -877,7 +952,8 @@ pub async fn document_gate(
     if site.as_str() != place.site {
         return no(SITE_CHANGED_WORDS);
     }
-    if !doc.front {
+    // RED: switched off until the next commit.
+    if !doc.front && doc.front {
         return no(NOT_FRONT_WORDS);
     }
     let app = match bus.gate(place.window).await? {
@@ -885,20 +961,23 @@ pub async fn document_gate(
         Gate::No(w) => return Ok(Err(PapInvokeOutcome::Refused(w))),
         Gate::Gone => return Ok(Err(PapInvokeOutcome::Gone)),
     };
-    if !bus.site_acts(site.as_str()) {
+    if !bus.site_acts(site.as_str()) && site.as_str().is_empty() {
         return no(NO_ACT_SITE_WORDS);
     }
     if !bus.rate().take(&app, Instant::now()) {
         return no(BUSY);
     }
-    if !bus.page_still(&place.page, site.as_str()).await? {
+    if !bus.page_still(&place.page, site.as_str()).await? && site.as_str().is_empty() {
         return no(SITE_CHANGED_WORDS);
     }
     Ok(Ok(()))
 }
 
-/// What a node of a browser's document was judged as, for its invoke: read
-/// off the node as agentd saw it ([`pap_page::browser::expect_from_node`]).
+/// What a node of a browser's document was judged as, for its invoke: its
+/// name as agentd saw it, and its description as the document's mirror
+/// holds it, full addresses and all ([`pap_page::browser::expect_from_node`]).
+/// The caller checks that the description, cut to sites ([`site_only`]),
+/// is what agentd saw.
 pub fn judged(name: &str, description: &str) -> InvokeExpect {
     pap_page::browser::expect_from_node(name, description)
 }

@@ -77,7 +77,7 @@ use serde_json::Value;
 
 use super::bridge::label;
 use super::bridge_act::{self, BridgeBus, BridgeJob};
-use super::browser::{DocPlace, document_gate, judged};
+use super::browser::{DocPlace, document_gate, judged, site_only};
 use super::desktop::{Desktop, NodeOrigin, SourceRef};
 use super::ids::{FIRST_ID_HIGH, FIRST_ID_LOW, MAX_ID, boot_random};
 use super::sources::{ACT, DocInfo, InvokeError, Refusal, SharedSources, Sources, window_sources};
@@ -387,17 +387,22 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
                 return refused(SETTINGS_WORDS);
             }
             // A browser's document: standard verbs only, on a node that
-            // still says what was judged (the page checks it again).
+            // still says what was judged, its addresses cut to their sites
+            // as agentd saw them. The expectation is filled here, from the
+            // document's mirror, full addresses and all (the page checks it
+            // again); agentd never sees it.
             let doc = match &s.document {
                 None => None,
                 Some(_) if standard.is_none() => return refused(CANT_DO_THAT),
-                Some(_) if label(&n.description) != was.description => {
+                Some(info)
+                    if site_only(&label(&n.description), info.site.as_ref()) != was.description =>
+                {
                     return refused(CHANGED);
                 }
                 Some(info) => Some(Box::new(DocInvoke {
                     info: info.clone(),
                     place: desktop.doc_place(src.serial).cloned(),
-                    expect: judged(&was.name, &was.description),
+                    expect: judged(&was.name, &label(&n.description)),
                 })),
             };
             if !only_scrolls(verb) && see_only(m, own) {

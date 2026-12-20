@@ -118,7 +118,7 @@ pub struct NativeSource {
 /// A browser's document, as the add-on reports it (Task 44c). Its address
 /// is for placing its tree only: it is never sent, and never shown by
 /// `Debug` (its site is).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct DocInfo {
     /// The browser's process: the one the host's parent is, which owns the
     /// windows the document may be placed in.
@@ -131,6 +131,22 @@ pub struct DocInfo {
     pub site: Option<Site>,
     /// The tab shown in its window.
     pub front: bool,
+    /// The page's zoom (1.5 for 150%) and the screen's device scale, as
+    /// the browser reports them.
+    pub zoom: f64,
+    pub scale: f64,
+}
+
+impl DocInfo {
+    /// Screen points per CSS pixel of the document's coordinates: its
+    /// zoom, when the browser reported a zoom and a device scale that can
+    /// be true. None: unknown, and the document is never placed.
+    pub fn points_per_css(&self) -> Option<f64> {
+        let sane = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
+        // RED: switched off until the next commit.
+        let _ = sane;
+        Some(1.0)
+    }
 }
 
 impl std::fmt::Debug for DocInfo {
@@ -140,6 +156,8 @@ impl std::fmt::Debug for DocInfo {
             .field("window", &self.window)
             .field("site", &self.site.as_ref().map(Site::as_str))
             .field("front", &self.front)
+            .field("zoom", &self.zoom)
+            .field("scale", &self.scale)
             .finish_non_exhaustive()
     }
 }

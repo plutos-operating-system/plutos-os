@@ -59,7 +59,7 @@ fn expect_is_read_off_the_node_as_the_page_reads_it() {
 
 #[test]
 fn messages_from_the_browser_are_held_to_their_shape() {
-    let doc = json!({"type": "doc", "doc": 1, "window": 3, "url": "https://mail.example.com/", "front": true});
+    let doc = json!({"type": "doc", "doc": 1, "window": 3, "url": "https://mail.example.com/", "front": true, "zoom": 1.5, "scale": 2});
     assert!(matches!(
         decode_from_browser(&bytes(doc.clone())),
         Ok(FromBrowser::Doc {
@@ -76,14 +76,14 @@ fn messages_from_the_browser_are_held_to_their_shape() {
     ));
     let bad = [
         // An unknown field, at the top or in the frame.
-        json!({"type": "doc", "doc": 1, "window": 3, "url": "https://a.example.com/", "front": true, "site": "https://b.example.com"}),
+        json!({"type": "doc", "doc": 1, "window": 3, "url": "https://a.example.com/", "front": true, "zoom": 1.5, "scale": 2, "site": "https://b.example.com"}),
         json!({"type": "frame", "doc": 1, "frame": {"kind": "snapshot", "seq": 1, "root": 1, "more": false,
                "nodes": [{"id": 1, "site": "https://b.example.com"}]}}),
         // A frame PAP's limits refuse.
         json!({"type": "frame", "doc": 1, "frame": {"kind": "snapshot", "seq": 0, "root": 1, "more": false, "nodes": []}}),
         // No document 0, and an address too long.
         json!({"type": "gone", "doc": 0}),
-        json!({"type": "doc", "doc": 1, "window": 3, "url": "x".repeat(MAX_URL_BYTES + 1), "front": true}),
+        json!({"type": "doc", "doc": 1, "window": 3, "url": "x".repeat(MAX_URL_BYTES + 1), "front": true, "zoom": 1.5, "scale": 2}),
         json!({"type": "hello"}),
     ];
     for b in bad {
@@ -120,6 +120,10 @@ fn messages_to_the_browser_go_as_the_host_reads_them() {
     ));
     let no_expect = json!({"type": "invoke", "doc": 2,
         "invoke": {"requestId": 7, "node": 3, "action": 1, "params": {}, "deadlineUnixMs": "99"}});
+    assert!(
+        decode_to_browser(&bytes(json!({"type": "snapshot", "doc": 0}))).is_err(),
+        "no document 0"
+    );
     assert!(
         decode_to_browser(&bytes(no_expect)).is_err(),
         "an invoke always carries what was judged"

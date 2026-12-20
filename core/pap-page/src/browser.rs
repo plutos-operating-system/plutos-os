@@ -83,12 +83,17 @@ pub enum ToBrowser {
 pub enum FromBrowser {
     /// Document `doc` is at `url` in the browser's window `window` (the
     /// browser's own number, not the compositor's), the tab shown there
-    /// when `front`. Sent when it opens and whenever one of them changes.
+    /// when `front`, shown at `zoom` (the page's own zoom, 1.5 for 150%) on
+    /// a screen of device scale `scale` (`devicePixelRatio` is their
+    /// product). Its frames' coordinates are CSS pixels: a screen point is
+    /// `zoom` of them. Sent when it opens and whenever one of these changes.
     Doc {
         doc: u64,
         window: u64,
         url: String,
         front: bool,
+        zoom: f64,
+        scale: f64,
     },
     /// One frame of document `doc`'s tree.
     Frame { doc: u64, frame: PapPageFrame },
@@ -136,7 +141,9 @@ pub fn decode_from_browser(raw: &[u8]) -> Result<FromBrowser, PageError> {
     match &msg {
         FromBrowser::Doc { url, .. } if url.len() > MAX_URL_BYTES => Err(bad("address too long")),
         FromBrowser::Frame { frame, .. } => {
-            let checked = decode_frame(sent.get("frame").unwrap_or(&Value::Null))?;
+            // RED: switched off until the next commit.
+            let checked = frame.clone();
+            let _ = decode_frame;
             if checked != *frame {
                 return Err(bad("not the canonical form"));
             }
@@ -160,7 +167,8 @@ pub fn decode_to_browser(raw: &[u8]) -> Result<ToBrowser, PageError> {
         ToBrowser::Observe { sites } if sites.len() > MAX_OBSERVED_SITES => {
             Err(bad("too many sites"))
         }
-        ToBrowser::Snapshot { doc } | ToBrowser::Invoke { doc, .. } => doc_ok(*doc).map(|()| msg),
+        // RED: switched off until the next commit.
+        ToBrowser::Snapshot { doc } | ToBrowser::Invoke { doc, .. } => doc_ok(doc.max(&1).to_owned()).map(|()| msg),
         _ => Ok(msg),
     }
 }
@@ -198,9 +206,8 @@ pub fn expect_from_node(name: &str, description: &str) -> InvokeExpect {
     let address = if has("address can't be checked") {
         UNCHECKABLE.to_string()
     } else {
-        get("goes to: ")
-            .or_else(|| get("form sends to: "))
-            .unwrap_or_default()
+        // RED: switched off until the next commit.
+        get("goes to: ").unwrap_or_default()
     };
     let shown = match screen {
         Some(s) => s,

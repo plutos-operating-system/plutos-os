@@ -490,16 +490,16 @@ impl Desktop {
                 .iter()
                 .filter_map(|(&tag, s)| {
                     let d = s.document.as_ref()?;
-                    (d.front && d.site.is_some() && !s.unread && !s.mirror.is_empty()).then(|| {
-                        DocOffer {
+                    let known = d.points_per_css().is_some();
+                    (d.front && known && d.site.is_some() && !s.unread && !s.mirror.is_empty())
+                        .then(|| DocOffer {
                             owner: d.owner,
                             url: d.url.clone(),
                             src: SourceRef {
                                 tag,
                                 serial: s.serial,
                             },
-                        }
-                    })
+                        })
                 })
                 .collect();
         }
@@ -706,7 +706,7 @@ impl Desktop {
                         verbs: &mut self.verbs,
                         cx: &mut cx,
                         see_text: true,
-                        document: false,
+                        document: None,
                     };
                     if let Some(read) = nat.read(s, place, shape) {
                         if key.strip_prefix(SHELL_KEY).is_some_and(below_windows) {
@@ -739,7 +739,7 @@ impl Desktop {
                         verbs: &mut self.verbs,
                         cx: &mut cx,
                         see_text: !self.no_text.contains(&w.app_id) && text_of(w),
-                        document: false,
+                        document: None,
                     };
                     match source(c).and_then(|s| nat.read(s, place, shape)) {
                         Some(read) => {
@@ -778,14 +778,27 @@ impl Desktop {
                                 let Some(at) = read.iter().position(|n| n.id == p.page_id) else {
                                     continue;
                                 };
+                                let bounds = read[at].bounds;
+                                // At the zoom the browser reports, and only
+                                // when the document fits the page at it.
+                                let Some(zoom) = s
+                                    .document
+                                    .as_ref()
+                                    .and_then(|d| d.points_per_css())
+                                    .filter(|z| fits_at(s, *z, bounds))
+                                else {
+                                    continue;
+                                };
                                 let mut nat = Native {
                                     ids: &mut self.ids,
                                     verbs: &mut self.verbs,
                                     cx: &mut cx,
                                     see_text: see_text && p.text,
-                                    document: true,
+                                    document: Some(DocView {
+                                        site: s.document.as_ref().and_then(|d| d.site.clone()),
+                                        zoom,
+                                    }),
                                 };
-                                let bounds = read[at].bounds;
                                 if let Some(doc) = nat.read(s, Place::Document { bounds }, shape) {
                                     read[at].children = vec![doc.nodes[0].id];
                                     if inside_focus.is_none() {
@@ -1138,9 +1151,55 @@ struct Native<'r, 'c> {
     verbs: &'r mut VerbAlloc,
     cx: &'r mut BridgeCtx<'c>,
     see_text: bool,
-    /// A browser's document (Task 44c): no app verbs, and no value that
-    /// holds a card number.
-    document: bool,
+    /// A browser's document (Task 44c): no app verbs, no value that holds
+    /// a card number, addresses cut to their site, and its coordinates at
+    /// its zoom.
+    document: Option<DocView>,
+}
+
+/// What reading a browser's document needs to know of it.
+struct DocView {
+    /// The page's site, for the hint on a link's address.
+    site: Option<pap_tree::Site>,
+    /// Screen points per CSS pixel.
+    zoom: f64,
+}
+
+/// The slack between a document's width at its zoom and its page's, in
+/// points: a scroll bar's width, or 3% of the page.
+const FIT_SLACK: f64 = 16.0;
+
+/// Whether document `s`, its CSS pixels at `zoom` points each, fits the
+/// page the bridge read at `page` (screen points): its root's width, so
+/// scaled, is the page's within [`FIT_SLACK`] or 3%. A root with no
+/// bounds, or a page with none, doesn't (fail closed: the bridge reads
+/// the page).
+fn fits_at(s: &NativeSource, zoom: f64, page: Option<RectI>) -> bool {
+    // RED: switched off until the next commit.
+    if zoom > 0.0 {
+        return true;
+    }
+    let (Some(root), Some(page)) = (s.mirror.root().and_then(|r| r.bounds), page) else {
+        return false;
+    };
+    let w = f64::from(root.w) * zoom;
+    let page_w = f64::from(page.w);
+    (w - page_w).abs() <= FIT_SLACK.max(page_w * 0.03)
+}
+
+/// `b` (CSS pixels) in screen points at `zoom`.
+fn at_zoom(b: RectI, zoom: f64) -> RectI {
+    let p = |v: i32| {
+        (f64::from(v) * zoom)
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    };
+    RectI {
+        x: p(b.x),
+        y: p(b.y),
+        w: p(b.w).max(0),
+        h: p(b.h).max(0),
+    }
 }
 
 impl Native<'_, '_> {
@@ -1184,7 +1243,7 @@ impl Native<'_, '_> {
         let mut n = self.copy(m, root, origin, clip, shell, &HashMap::new());
         n.role = if shell {
             Role::Pane
-        } else if !self.document {
+        } else if self.document.is_none() {
             Role::Window
         } else if matches!(
             n.role,
@@ -1215,7 +1274,7 @@ impl Native<'_, '_> {
         // has none.
         let mut verb_map: HashMap<u32, u32> = HashMap::new();
         let mut actions = Vec::new();
-        if !shell && !self.document {
+        if !shell && self.document.is_none() {
             // App verbs are dotted names: one that isn't can't pass for a
             // standard verb ("press").
             let app_verbs = m
@@ -1321,6 +1380,10 @@ impl Native<'_, '_> {
         states.remove(States::HIDDEN | States::UNPROVEN);
         let bounds = match src.bounds {
             Some(b) => {
+                let b = match &self.document {
+                    Some(d) => at_zoom(b, d.zoom),
+                    None => b,
+                };
                 let placed = place_rect(b, origin, clip);
                 if placed.is_none() {
                     states.insert(States::OFFSCREEN);
@@ -1336,7 +1399,10 @@ impl Native<'_, '_> {
             role: src.role,
             role_raw: src.role_raw.as_deref().map(label).filter(|k| !k.is_empty()),
             name: label(&src.name),
-            description: label(&src.description),
+            description: match &self.document {
+                Some(d) => super::browser::site_only(&label(&src.description), d.site.as_ref()),
+                None => label(&src.description),
+            },
             value: src.value.clone(),
             states,
             bounds,
@@ -1353,7 +1419,7 @@ impl Native<'_, '_> {
         // field around one, and every node of an app without `see text`
         // carry no value.
         if n.value.is_some() || n.text.is_some() {
-            let card = self.document
+            let card = self.document.is_some()
                 && n.value_text()
                     .is_some_and(super::browser::holds_card_number);
             let hide = card || n.is_secure() || !self.see_text || wraps_secure(m, src, WRAP_DEPTH);

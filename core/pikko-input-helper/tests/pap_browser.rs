@@ -140,15 +140,22 @@ fn frame(v: Value) -> PapPageFrame {
     decode_frame(&v).expect("a page frame")
 }
 
-/// A page's snapshot: a container (1) holding a Send button (2) that goes
-/// to the mail site's send address.
+/// The Send button's full address: never sent, only its site.
+const SEND_TO: &str = "https://mail.example.com/send?token=SECRET";
+
+/// A page's snapshot: a container (1, 400 by 300 CSS pixels) holding a
+/// Send button (2) that goes to the mail site's send address.
 fn snapshot(seq: u64, button: &str) -> PapPageFrame {
+    snapshot_sized(seq, button, (400, 300))
+}
+
+fn snapshot_sized(seq: u64, button: &str, (w, h): (i32, i32)) -> PapPageFrame {
     frame(
         json!({"kind": "snapshot", "seq": seq, "root": 1, "more": false, "nodes": [
             {"id": 1, "role": "GenericContainer", "children": [2],
-             "bounds": {"x": 0, "y": 0, "w": 400, "h": 20}},
+             "bounds": {"x": 0, "y": 0, "w": w, "h": h}},
             {"id": 2, "role": "Button", "name": button, "actions": [1],
-             "description": "\u{27e6}goes to: https://mail.example.com/send\u{27e7}",
+             "description": format!("\u{27e6}goes to: {SEND_TO}\u{27e7}"),
              "bounds": {"x": 10, "y": 5, "w": 80, "h": 10}},
         ]}),
     )
@@ -160,6 +167,8 @@ fn doc(doc: u64, url: &str) -> FromBrowser {
         window: 1,
         url: url.into(),
         front: true,
+        zoom: 1.0,
+        scale: 1.0,
     }
 }
 
@@ -432,7 +441,7 @@ async fn an_invoke_goes_with_what_was_judged() {
     )
     .await;
     until("the tree", || name_of(&shared, ADDRESS, 2).is_some()).await;
-    let desc = "\u{27e6}goes to: https://mail.example.com/send\u{27e7}";
+    let desc = format!("\u{27e6}goes to: {SEND_TO}\u{27e7}");
     let inv = |id: u64| pb::Invoke {
         request_id: id,
         node: Some(2),
@@ -442,7 +451,7 @@ async fn an_invoke_goes_with_what_was_judged() {
         deadline_unix_ms: 123,
     };
     let rx = with_doc(&shared, ADDRESS, |src| {
-        src.send_invoke_expecting(inv(9), expect_from_node("Send", desc))
+        src.send_invoke_expecting(inv(9), expect_from_node("Send", &desc))
     })
     .unwrap()
     .expect("sent");
@@ -465,7 +474,7 @@ async fn an_invoke_goes_with_what_was_judged() {
         InvokeExpect {
             name: "Send".into(),
             shown: "Send".into(),
-            address: "https://mail.example.com/send".into(),
+            address: SEND_TO.into(),
             method: String::new(),
             target: String::new(),
         }
@@ -578,6 +587,15 @@ fn scope(pid: i32) -> Option<String> {
 /// A document of Firefox's (pid 7) at `url`, the tab shown, with the
 /// snapshot's tree; and where its invokes go.
 fn doc_source(url: &str) -> (SharedSources, u64, mpsc::Receiver<pb::Invoke>) {
+    doc_source_at(url, 1.0, snapshot(1, "Send"))
+}
+
+/// As `doc_source`, the browser saying the page is at `zoom`.
+fn doc_source_at(
+    url: &str,
+    zoom: f64,
+    tree: PapPageFrame,
+) -> (SharedSources, u64, mpsc::Receiver<pb::Invoke>) {
     let shared = SharedSources::default();
     let info = DocInfo {
         owner: 7,
@@ -585,11 +603,13 @@ fn doc_source(url: &str) -> (SharedSources, u64, mpsc::Receiver<pb::Invoke>) {
         url: url.into(),
         site: Site::from_url(url),
         front: true,
+        zoom,
+        scale: 2.0,
     };
     let (tx, rx) = mpsc::channel(4);
     let mut src = NativeSource::document(info, FIREFOX.into(), tx);
     let f = DocEncoder::default()
-        .encode(&snapshot(1, "Send"))
+        .encode(&tree)
         .expect("encodes")
         .expect("a frame");
     assert!(matches!(src.take(&f), Taken::Applied(_)));
@@ -714,9 +734,15 @@ fn full_address_never_reaches_agentd() {
     let sent: Vec<u8> = frames.concat();
     let has = |s: &str| sent.windows(s.len()).any(|w| w == s.as_bytes());
     assert!(has(MAIL), "its site is sent");
-    for secret in ["token=SECRET", "/inbox/42", "inbox/42?"] {
+    for secret in ["token=SECRET", "SECRET", "/inbox/42", "inbox/42?", "/send"] {
         assert!(!has(secret), "{secret} reached agentd");
     }
+    // The button's link: its site, and a plain hint.
+    let send = named(&m, "Send")[0];
+    assert_eq!(
+        send.description,
+        "\u{27e6}goes to: https://mail.example.com\u{27e7}\u{27e6}link to this site\u{27e7}"
+    );
     // Nor in anything the helper could log of it.
     let shown = format!(
         "{:?}",
@@ -859,9 +885,90 @@ async fn an_invoke_on_a_placed_page_is_checked_first_and_carries_what_was_judged
         Some(InvokeExpect {
             name: "Send".into(),
             shown: "Send".into(),
-            address: "https://mail.example.com/send".into(),
+            address: SEND_TO.into(),
             method: String::new(),
             target: String::new(),
         })
     );
+}
+
+#[test]
+fn link_and_form_addresses_reach_agentd_as_their_site_only() {
+    use pap::browser::site_only;
+    let mail = Site::from_url(MAIL);
+    let cut = |d: &str| site_only(d, mail.as_ref());
+    let o = |m: &str| format!("\u{27e6}{m}\u{27e7}");
+    assert_eq!(
+        cut(&format!(
+            "Pay {} now",
+            o("goes to: https://bank.example.net/pay?token=SECRET#x")
+        )),
+        format!(
+            "Pay {}{} now",
+            o("goes to: https://bank.example.net"),
+            o("link to another site")
+        )
+    );
+    assert_eq!(
+        cut(&format!(
+            "{}{}",
+            o("form sends to: https://mail.example.com/send?id=7"),
+            o("method: post")
+        )),
+        format!(
+            "{}{}{}",
+            o("form sends to: https://mail.example.com"),
+            o("form to this site"),
+            o("method: post")
+        )
+    );
+    // No website: nothing of the address.
+    assert_eq!(
+        cut(&o("goes to: mailto:boss@example.com?subject=SECRET")),
+        format!(
+            "{}{}",
+            o("goes to: not a website"),
+            o("link to something that isn't a website")
+        )
+    );
+    // Other marks, and words around them, as they were.
+    let other = format!(
+        "{} plain words {}",
+        o("the screen shows: Send"),
+        o("shape: submit")
+    );
+    assert_eq!(cut(&other), other);
+    assert_eq!(cut(""), "");
+}
+
+#[test]
+fn document_is_placed_at_its_zoom() {
+    // At 150%, the page's 400 points are 267 CSS pixels.
+    let (shared, _, _rx) = doc_source_at(ADDRESS, 1.5, snapshot_sized(1, "Send", (267, 200)));
+    let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    let send = named(&m, "Send");
+    assert_eq!(send.len(), 1, "placed");
+    // The page at (110, 70) on the screen; the button at (10, 5) CSS
+    // pixels in it, 80 by 10, is (15, 8) points in, 120 by 15.
+    assert_eq!(
+        send[0].bounds,
+        Some(RectI {
+            x: 125,
+            y: 78,
+            w: 120,
+            h: 15
+        })
+    );
+    // A zoom that doesn't fit the page: the bridge reads it.
+    let (shared, _, _rx) = doc_source_at(ADDRESS, 1.0, snapshot_sized(1, "Send", (267, 200)));
+    let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    assert!(named(&m, "Send").is_empty(), "a zoom that doesn't match");
+    assert_eq!(named(&m, "Compose").len(), 1);
+    // No zoom known: nothing placed either.
+    for zoom in [0.0, f64::NAN, 100.0] {
+        let (shared, _, _rx) = doc_source_at(ADDRESS, zoom, snapshot(1, "Send"));
+        let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+        assert!(named(&m, "Send").is_empty(), "zoom {zoom}");
+        assert_eq!(named(&m, "Compose").len(), 1);
+    }
 }

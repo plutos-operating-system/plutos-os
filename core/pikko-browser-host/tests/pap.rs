@@ -133,9 +133,9 @@ fn host_idle_uses_no_cpu() {
     // Browser to helper: a message out of shape is dropped; a good one goes.
     native(
         &mut input,
-        &json!({"type": "doc", "doc": 1, "window": 2, "url": "https://mail.example.com/", "front": true, "site": "x"}),
+        &json!({"type": "doc", "doc": 1, "window": 2, "url": "https://mail.example.com/", "front": true, "zoom": 1.0, "scale": 1.0, "site": "x"}),
     );
-    let doc = json!({"type": "doc", "doc": 1, "window": 2, "url": "https://mail.example.com/", "front": true});
+    let doc = json!({"type": "doc", "doc": 1, "window": 2, "url": "https://mail.example.com/", "front": true, "zoom": 1.0, "scale": 1.0});
     native(&mut input, &doc);
     assert_eq!(read_helper(&mut helper), doc);
 
