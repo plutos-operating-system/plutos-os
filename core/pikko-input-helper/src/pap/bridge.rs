@@ -39,6 +39,14 @@
 //!   never a yes to it. One of the page's own site is read as the page.
 //! - Nothing of a closed document is read into the tree, and the full
 //!   address is never sent or logged.
+//! - A page the browser's add-on sends a tree of (Task 44c, `browser`) is
+//!   not walked: the page's node is kept, and the desktop puts the add-on's
+//!   tree under it ([`BridgeCtx::placed`]). Only when exactly one of the
+//!   browser's own documents ([`DocOffer`]: its process, the tab shown,
+//!   with a tree) has the very address the page has on the accessibility
+//!   bus, and only one window of that browser shows a page at that address.
+//!   Otherwise (two windows fit, or none, or the address differs) the
+//!   bridge reads the page as before.
 //!
 //! The output is capped (`Caps`), so agentd's mirror never refuses it: a
 //! node that would pass a cap is left out with everything under it, and its
@@ -53,6 +61,7 @@ use pikko_agent::computer::pap::SettleView;
 use pikko_agent::computer::{NeverShow, Rect};
 
 use super::ids::{IdAlloc, SourceKey};
+use super::sources::SourceRef;
 use crate::logic::window_id;
 use crate::pikko::atspi::{AtspiRead, AtspiTree, NodeRef, Raw, is_document_role, is_secure};
 use crate::pikko::atspi_roles::translate_role_with_states;
@@ -290,6 +299,67 @@ pub struct BridgeCtx<'a> {
     pub sites: Option<&'a HashMap<String, u8>>,
     /// The windows (compositor ids) whose app is a browser.
     browsers: HashSet<u32>,
+    /// The browsers' documents that may be placed (Task 44c).
+    pub docs: Vec<DocOffer>,
+    /// Each screen's device scale, by output name, as the compositor says.
+    pub scales: HashMap<String, f64>,
+    /// The pages this read placed a document at, by compositor window.
+    pub placed: HashMap<u32, Vec<Placed>>,
+    /// The addresses of the pages shown in the windows of the app being
+    /// read, and how many show each.
+    shown: HashMap<String, usize>,
+}
+
+/// A browser's document whose tree may be placed at a page (Task 44c): its
+/// browser's process, its full address (for matching only) and its
+/// source.
+#[derive(Clone, PartialEq)]
+pub struct DocOffer {
+    pub owner: i32,
+    pub url: String,
+    pub src: SourceRef,
+    /// Its root's width in screen points, at the zoom the browser reports.
+    pub width: f64,
+    /// The device scale the browser reports for its screen.
+    pub scale: f64,
+}
+
+/// Whether a device scale the browser reports is the screen's own, as the
+/// compositor gives it (`wl_output`'s mode over its logical size): within
+/// 0.02, for fractional scales rounded either way.
+pub fn same_scale(reported: f64, screen: f64) -> bool {
+    reported.is_finite() && screen.is_finite() && (reported - screen).abs() <= 0.02
+}
+
+/// The slack between a document's width at its zoom and its page's, in
+/// points: a scroll bar's width, or 3% of the page.
+pub const FIT_SLACK: f64 = 16.0;
+
+/// Whether a document `width` points wide (its CSS width at its zoom) fits
+/// a page `page_w` points wide: within [`FIT_SLACK`] or 3%.
+pub fn fits(width: f64, page_w: i32) -> bool {
+    let page_w = f64::from(page_w);
+    width.is_finite() && (width - page_w).abs() <= FIT_SLACK.max(page_w * 0.03)
+}
+
+impl std::fmt::Debug for DocOffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocOffer")
+            .field("owner", &self.owner)
+            .field("src", &self.src)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A page a document is placed at: the page node's id and object, its
+/// site, whether its text is read, and the document's source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placed {
+    pub page_id: u64,
+    pub page: NodeRef,
+    pub site: String,
+    pub text: bool,
+    pub src: SourceRef,
 }
 
 impl<'a> BridgeCtx<'a> {
@@ -306,6 +376,48 @@ impl<'a> BridgeCtx<'a> {
             roots: HashMap::new(),
             sites: None,
             browsers: HashSet::new(),
+            scales: HashMap::new(),
+            docs: Vec::new(),
+            placed: HashMap::new(),
+            shown: HashMap::new(),
+        }
+    }
+
+    /// The browsers' documents that may be placed (Task 44c), and each
+    /// screen's device scale by output name.
+    pub fn with_docs(self, docs: Vec<DocOffer>, scales: HashMap<String, f64>) -> BridgeCtx<'a> {
+        BridgeCtx {
+            docs,
+            scales,
+            ..self
+        }
+    }
+
+    /// The one document to place at a page at `url`, `page_w` points wide,
+    /// in window `win`: exactly one of its browser's documents has that
+    /// address, only one window of the app shows a page at it, the document
+    /// fits the page at its zoom ([`fits`]), and the device scale the
+    /// browser reports is that of the screen the window is on
+    /// ([`same_scale`]; a screen whose scale isn't known places nothing).
+    fn offer_for(
+        &self,
+        win: &CompWindow,
+        url: Option<&str>,
+        page_w: Option<i32>,
+    ) -> Option<SourceRef> {
+        let pid = win.pid;
+        let screen = *self.scales.get(&win.output)?;
+        let url = url?;
+        let page_w = page_w?;
+        if self.shown.get(url).copied() != Some(1) {
+            return None;
+        }
+        let mut same = self.docs.iter().filter(|d| d.owner == pid && d.url == url);
+        match (same.next(), same.next()) {
+            (Some(one), None) if fits(one.width, page_w) && same_scale(one.scale, screen) => {
+                Some(one.src.clone())
+            }
+            _ => None,
         }
     }
 
@@ -513,6 +625,18 @@ pub fn bridge_app<R: AtspiRead>(
             }
         })
         .collect();
+    // The pages each browser window shows, for placing documents (Task
+    // 44c): an address two windows show is placed in neither.
+    cx.shown.clear();
+    if !cx.docs.is_empty() {
+        for (w, root) in windows.iter().zip(&found) {
+            if let Some(r) = root.as_ref().filter(|_| cx.browsers.contains(&w.id)) {
+                for url in shown_pages(tree, r) {
+                    *cx.shown.entry(url).or_default() += 1;
+                }
+            }
+        }
+    }
     windows
         .iter()
         .zip(&found)
@@ -589,8 +713,34 @@ fn build<R: AtspiRead>(
     let read = build_nodes(tree, root, win, ids, cx);
     if matches!(read, BridgeRead::HiddenWhole { .. }) {
         cx.used.rollback(mark);
+        cx.placed.remove(&win.id);
     }
     read
+}
+
+/// The addresses of the pages shown in the window read from `root` (as the
+/// walker cached it): each top document's, on the window's own bus, that
+/// shows.
+fn shown_pages<R: AtspiRead>(tree: &AtspiTree<R>, root: &NodeRef) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<&NodeRef> = HashSet::new();
+    let mut queue: VecDeque<&NodeRef> = VecDeque::from([root]);
+    while let Some(n) = queue.pop_front() {
+        if !seen.insert(n) {
+            continue;
+        }
+        let Some(raw) = tree.cached(n) else { continue };
+        if is_document_role(&raw.role) {
+            if raw.states.iter().any(|s| s == "showing")
+                && let Some(url) = &raw.doc_url
+            {
+                out.push(url.clone());
+            }
+            continue;
+        }
+        queue.extend(raw.children.iter().filter(|k| k.bus == root.bus));
+    }
+    out
 }
 
 /// How many levels below a node a password field makes it secure.
@@ -669,6 +819,13 @@ fn build_nodes<R: AtspiRead>(
                     .then(|| page_of(raw, page.as_ref(), cx));
                 let closed = matches!(doc, Some(Doc::Closed { .. } | Doc::Frame(_)));
                 let in_page = page.is_some() || doc.is_some();
+                // The add-on's tree of this very page goes here (Task 44c).
+                let offer = match &doc {
+                    Some(Doc::Open(_)) => {
+                        cx.offer_for(win, raw.doc_url.as_deref(), node.bounds.map(|b| b.w))
+                    }
+                    _ => None,
+                };
                 let inside = match doc {
                     Some(Doc::Open(p)) => {
                         node.site = Some(p.site.as_str().to_string());
@@ -712,14 +869,14 @@ fn build_nodes<R: AtspiRead>(
                     node.value = None;
                 }
                 if !full && cx.admit(&node, nodes.len()) {
-                    Some((raw, node, inside, closed, in_page))
+                    Some((raw, node, inside, closed, in_page, offer))
                 } else {
                     full = true;
                     None
                 }
             }
         };
-        let Some((raw, mut node, inside, closed, in_page)) = taken else {
+        let Some((raw, mut node, inside, closed, in_page, offer)) = taken else {
             match parent {
                 Some(p) => kids_of[p].1 = true,
                 // Not even the window node fits: the response is full.
@@ -739,6 +896,21 @@ fn build_nodes<R: AtspiRead>(
             nodes[p].children.push(node.id);
         }
         let at = nodes.len();
+        // A page the add-on's tree goes under: nothing of the bridge's
+        // under it (the desktop places the tree, Task 44c).
+        if let (Some(src), Some(p)) = (offer, inside.as_ref()) {
+            cx.placed.entry(win.id).or_default().push(Placed {
+                page_id: node.id,
+                page: n.clone(),
+                site: p.site.as_str().to_string(),
+                text: p.text,
+                src,
+            });
+            nodes.push(node);
+            paged.push(in_page);
+            kids_of.push((0, false));
+            continue;
+        }
         nodes.push(node);
         paged.push(in_page);
         // Only children on the window's own bus: the read never followed

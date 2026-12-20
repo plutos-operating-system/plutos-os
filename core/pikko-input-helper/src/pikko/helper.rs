@@ -27,6 +27,7 @@ use super::windows::{CompWindow, proc_scope_app_id};
 use super::wl::WlHandle;
 use super::xkb::XkbLookup;
 use crate::pap::bridge_act::{self, BridgeBus, BridgeJob, BridgeRate, BusDone, Gate};
+use crate::pap::browser::{BrowserDoor, HOST_EXE, Owners, PeerRules, socket_in};
 use crate::pap::consumer::Consumer;
 use crate::pap::desktop::{Desktop, SourceRef, View};
 use crate::pap::invoke::{self, InvokeEnv, RequestIds};
@@ -130,6 +131,13 @@ pub struct PikkoHelper {
     /// The connection that brings apps' rings, only while somebody reads
     /// trees.
     rings: tokio::sync::Mutex<Rings>,
+    /// The browser add-on's way in (Task 44c): its socket, only while a
+    /// session that decided sites reads.
+    browser_door: tokio::sync::Mutex<Option<BrowserDoor>>,
+    /// The sites the add-on may read: those the session gave `see`.
+    browser_sites: tokio::sync::watch::Sender<Vec<String>>,
+    /// The browser's way in couldn't be opened, and that was said once.
+    browser_said: std::sync::atomic::AtomicBool,
     /// Wait between choosing the output and requesting the copy.
     #[cfg(feature = "test-hooks")]
     pub(super) delay_before_copy: Option<std::time::Duration>,
@@ -348,6 +356,9 @@ impl PikkoHelper {
             request_ids: RequestIds::new(),
             native: SharedSources::default(),
             rings: tokio::sync::Mutex::default(),
+            browser_door: tokio::sync::Mutex::new(None),
+            browser_sites: tokio::sync::watch::Sender::new(Vec::new()),
+            browser_said: std::sync::atomic::AtomicBool::new(false),
             bridge_rate: BridgeRate::default(),
             linger: Arc::new(std::sync::Mutex::new(None)),
             releaser: std::sync::atomic::AtomicBool::new(false),
@@ -611,6 +622,50 @@ impl PikkoHelper {
         }
     }
 
+    /// Opens the browser's way in (Task 44c), if a session that decided
+    /// sites reads and it isn't open yet. Without `$XDG_RUNTIME_DIR` there is
+    /// none: the bridge reads every page.
+    async fn open_browser_door(&self) {
+        if self
+            .pap_sites
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return;
+        }
+        let mut door = self.browser_door.lock().await;
+        if door.as_ref().is_some_and(BrowserDoor::open_now) {
+            return;
+        }
+        if let Some(old) = door.take() {
+            old.close().await;
+        }
+        let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) else {
+            return;
+        };
+        let rules = PeerRules {
+            host_exe: std::path::PathBuf::from(HOST_EXE),
+            owners: Arc::new(LiveOwners(self.windows.clone())),
+        };
+        match BrowserDoor::open(
+            &socket_in(std::path::Path::new(&runtime)),
+            rules,
+            self.native.clone(),
+            self.browser_sites.subscribe(),
+        ) {
+            Ok(d) => *door = Some(d),
+            Err(e) => {
+                if !self
+                    .browser_said
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    eprintln!("pap browser: no way in for the browser's pages: {e}");
+                }
+            }
+        }
+    }
+
     /// One read of the desktop for PAP: what `f` makes of it.
     async fn read_pap<T: Send + 'static>(
         &self,
@@ -626,7 +681,18 @@ impl PikkoHelper {
         // Nothing is read while a system prompt is open.
         if !state.system_prompt {
             self.follow_rings().await;
+            self.open_browser_door().await;
         }
+        // Each screen's device scale, for placing a browser's pages (Task
+        // 44c): none known, none placed.
+        let scales = match self.wl().await {
+            Ok(wl) => wl.outputs().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        self.desktop
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_output_scales(scales.into_iter().map(|o| (o.name, o.scale)).collect());
         let screens = self.screens_now().await?;
         let native = self.native.clone();
         self.on_desktop(&state, screens, move |desktop, tree, view| {
@@ -935,6 +1001,18 @@ impl InputHelper for PikkoHelper {
         sites: std::collections::BTreeMap<String, u8>,
     ) -> Result<(), HelperError> {
         let decided: invoke::Decided = sites.into_iter().collect();
+        // The add-on may read the sites with `see`, and no never-show one.
+        let mut seen: Vec<String> = decided
+            .iter()
+            .filter(|(site, r)| *r & 1 != 0 && !self.config.never_show.hides_site(site))
+            .map(|(site, _)| site.clone())
+            .collect();
+        seen.sort();
+        self.browser_sites.send_if_modified(|now| {
+            let changed = *now != seen;
+            *now = seen;
+            changed
+        });
         // From the next read, a page is read by its site's rights.
         self.desktop
             .lock()
@@ -965,6 +1043,12 @@ impl InputHelper for PikkoHelper {
         let live = self.rings.lock().await.live.take();
         if let Some(c) = live {
             c.stop().await;
+        }
+        // The browser's way in goes, socket and all, and its pages with it.
+        self.browser_sites.send_replace(Vec::new());
+        let door = self.browser_door.lock().await.take();
+        if let Some(d) = door {
+            d.close().await;
         }
         // Nobody reads: the AT-SPI reader stops listening, so no events pile
         // up while the helper is idle, and apps stop sending them.
@@ -1238,6 +1322,30 @@ async fn windows_now(windows: Arc<dyn WindowSource>) -> Result<Vec<CompWindow>, 
         .map_err(|_| HelperError::Failed(CANT_LIST.into()))
 }
 
+/// The processes that own a browser's window now (Task 44c): a window whose
+/// app is a browser by its unit (proven), never by what it calls itself.
+struct LiveOwners(Arc<dyn WindowSource>);
+
+#[async_trait]
+impl Owners for LiveOwners {
+    async fn browsers(&self) -> Vec<(i32, String)> {
+        let Ok(list) = windows_now(self.0.clone()).await else {
+            return Vec::new();
+        };
+        let mut out: Vec<(i32, String)> = list
+            .iter()
+            .filter_map(|w| {
+                let who = crate::pap::desktop::identify(w, &proc_scope_app_id);
+                (who.in_unit && !who.unproven && pap_tree::is_browser(&who.app))
+                    .then_some((w.pid, who.app))
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
 /// The helper's live side, as `invoke` sees it (Task 17).
 struct LiveEnv<'a>(&'a PikkoHelper);
 
@@ -1315,6 +1423,28 @@ impl BridgeBus for LiveEnv<'_> {
     }
     fn rate(&self) -> &BridgeRate {
         &self.0.bridge_rate
+    }
+    async fn page_still(&self, page: &NodeRef, url: &str) -> Result<bool, HelperError> {
+        let atspi = self.0.atspi.clone();
+        let (page, url) = (page.clone(), url.to_string());
+        Ok(tokio::task::spawn_blocking(move || {
+            let mut slot = atspi.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                *slot = ZbusAtspi::connect()
+                    .ok()
+                    .map(|r| AtspiTree::new(r, Vec::new()));
+            }
+            slot.as_mut().is_some_and(|tree| {
+                bridge_act::page_is_at(
+                    tree.reader_mut(),
+                    &page,
+                    &url,
+                    std::time::Duration::from_millis(300),
+                ) == Ok(true)
+            })
+        })
+        .await
+        .unwrap_or(false))
     }
     fn site_acts(&self, site: &str) -> bool {
         // Never-show sites are never in it (agentd leaves them out), and

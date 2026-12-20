@@ -42,6 +42,14 @@
 //! verb's words (`node_risk`, the same function agentd judged with, on
 //! the same words): an app can't make a send look like a save. A fallback
 //! goes by the higher of that and what agentd judged.
+//!
+//! A node of a browser's document (Task 44c, `browser`) takes the standard
+//! verbs only; its name and description must be what was judged, and the
+//! invoke carries what was judged (`expect`, read off the node as agentd
+//! saw it), which the page checks again as the action starts. The
+//! compositor never sees it, so the helper's own gate comes first
+//! (`browser::document_gate`): the lock, the browser's and the site's
+//! `act`, the rate, and the page read again (its site, the tab shown).
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -68,11 +76,13 @@ use serde_json::Value;
 
 use super::bridge::label;
 use super::bridge_act::{self, BridgeBus, BridgeJob};
+use super::browser::{DocPlace, document_gate, judged, site_only};
 use super::desktop::{Desktop, NodeOrigin, SourceRef};
 use super::ids::{FIRST_ID_HIGH, FIRST_ID_LOW, MAX_ID, boot_random};
-use super::sources::{ACT, InvokeError, Refusal, SharedSources, Sources, window_sources};
+use super::sources::{ACT, DocInfo, InvokeError, Refusal, SharedSources, Sources, window_sources};
 use super::wait::{NoWatch, WaitLimits, WaitWatch, prepare, wait};
 use crate::pikko::windows::CompWindow;
+use pap_page::browser::InvokeExpect;
 
 /// What a change that wasn't answered in time says.
 pub const TIMED_OUT: &str = "It didn't answer in time; it may or may not have happened.";
@@ -173,6 +183,9 @@ enum Plan {
         /// The desktop node to press if it falls back (a press only), and
         /// its name in the tree that was judged.
         press: Option<Press>,
+        /// A browser's document (Task 44c): where it is, where its tree was
+        /// placed, and what the node was judged as.
+        doc: Option<Box<DocInvoke>>,
     },
     /// A node the bridge read: its app's accessibility action when the
     /// helper knows its object (`job`), else, or when the app can't, input
@@ -184,6 +197,14 @@ enum Plan {
     },
     /// Nothing to do: the answer.
     Answer(PapInvokeOutcome),
+}
+
+/// An invoke on a browser's document (Task 44c).
+#[derive(Debug)]
+struct DocInvoke {
+    info: DocInfo,
+    place: Option<DocPlace>,
+    expect: InvokeExpect,
 }
 
 /// A node to press: its desktop id and the name it was judged by.
@@ -364,12 +385,32 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
             if !only_scrolls(verb) && (in_settings || s.app_id == SETTINGS_APP) {
                 return refused(SETTINGS_WORDS);
             }
+            // A browser's document: standard verbs only, on a node that
+            // still says what was judged, its addresses cut to their sites
+            // as agentd saw them. The expectation is filled here, from the
+            // document's mirror, full addresses and all (the page checks it
+            // again); agentd never sees it.
+            let doc = match &s.document {
+                None => None,
+                Some(_) if standard.is_none() => return refused(CANT_DO_THAT),
+                Some(info)
+                    if site_only(&label(&n.description), info.site.as_ref()) != was.description =>
+                {
+                    return refused(CHANGED);
+                }
+                Some(info) => Some(Box::new(DocInvoke {
+                    info: info.clone(),
+                    place: desktop.doc_place(src.serial).cloned(),
+                    expect: judged(&was.name, &label(&n.description)),
+                })),
+            };
             if !only_scrolls(verb) && see_only(m, own) {
                 return refused(SEE_ONLY_WORDS);
             }
             // The window's name is the compositor's title; any other node's
             // is the app's, and must be what was judged.
-            let is_window = own == m.root_id();
+            // A browser's document is no window: its root's name counts.
+            let is_window = own == m.root_id() && s.document.is_none();
             if !is_window && label(&n.name) != was.name {
                 return refused(CHANGED);
             }
@@ -381,7 +422,12 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
                     if !n.actions.contains(&index) {
                         return refused(CHANGED);
                     }
-                    standard_native(n, src, own, index, (id, was, seen_path.as_slice()), inv)
+                    let mut planned =
+                        standard_native(n, src, own, index, (id, was, seen_path.as_slice()), inv);
+                    if let Plan::Native { doc: d, .. } = &mut planned {
+                        *d = doc;
+                    }
+                    planned
                 }
                 None => {
                     // The verb on the node as judged, then the same verb at
@@ -443,6 +489,7 @@ fn standard_native(
             id,
             name: was.name.clone(),
         }),
+        doc: None,
     }
 }
 
@@ -474,6 +521,7 @@ fn native(
         risk: desc.risk.max(node_risk(&desc.id, &desc.label, path)),
         shortcut: desc.shortcut.clone().filter(|s| !s.trim().is_empty()),
         press: None,
+        doc: None,
     }
 }
 
@@ -570,7 +618,7 @@ async fn invoke_once(
         let s = lock(native);
         plan(&d, &s, &inv)
     };
-    let (src, node, action, params, risk, shortcut, press) = match planned {
+    let (src, node, action, params, risk, shortcut, press, doc) = match planned {
         Plan::Answer(o) => return Ok(o),
         Plan::Bridge { risk, press, job } => {
             let risk = risk.max(inv.risk);
@@ -608,8 +656,18 @@ async fn invoke_once(
             risk,
             shortcut,
             press,
-        } => (src, node, action, params, risk, shortcut, press),
+            doc,
+        } => (src, node, action, params, risk, shortcut, press, doc),
     };
+    // A browser's document: the helper is its only gate (Task 44c).
+    if let Some(d) = &doc {
+        let Some(bus) = env.bridge() else {
+            return Ok(PapInvokeOutcome::Refused(CANT_DO_THAT.into()));
+        };
+        if let Err(o) = document_gate(bus, &d.info, d.place.as_ref()).await? {
+            return Ok(o);
+        }
+    }
     // `wait_for` stays here: the app never sees it.
     let request_id = ids.take();
     let msg = pb::Invoke {
@@ -621,7 +679,10 @@ async fn invoke_once(
         deadline_unix_ms: env.now_unix_ms().saturating_add(u64::from(inv.timeout_ms)),
     };
     let sent = match lock(native).by_ref_mut(&src) {
-        Some(s) => s.send_invoke(msg),
+        Some(s) => match doc {
+            Some(d) => s.send_invoke_expecting(msg, d.expect),
+            None => s.send_invoke(msg),
+        },
         None => return Ok(PapInvokeOutcome::Gone),
     };
     let rx = match sent {
