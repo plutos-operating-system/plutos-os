@@ -391,8 +391,7 @@ pub const BROWSERS: &[&str] = &[
     // Plutos Browser (KB ADR-0041: every page needs its own yes). Its pages
     // are WebKit's, in another process; until it names a page's site itself,
     // its window's page area fails closed (only its own controls are used).
-    // RED: switched off until the next commit.
-    "org.pikkoos.Browser.Red",
+    "org.pikkoos.Browser",
 ];
 
 /// Whether `app_id` is a browser (see [`BROWSERS`]).
