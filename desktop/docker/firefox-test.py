@@ -650,12 +650,12 @@ def kill_hosts():
 
 def reconnect_test(bidi, helper, ctx, url):
     """background_survives_while_the_port_is_open: the host is killed (as if it
-    crashed), three times.
-    1. The background opens its port again after 1 s.
-    2. With no tab event at all: it comes back by itself, from its timer, or,
-       if Firefox put the background to sleep meanwhile (it has no port, and
-       its idle limit here is 2 s), from the alarm that wakes it.
-    3. A page loading wakes it at once too.
+    crashed), twice. With no port, Firefox may put the background to sleep at
+    once (its idle limit here is 2 s), and a sleeping background's timers are
+    lost.
+    1. With no tab event at all, the port comes back by itself: from the
+       background's timer, or from the alarm that wakes it.
+    2. A page loading wakes it at once.
     Then the site is read again. The document read, or None."""
     def killed_and_back(i, timeout, after_kill=None):
         killed = kill_hosts()
@@ -668,16 +668,12 @@ def reconnect_test(bidi, helper, ctx, url):
               f" after {time.time() - t0:.1f} s")
         return killed >= 1 and back
 
-    ok = killed_and_back(1, 15)
-    check(ok, "background_survives_while_the_port_is_open: the host killed, the port opens again")
-    if not ok:
-        return None
-    ok = killed_and_back(2, 150)
-    check(ok, "background_survives_while_the_port_is_open: killed again, the port comes back with no tab event,"
+    ok = killed_and_back(1, 150)
+    check(ok, "background_survives_while_the_port_is_open: the host killed, the port comes back with no tab event,"
               " even if the background slept")
     if not ok:
         return None
-    ok = killed_and_back(3, 15, lambda: navigate(bidi, ctx, url))
+    ok = killed_and_back(2, 15, lambda: navigate(bidi, ctx, url))
     check(ok, "background_survives_while_the_port_is_open: killed again, a page loading brings the port back")
     if not ok:
         return None
