@@ -129,8 +129,9 @@ pub fn long_value() -> String {
 
 /// Where a value a mirror holds first differs from the value `sent`, if it
 /// does. Every mirror, the checker's included, hides a card number as `*`s
-/// (Task 44f, `pap_tree::hide_card_numbers`; since Task 44g only a whole run
-/// of 13 to 19 digits, so `conf.long`, a list of numbers, is held as sent).
+/// (Task 44f, `pap_tree::hide_card_numbers`; since Task 44g a run of more
+/// than 23 digits is never looked at, so `conf.long`, a list of numbers, is
+/// held as sent).
 /// A `*` for a digit is the same; anything else is not.
 pub fn first_difference(held: &str, sent: &str) -> Option<usize> {
     let mut sent_chars = sent.chars();

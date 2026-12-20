@@ -807,8 +807,8 @@ mod tests {
     #[test]
     fn the_long_value_is_held_as_sent_and_a_hidden_digit_still_counts() {
         // conf.long is a list of numbers, never a card number: a mirror
-        // holds it as sent (a card number is a whole run of 13 to 19 digits
-        // that passes the Luhn check).
+        // holds it as sent (a run of more than 23 digits, a card and its
+        // code, is never looked at for a card number).
         let sent = long_value();
         let n = Node {
             value: Some(NodeValue::Text(sent.clone())),

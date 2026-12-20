@@ -45,11 +45,16 @@ fn digit(c: char) -> Option<u32> {
 const MAX_GAP: usize = 3;
 /// At most this many digit groups in one number are looked at.
 const MAX_GROUPS: usize = 32;
+/// The longest run of digits looked at: a card number (13 to 19) and a
+/// security code of up to 4 written in the same run.
+const MAX_RUN: usize = 23;
 
 /// The spans (start, end, in chars) of `chars` holding a card number: a
-/// whole run of 13 to 19 characters that `is_digit` takes, in groups apart
-/// by separators, for which `ok` holds. A part of a longer run never counts:
-/// a list of numbers is not a card number, however its groups add up.
+/// span of 13 to 19 characters that `is_digit` takes, in groups apart by
+/// separators, starting at its run's first group and ending where a group
+/// does, for which `ok` holds. Only a run of at most [`MAX_RUN`] such
+/// characters (a card and its code) is looked at: a longer one is a list of
+/// numbers or a tracking number, however its groups add up.
 fn card_spans(
     chars: &[char],
     is_digit: &dyn Fn(char) -> bool,
@@ -82,33 +87,35 @@ fn card_spans(
             }
         }
         i = at;
-        if groups.len() > MAX_GROUPS {
+        let total: usize = groups.iter().map(|&(s, e)| e - s).sum();
+        if groups.len() > MAX_GROUPS || total > MAX_RUN {
             continue;
         }
+        let Some(&(start, _)) = groups.first() else {
+            continue;
+        };
         let mut digits: Vec<char> = Vec::new();
         for &(s, e) in &groups {
             digits.extend_from_slice(&chars[s..e]);
             if digits.len() > 19 {
                 break;
             }
-        }
-        if (13..=19).contains(&digits.len())
-            && ok(&digits)
-            && let (Some(&(start, _)), Some(&(_, end))) = (groups.first(), groups.last())
-        {
-            found.push((start, end));
+            if digits.len() >= 13 && ok(&digits) {
+                found.push((start, e));
+            }
         }
     }
     found
 }
 
-/// `text` with every card number in it hidden: a whole run of 13 to 19
-/// digits (in any script of [`ZEROS`]) that passes the Luhn check, written
-/// whole or in groups apart by spaces, dashes, dots, slashes or invisible
-/// characters. A longer run is never one, nor any part of it: a list of
-/// numbers, a long tracking number, or a card written with its code in the
-/// same run ("4111 1111 1111 1111 123") is left alone (the founder's ruling,
-/// Task 44g). Borrowed when there is none.
+/// `text` with every card number in it hidden: 13 to 19 digits (in any
+/// script of [`ZEROS`]) that pass the Luhn check, written whole or in groups
+/// apart by spaces, dashes, dots, slashes or invisible characters, from the
+/// start of their run to the end of a group, so a card written with its
+/// code in the same run ("4111 1111 1111 1111 123") is hidden and the code
+/// left. A run of more than [`MAX_RUN`] digits is never looked at: a list of
+/// numbers or a long tracking number is left alone (a controller's ruling
+/// during Task 44g). Borrowed when there is none.
 pub fn hide_card_numbers(text: &str) -> Cow<'_, str> {
     let chars: Vec<char> = text.chars().collect();
     let luhn_ok = |d: &[char]| luhn(&d.iter().filter_map(|c| digit(*c)).collect::<Vec<_>>());
