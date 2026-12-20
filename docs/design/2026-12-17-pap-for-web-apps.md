@@ -280,6 +280,12 @@ the screen rules do today.
 
 - **That it is being read:** no. `observed` is for apps. A web page is not told,
   so it can't show the assistant a different page.
+- **Not told is not undetectable.** Reading the page forces style and layout
+  work after the page's own changes (computed styles, boxes, what is on top).
+  A page that times its own animation frames closely can notice that extra
+  work, and guess that something reads it. A reader of the DOM can't avoid
+  this. Nothing in the page changes, no event comes, and nothing of the
+  add-on is reachable from the page's scripts (Task 44d).
 - **That an action came from a program:** yes, if it looks. Firefox marks such
   clicks as [not made by a person](https://developer.mozilla.org/en-US/docs/Web/API/Event/isTrusted).
   We don't hide it.

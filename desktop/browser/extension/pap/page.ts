@@ -32,9 +32,15 @@ interface Here {
   stop(): void;
 }
 
-const world = globalThis as unknown as { plutosPap?: Here };
+const world = globalThis as unknown as { plutosPap?: Here; plutosPapFor?: unknown };
 
 function start() {
+  // The site the background put this in for (expectSite, just before). The
+  // tab may hold another document by now: in one of another site, or with no
+  // site said, nothing at all happens here, no port, no listener, no read.
+  const expected = world.plutosPapFor;
+  delete world.plutosPapFor;
+  if (typeof expected !== "string" || expected !== location.origin) return;
   // Put in again while it runs: nothing to do. (It goes into the top
   // document only; frames are read as boxes, outside.ts.)
   if (world.plutosPap?.live) return;

@@ -9,10 +9,12 @@
 //   happens here, and no script is in any page. Firefox keeps this
 //   background alive while the port is open.
 // - The helper names the sites it reads (`observe`). Only then, and only in
-//   the front tab of a window whose page is of one of those sites, is
-//   page.js put into the page. Private windows are never seen: the add-on
-//   is `"incognito": "not_allowed"`, so Firefox never shows it one (and a
-//   private tab is skipped here too).
+//   the front tab of a window that isn't minimized and whose page is of one
+//   of those sites, is page.js put into the page. The site goes in first
+//   (expectSite): page.js does nothing at all in a document of another site.
+//   Private windows are never seen: the add-on is `"incognito":
+//   "not_allowed"`, so Firefox never shows it one, and a private tab is
+//   skipped here too (three checks, tested with a copy Firefox lets in).
 // - Each page's port is one document. What the page's script says is only
 //   ever its tree, its scale and its results: the document's address, site,
 //   tab and window are taken from Firefox (`sender`, `tabs`), never from a
@@ -159,22 +161,58 @@ async function scan() {
   } catch {
     return;
   }
-  for (const t of tabs) consider(t);
+  for (const t of tabs) void consider(t);
 }
 
-/** Puts page.js into `tab` if it is the front tab of its window, loaded, not
- * private, of a site the helper reads, and not read already. */
-function consider(tab: Tab) {
+/** Whether window `id` is minimized (or gone): its front tab is not shown,
+ * so it is never read. */
+async function minimized(id: number): Promise<boolean> {
+  try {
+    return (await browser.windows.get(id)).state === "minimized";
+  } catch {
+    return true;
+  }
+}
+
+/** Runs in the page's add-on world before page.js: the site page.js is put in
+ * for. page.js runs only in a document of that site (a tab may have moved on
+ * to another page between the two). Self-contained: Firefox sends its text. */
+function expectSite(site: string) {
+  (globalThis as unknown as { plutosPapFor?: string }).plutosPapFor = site;
+}
+
+/** Puts page.js into `tab` if it is the front tab of a window that isn't
+ * minimized, loaded, not private, of a site the helper reads, and not read
+ * already. */
+async function consider(tab: Tab) {
   const id = tab.id;
-  if (allowed.size === 0 || id === undefined || !tab.active || tab.status !== "complete") return;
+  if (allowed.size === 0 || id === undefined || !tab.active || tab.incognito || tab.status !== "complete") return;
   const site = siteOf(tab.url);
   if (site === null || !allowed.has(site) || byTab.has(id)) return;
   const until = injecting.get(id);
   if (until !== undefined && until > Date.now()) return;
   injecting.set(id, Date.now() + INJECT_WAIT_MS);
-  browser.scripting.executeScript({ target: { tabId: id, frameIds: [0] }, files: [PAGE_SCRIPT] }).catch(() => {
+  try {
+    if (await minimized(tab.windowId)) {
+      injecting.delete(id);
+      return;
+    }
+    // Firefox ESR has no `documentIds`: the target is the tab's top frame,
+    // whatever document it holds when each script lands. page.js checks the
+    // site itself (expectSite), so one that lands elsewhere does nothing.
+    const target = { tabId: id, frameIds: [0] };
+    await browser.scripting.executeScript({ target, func: expectSite, args: [site] });
+    await browser.scripting.executeScript({ target, files: [PAGE_SCRIPT] });
+  } catch {
     injecting.delete(id);
-  });
+  }
+}
+
+/** A window was minimized or shown again: a minimized window's document
+ * stops, and the front tabs of the others are read. */
+async function windowsChanged() {
+  for (const d of [...docs.values()]) if (await minimized(d.windowId)) drop(d, true);
+  if (allowed.size > 0) void scan();
 }
 
 /** A page's script opened its port: taken only when Firefox says it is the
@@ -193,6 +231,7 @@ function connected(port: Port) {
     tab !== undefined &&
     tabId !== undefined &&
     s.frameId === 0 &&
+    !tab.incognito &&
     tab.active &&
     site !== null &&
     siteOf(tab.url) === site &&
@@ -201,6 +240,8 @@ function connected(port: Port) {
     until > Date.now() &&
     !byTab.has(tabId);
   if (!ok || tab === undefined || tabId === undefined || site === null) {
+    // A tab whose injection came to nothing may be tried again at once.
+    if (tabId !== undefined && !byTab.has(tabId)) injecting.delete(tabId);
     port.disconnect();
     return;
   }
@@ -254,10 +295,13 @@ function tell(doc: Doc) {
 async function tellNow(doc: Doc) {
   const tab = await browser.tabs.get(doc.tabId);
   const zoom = await browser.tabs.getZoom(doc.tabId);
+  const hidden = await minimized(tab.windowId);
   if (docs.get(doc.id) !== doc || doc.dpr === null) return;
   const url = tab.url ?? "";
   if (
     !tab.active ||
+    hidden ||
+    tab.incognito ||
     siteOf(url) !== doc.origin ||
     !allowed.has(doc.origin) ||
     new TextEncoder().encode(url).length > MAX_URL_BYTES ||
@@ -345,7 +389,7 @@ browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.status === "loading" || (change.url !== undefined && siteOf(change.url) !== d.origin)) drop(d, true);
     else if (change.url !== undefined) tell(d);
   }
-  if (change.status === "complete" || change.url !== undefined) consider(tab);
+  if (change.status === "complete" || change.url !== undefined) void consider(tab);
 });
 
 browser.tabs.onRemoved.addListener((tabId) => {
@@ -354,6 +398,10 @@ browser.tabs.onRemoved.addListener((tabId) => {
 });
 
 browser.tabs.onDetached.addListener((tabId) => drop(byTab.get(tabId), true));
+
+browser.windows.onFocusChanged.addListener(() => {
+  void windowsChanged();
+});
 
 browser.tabs.onAttached.addListener((tabId) => {
   browser.tabs.get(tabId).then(consider, () => {});
