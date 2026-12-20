@@ -59,16 +59,15 @@ pub fn hide_card_numbers(text: &str) -> Cow<'_, str> {
         // A digit right before or after the run would make it longer: none
         // is (the run took every digit), so look at its groups.
         let groups = &groups[..groups.len().min(MAX_GROUPS)];
-        for a in 0..groups.len() {
+        for (a, &(start, _)) in groups.iter().enumerate() {
             let mut digits: Vec<u32> = Vec::new();
-            for b in a..groups.len() {
-                let (s, e) = groups[b];
+            for &(s, e) in &groups[a..] {
                 digits.extend(chars[s..e].iter().filter_map(|c| c.to_digit(10)));
                 if digits.len() > 19 {
                     break;
                 }
                 if digits.len() >= 13 && luhn(&digits) {
-                    hide.push((groups[a].0, groups[b].1));
+                    hide.push((start, e));
                 }
             }
         }

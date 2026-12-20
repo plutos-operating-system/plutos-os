@@ -2540,7 +2540,7 @@ impl Session {
                     None => (None, None),
                 };
                 if let Some(site) = &site_send
-                    && !card.as_ref().is_some_and(|c| c.picture.is_some())
+                    && card.as_ref().is_none_or(|c| c.picture.is_none())
                 {
                     let reason = site_hand_over_words(site);
                     self.log(reason.clone());
