@@ -35,7 +35,7 @@ use zbus::{Connection, Message, MessageStream, OwnedObjectPath, OwnedVariant, Va
 
 use super::{
     AtspiApp, AtspiRead, CallMiss, Changes, Fresh, NodeRef, Raw, SecureMemory, is_document_role,
-    may_read_text,
+    may_read_text, reads_words, words_of,
 };
 
 pub const CALL_TIMEOUT: Duration = Duration::from_millis(300);
@@ -482,9 +482,10 @@ async fn read_detail(
         tag_of(conn, n),
     );
     raw.description = optional(description)?.unwrap_or_default();
-    let (tag, text_input) = optional(tag)?.unwrap_or_default();
+    let (tag, text_input, page_role) = optional(tag)?.unwrap_or_default();
     raw.tag = tag;
     raw.text_input = text_input;
+    raw.page_role = page_role;
     raw.accessible_id = optional(accessible_id)?.filter(|s| !s.is_empty());
     let interfaces: Vec<String> = optional(interfaces)?
         .and_then(|m| m.body().deserialize().ok())
@@ -576,6 +577,14 @@ async fn read_detail(
                 None => raw.value = None,
             }
         }
+    } else if has(IFACE_TEXT) && reads_words(&raw.role, &raw.name, &raw.states) {
+        // A paragraph's words (to the end: -1), cut as a field's are.
+        raw.value =
+            optional(call(conn, &n.bus, &n.path, IFACE_TEXT, "GetText", &(0i32, -1i32)).await)?
+                .and_then(|m| m.body().deserialize::<String>().ok())
+                .map(|t| t.chars().take(MAX_TEXT_CHARS as usize).collect::<String>())
+                .as_deref()
+                .and_then(words_of);
     }
     Some(())
 }
@@ -611,8 +620,9 @@ async fn action_names(conn: &Connection, n: &NodeRef) -> Result<Vec<String>, Mis
 }
 
 /// An element's tag from `Accessible.GetAttributes` (`tag`), as a browser
-/// gives it for a page's elements; None when there is none.
-async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool), Miss> {
+/// gives it for a page's elements (None when there is none); whether the
+/// browser says it takes text; and whether the page gave it a role.
+async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool, bool), Miss> {
     let m = call(
         conn,
         &n.bus,
@@ -630,7 +640,9 @@ async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool)
     // Firefox's own word that an `<input>` takes text (its type: text,
     // email, search…), which no ARIA role sets.
     let text_input = attrs.get("text-input-type").is_some_and(|t| !t.is_empty());
-    Ok((tag, text_input))
+    // The page's own `role` attribute (Firefox and Chromium both give it).
+    let page_role = attrs.get("xml-roles").is_some_and(|t| !t.trim().is_empty());
+    Ok((tag, text_input, page_role))
 }
 
 /// A document's address from `Document.GetAttributes`: Firefox names it
@@ -903,9 +915,10 @@ async fn read_now(
     .unwrap_or_default();
     let has = |i: &str| interfaces.iter().any(|x| x == i);
     raw.editable_text = has(IFACE_EDITABLE);
-    let (tag, text_input) = tag_of(conn, n).await.unwrap_or_default();
+    let (tag, text_input, page_role) = tag_of(conn, n).await.unwrap_or_default();
     raw.tag = tag;
     raw.text_input = text_input;
+    raw.page_role = page_role;
     if has(IFACE_ACTION) {
         raw.actions = action_names(conn, n).await?;
     }
@@ -927,6 +940,25 @@ async fn read_now(
     }
     raw.children.clear();
     Ok(raw)
+}
+
+/// A field's text now (`AtspiRead::text_now`).
+async fn text_now(conn: &Connection, n: &NodeRef) -> Result<Option<String>, CallMiss> {
+    let count = property(conn, n, IFACE_TEXT, "CharacterCount").await?;
+    let count = i32::try_from(count).map_err(|_| CallMiss::Error)?;
+    if count <= 0 {
+        return Ok(Some(String::new()));
+    }
+    let m = call(
+        conn,
+        &n.bus,
+        &n.path,
+        IFACE_TEXT,
+        "GetText",
+        &(0i32, count.min(MAX_TEXT_CHARS)),
+    )
+    .await?;
+    Ok(m.body().deserialize::<String>().ok())
 }
 
 /// The parents of `n`, nearest first (`Accessible.Parent`), up to its app's
@@ -956,7 +988,7 @@ async fn parents_of(conn: &Connection, n: &NodeRef) -> Result<Vec<NodeRef>, Call
 /// text read alongside a field known as a password in the same batch.
 fn remember_secure(secure: &mut SecureMemory, n: &NodeRef, raw: &mut Raw) {
     secure.check(n, raw);
-    if !may_read_text(&raw.role, &raw.states) {
+    if !(may_read_text(&raw.role, &raw.states) || reads_words(&raw.role, &raw.name, &raw.states)) {
         raw.value = None;
     }
 }
@@ -1255,6 +1287,50 @@ impl AtspiRead for ZbusAtspi {
         self.rt
             .block_on(doc_attributes(&conn, n, wait))
             .map_err(CallMiss::from)
+    }
+
+    fn insert_at(
+        &mut self,
+        n: &NodeRef,
+        at: i32,
+        text: &str,
+        wait: Duration,
+    ) -> Result<bool, CallMiss> {
+        let conn = self.conn.clone();
+        let chars = i32::try_from(text.chars().count()).map_err(|_| CallMiss::Error)?;
+        self.rt.block_on(act_call(
+            &conn,
+            n,
+            IFACE_EDITABLE,
+            "InsertText",
+            &(at, text, chars),
+            wait,
+        ))
+    }
+
+    fn delete_text(
+        &mut self,
+        n: &NodeRef,
+        start: i32,
+        end: i32,
+        wait: Duration,
+    ) -> Result<bool, CallMiss> {
+        let conn = self.conn.clone();
+        self.rt.block_on(act_call(
+            &conn,
+            n,
+            IFACE_EDITABLE,
+            "DeleteText",
+            &(start, end),
+            wait,
+        ))
+    }
+
+    fn text_now(&mut self, n: &NodeRef, wait: Duration) -> Result<Option<String>, CallMiss> {
+        let conn = self.conn.clone();
+        self.rt
+            .block_on(tokio::time::timeout(wait, text_now(&conn, n)))
+            .unwrap_or(Err(CallMiss::Timeout))
     }
 }
 

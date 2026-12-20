@@ -861,6 +861,17 @@ fn build_nodes<R: AtspiRead>(
                 // A browser's page, by its site (Task 44a).
                 let doc = (browser && is_document_role(&raw.role))
                     .then(|| page_of(raw, page.as_ref(), cx));
+                // A page that isn't shown (a background tab's, or the new-tab
+                // page Firefox keeps loaded out of sight) is not on the
+                // screen: it is left out whole, and nothing of it is read.
+                // Its title and host still go from every other node.
+                if let Some(Doc::Closed { scrub: s, .. }) = &doc
+                    && page.is_none()
+                    && !raw.states.iter().any(|s| s == "showing")
+                {
+                    scrub.extend(s.clone());
+                    continue;
+                }
                 let closed = matches!(doc, Some(Doc::Closed { .. } | Doc::Frame(_)));
                 let in_page = page.is_some() || doc.is_some();
                 // The add-on's tree of this very page goes here (Task 44c).
@@ -1410,15 +1421,17 @@ pub fn settable_value_role(role: &str) -> bool {
 /// an `<input>` unless the browser itself says it takes text (its text
 /// can be edited now, or Firefox's `text-input-type`): its role is
 /// the page's word, so with no such sign it counts as a button, which may
-/// submit a form (Task 44f). A real checkbox or radio `<input>` is then a
-/// button too: fail closed.
+/// submit a form (Task 44f). A checkbox or radio `<input>` the page gave
+/// no role of its own is one by the browser's word (its type), and keeps
+/// its role; one the page gave a role is a button: fail closed.
 pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
     let role = pap_role(&raw.role, multi_line);
+    let by_type = !raw.page_role && matches!(role, Role::CheckBox | Role::RadioButton);
     match raw.tag.as_deref() {
         Some("button") => Role::Button,
         // Firefox gives a button the editable-text interface too: a field
         // is one whose text can be edited now (`editable`).
-        Some("input") if !(takes_text(raw) || raw.text_input) => Role::Button,
+        Some("input") if !(takes_text(raw) || raw.text_input || by_type) => Role::Button,
         _ => role,
     }
 }

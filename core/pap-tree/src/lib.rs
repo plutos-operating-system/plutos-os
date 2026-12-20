@@ -45,7 +45,7 @@ pub use risk::{
 };
 pub use roles::{is_control, role_name};
 pub use site::{
-    BROWSERS, MAX_SITE_BYTES, NEVER_SHOW_SITES, Site, closed_frame_name, is_browser,
+    BROWSERS, MAX_SITE_BYTES, NEVER_SHOW_SITES, Scripts, Site, closed_frame_name, is_browser,
     never_shown_builtin,
 };
 pub use waitfor::{

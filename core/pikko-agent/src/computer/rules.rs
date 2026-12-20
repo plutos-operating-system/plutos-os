@@ -1228,9 +1228,10 @@ pub fn judge_pap_in(
 // ---- web pages (Task 44f) ----------------------------------------------------
 
 /// A site as the person reads it (`mail.example.com`): its host and port,
-/// in its own alphabet, as the site question and the looking dot name it.
+/// in its own alphabet only when the person reads it, else `xn--` (KB
+/// ADR-0042), as the site question, the cards and the looking dot name it.
 pub fn shown_site(site: &str) -> String {
-    pap_tree::Site::parse(site).map_or_else(|| site.to_string(), |s| s.host().to_string())
+    pap_tree::Site::parse(site).map_or_else(|| site.to_string(), |s| s.shown_host())
 }
 
 /// Why a send, delete or spend on a web page goes to the person: its card
