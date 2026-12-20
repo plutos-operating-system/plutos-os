@@ -34,6 +34,7 @@ import {
   type PapValueJson,
 } from "./types";
 import { onVerbsChanged, verbDescriptors } from "./verbs";
+import { flatContains, type InvokeExpect } from "./outside";
 
 export interface ProviderOptions {
   /** Takes each frame, in order (the host's carrier). */
@@ -49,6 +50,9 @@ export interface ProviderOptions {
    * snapshot (the host turns them into paths). Call `snapshot()` when they
    * change. */
   documents?: () => string[];
+  /** The page isn't ours (a website, through the browser add-on): it is read
+   * and acted on by outside.ts's rules. Our own pages never set it. */
+  outside?: boolean;
 }
 
 export interface Provider {
@@ -68,8 +72,9 @@ export interface Provider {
   settle(busy: boolean): void;
   /** Runs an action the host sends: a standard verb on a node, or an app
    * verb (verbs.ts). A late invoke never runs (`refused`, "late"); the reply
-   * names the frame that shows the result. */
-  invoke(inv: PapPageInvoke): Promise<PapPageResult>;
+   * names the frame that shows the result. On an outside page, `expect` is
+   * what the host judged (outside.ts); a verb that acts needs it. */
+  invoke(inv: PapPageInvoke, expect?: InvokeExpect): Promise<PapPageResult>;
 }
 
 /** A list, grid or table past this many rows is sent viewport-only. */
@@ -110,32 +115,41 @@ class WebProvider implements Provider {
   private readonly maxNodes: number;
   private readonly viewportRows: number;
   private readonly busy: Settle;
+  private readonly outside: boolean;
+  /** Shadow roots whose changes are watched. */
+  private watched = new WeakSet<ShadowRoot>();
 
   constructor(private readonly opts: ProviderOptions) {
     this.root = opts.root ?? document.body;
+    this.outside = opts.outside === true;
     this.maxBytes = clamp(opts.maxPartBytes ?? MAX_PART_BYTES, 8 * 1024, MAX_PART_BYTES);
     this.maxNodes = clamp(opts.maxPartNodes ?? MAX_PART_NODES, 1, MAX_PART_NODES);
     this.viewportRows = Math.max(0, opts.viewportRows ?? VIEWPORT_ROWS);
     this.busy = new Settle(this.root, (busy) => {
       if (this.on) this.emit({ kind: "settle", busy });
     });
-    this.invoker = new Invoker({
-      element: (id) => this.element(id),
-      seq: () => this.seq,
-      flush: () => this.flush(),
-      stopped: () => this.stopped,
-    });
+    this.invoker = new Invoker(
+      {
+        element: (id) => this.element(id),
+        seq: () => this.seq,
+        flush: () => this.flush(),
+        stopped: () => this.stopped,
+        root: () => this.root,
+      },
+      this.outside,
+    );
   }
 
-  invoke(inv: PapPageInvoke): Promise<PapPageResult> {
-    return this.invoker.invoke(inv);
+  invoke(inv: PapPageInvoke, expect?: InvokeExpect): Promise<PapPageResult> {
+    return this.invoker.invoke(inv, expect);
   }
 
   /** The element of node `id` as the host knows it (the last frames sent),
    * if it is still in the page. */
   private element(id: number): Element | undefined {
     const el = this.last?.els.get(id);
-    return el && el.isConnected && this.root.contains(el) ? el : undefined;
+    if (!el || !el.isConnected) return undefined;
+    return this.root.contains(el) || (this.outside && flatContains(this.root, el)) ? el : undefined;
   }
 
   observed(on: boolean) {
@@ -248,6 +262,7 @@ class WebProvider implements Provider {
   private unlisten() {
     this.mo?.disconnect();
     this.mo = null;
+    this.watched = new WeakSet();
     this.ro?.disconnect();
     this.ro = null;
     const doc = this.root.ownerDocument;
@@ -263,13 +278,24 @@ class WebProvider implements Provider {
    * `last` is exactly what the host holds. */
   private build(): Tree | null {
     try {
-      const t = this.builder.build(this.root, {
-        viewportRows: this.viewportRows,
-        maxNodes: MAX_TREE_NODES,
-        maxVisits: MAX_VISITS,
-        maxDepth: MAX_DEPTH,
-      });
+      const t = this.builder.build(
+        this.root,
+        {
+          viewportRows: this.viewportRows,
+          maxNodes: MAX_TREE_NODES,
+          maxVisits: MAX_VISITS,
+          maxDepth: MAX_DEPTH,
+        },
+        this.outside,
+      );
       fitTree(t, this.maxBytes);
+      // An outside page's open shadow roots change out of the root's sight.
+      for (const sr of t.shadows) {
+        if (this.mo && !this.watched.has(sr)) {
+          this.watched.add(sr);
+          this.mo.observe(sr, { subtree: true, childList: true, attributes: true, characterData: true });
+        }
+      }
       return t;
     } catch (e) {
       // A bug here must not break the app; the next change tries again.
