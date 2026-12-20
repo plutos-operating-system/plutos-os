@@ -144,7 +144,7 @@ impl Site {
                 .strip_prefix("xn--")
                 .and_then(punydecode)
                 .map(|chars| chars.into_iter().collect::<String>())
-                .filter(|u| one_alphabet(u) && (scripts.reads(u) || !scripts.reads(u)));
+                .filter(|u| one_alphabet(u) && scripts.reads(u));
             out.push(own.unwrap_or_else(|| label.to_string()));
         }
         let mut shown = out.join(".");

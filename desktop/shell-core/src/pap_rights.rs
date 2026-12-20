@@ -482,7 +482,7 @@ fn reading_site(site: &str) -> Option<String> {
     // Exactly the host (and port) of a site in one of its forms.
     ["https://", "http://"].iter().find_map(|scheme| {
         let s = Site::from_url(&format!("{scheme}{site}/"))?;
-        (s.host() == site)
+        (s.host() == site || s.ascii_host() == site || s.shown_host() == site)
             .then(|| s.shown_host())
     })
 }
