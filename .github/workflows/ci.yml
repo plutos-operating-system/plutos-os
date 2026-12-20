@@ -228,8 +228,8 @@ jobs:
           workspaces: desktop
       # The pure crates: the shell's logic, the apps' and the Office editors'
       # files (no GTK, WebKit or Wayland, so they build on macOS too).
-      - run: cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core
-      - run: cargo clippy --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core --all-targets -- -D warnings
+      - run: cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core
+      - run: cargo clippy --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core --all-targets -- -D warnings
       # Every workspace is rustfmt-clean (formatting only; once, on Linux).
       - if: matrix.os == 'ubuntu-24.04'
         run: for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check; done
@@ -566,6 +566,14 @@ jobs:
       # On our runners: sccache, its cache kept on that computer, and 6 compile
       # jobs at a time, as the computer is shared (see the Dockerfile).
       - run: docker build --build-arg PIKKO_SCCACHE=${{ runner.environment == 'self-hosted' && '1' || '' }} --build-arg PIKKO_CARGO_JOBS=${{ runner.environment == 'self-hosted' && '6' || '' }} -f desktop/docker/apps-package.Dockerfile -t "$PKG_IMAGE" .
+      # Plutos Browser's AppArmor profile, live (ADR-0037): installing pikko-apps
+      # loads it only where AppArmor is on, and with it WebKit's sandbox starts
+      # under Ubuntu's user-namespace limit. It loads a profile into the running
+      # kernel, so it runs on GitHub's throwaway runners only, never on ours.
+      # Before the package test, so a failure there never skips it.
+      - name: The browser's AppArmor profile, live (GitHub's runners)
+        if: runner.environment == 'github-hosted'
+        run: bash desktop/docker/browser-apparmor-test.sh
       - run: docker run --rm ${{ runner.environment == 'self-hosted' && '--memory 9g --memory-swap 9g' || '' }} "$PKG_IMAGE"
       - run: |
           mkdir -p debs

@@ -2387,3 +2387,87 @@ fn a_picture_never_shows_a_pages_address() {
         h: 40
     }));
 }
+
+// ---- Plutos Browser: every page its own yes (KB ADR-0041) ---------------------
+
+const PLUTOS_BROWSER: &str = "org.pikkoos.Browser";
+
+/// Plutos Browser's window from its own ring: its chrome (address bar,
+/// Back), and the web view its page is drawn in; with `page`, a document
+/// with no site holding "Compose".
+fn plutos_browser_desk(page: bool) -> Mirror {
+    let mut kids = vec![4, 7];
+    let mut nodes = vec![
+        Node {
+            key: Some("desktop".into()),
+            children: vec![2],
+            bounds: rect(0, 0, 1440, 900),
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            key: Some(format!("window.{PLUTOS_BROWSER}")),
+            name: "Inbox - Plutos Browser".into(),
+            bounds: rect(0, 0, 800, 600),
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            bounds: rect(60, 8, 600, 24),
+            actions: vec![2, 3],
+            ..node(4, Role::TextInput, "Address")
+        },
+        Node {
+            bounds: rect(8, 8, 40, 24),
+            actions: vec![1],
+            ..node(7, Role::Button, "Back")
+        },
+    ];
+    if page {
+        kids.push(3);
+        nodes.push(Node {
+            bounds: rect(0, 40, 800, 560),
+            children: vec![5],
+            ..node(3, Role::RootWebArea, "Inbox")
+        });
+        nodes.push(Node {
+            bounds: rect(10, 50, 100, 30),
+            actions: vec![1],
+            ..node(5, Role::Button, "Compose")
+        });
+    }
+    nodes[1].children = kids;
+    Mirror::from_tree(0, 1, nodes, Some(4))
+}
+
+#[test]
+fn a_plutos_browser_page_isnt_read_under_the_browsers_app_rights() {
+    // Built in: the Browser itself may be seen, read and used, with nothing
+    // saved. Its page still needs its own yes.
+    let mut g = gate(None);
+    assert!(
+        matches!(g.decision(PLUTOS_BROWSER), Decision::Decided(r) if r.contains(Rights::SEE | Rights::ACT))
+    );
+    // Its page can't be placed: blacked out in pictures, no title, said so;
+    // its own controls stay in the tree.
+    let gated = g.gate(&plutos_browser_desk(false));
+    assert_eq!(gated.unknown_sites, vec![PLUTOS_BROWSER.to_string()]);
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600
+        }]
+    );
+    assert_eq!(gated.tree.node(2).unwrap().name, "");
+    assert_eq!(
+        gated.tree.node(7).unwrap().actions,
+        vec![1],
+        "Back is the Browser's"
+    );
+    // A page in its tree with no site the Browser named: closed.
+    let gated = g.gate(&plutos_browser_desk(true));
+    assert!(gated.tree.iter().all(|n| n.name != "Compose"));
+    assert!(gated.tree.node(3).unwrap().states.contains(States::HIDDEN));
+    assert!(g.take_site_asks().is_empty());
+}
