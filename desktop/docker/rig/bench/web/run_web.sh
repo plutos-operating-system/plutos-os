@@ -156,6 +156,28 @@ export PIKKO
 install -m 0755 "$CT/release/pikko-browser-host" /usr/libexec/pikko/pikko-browser-host
 install -m 0644 desktop/browser/org.pikkoos.browser_host.json /usr/lib/mozilla/native-messaging-hosts/
 desktop/browser/stage-extension.sh "$TMP/xpi"
+if [ -n "${PAP_WEB_DIAG:-}" ]; then
+  # Diagnostics only: the staged add-on's background says on Firefox's
+  # console what it sends and hears (never committed, never shipped).
+  python3 - "$TMP/xpi/pap/background.js" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+subs = [
+    ("function toHelper(msg) {", "function toHelper(msg) {\n  console.log('papdiag to helper', JSON.stringify(msg).slice(0, 160), JSON.stringify(msg).length, !!helper);"),
+    ("function fromHelper(raw) {", "function fromHelper(raw) {\n  console.log('papdiag from helper', JSON.stringify(raw).slice(0, 160));"),
+    ("function connected(port) {", "function connected(port) {\n  console.log('papdiag page port', port.name, JSON.stringify(port.sender && {url: port.sender.url, frameId: port.sender.frameId, tab: port.sender.tab && {active: port.sender.tab.active, url: port.sender.tab.url}}));"),
+    ("async function consider(tab) {", "async function consider(tab) {\n  console.log('papdiag consider', tab.id, tab.active, tab.status, tab.url, JSON.stringify([...allowed]));"),
+]
+for a, b in subs:
+    if a in s:
+        s = s.replace(a, b, 1)
+    else:
+        print("papdiag: no", a, file=sys.stderr)
+s = s.replace("} catch {\n    injecting.delete(id);", "} catch (e) {\n    console.log('papdiag inject failed', String(e));\n    injecting.delete(id);", 1)
+open(p, "w").write(s)
+PY
+fi
 rm -f /usr/share/pikko/firefox/*.xpi
 (cd "$TMP/xpi" && zip -q -X -r /usr/share/pikko/firefox/pikko-browser.xpi .)
 (cd desktop/browser/theme && zip -q -X -r /usr/share/pikko/firefox/pikko-theme.xpi .)
