@@ -207,6 +207,7 @@ fn outline_of(c: &ModelCall) -> String {
         .map(|t| match t {
             Turn::Outline(o) => o.clone(),
             Turn::Step { diff, .. } => diff.clone(),
+            Turn::Sites(_) => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1443,6 +1444,7 @@ async fn the_dot_hears_what_is_read_and_stop_reading_reaches_the_session() {
     let turn = match last.turns.last().expect("a turn") {
         Turn::Outline(o) => o.clone(),
         Turn::Step { diff, .. } => diff.clone(),
+        Turn::Sites(_) => String::new(),
     };
     for gone in ["Practice Mail", "friend@example.org"] {
         assert!(!turn.contains(gone), "{gone} in {turn}");
@@ -2468,4 +2470,81 @@ fn a_plutos_browser_page_isnt_read_under_the_browsers_app_rights() {
     assert!(gated.tree.iter().all(|n| n.name != "Compose"));
     assert!(gated.tree.node(3).unwrap().states.contains(States::HIDDEN));
     assert!(g.take_site_asks().is_empty());
+}
+
+// ---- Task 44f: a web send is said yes to on the computer --------------------
+
+/// The service's desktop with mail.example.com open in Firefox (0,0
+/// 100x75), its "Done" (7) submitting a form.
+fn svc_page_desk() -> Mirror {
+    let nodes = vec![
+        Node {
+            key: Some("desktop".into()),
+            children: vec![2],
+            bounds: rect(0, 0, 200, 150),
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            key: Some(format!("window.{FIREFOX}")),
+            name: "Inbox - Mozilla Firefox".into(),
+            bounds: rect(0, 0, 100, 75),
+            children: vec![3],
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            site: Some(MAIL_SITE.into()),
+            bounds: rect(0, 10, 100, 65),
+            children: vec![7],
+            ..node(3, Role::RootWebArea, "Inbox")
+        },
+        Node {
+            description: "⟦shape: submit⟧".into(),
+            bounds: rect(60, 20, 30, 10),
+            actions: vec![1],
+            ..node(7, Role::Button, "Done")
+        },
+    ];
+    Mirror::from_tree(0, 1, nodes, Some(7))
+}
+
+#[tokio::test]
+async fn a_phone_can_not_say_yes_to_a_web_send() {
+    let saved = format!(
+        "{BROWSER_SAVED}\n[sites.\"{MAIL_SITE}\"]\nsee = true\nsee_text = true\nact = true\nteach = true\n"
+    );
+    let s = svc(Some(&saved));
+    s.helper.push_pap(snap(&svc_page_desk(), 10));
+    s.model
+        .push(ACT, json!({ "node": "#7", "action": "press" }));
+    s.model.push(DONE, json!({ "summary": "Sent." }));
+    let ask = s.computer.start("Send the form".into(), false).await;
+    s.computer.approve(approval_id(&ask)).await.expect("ours");
+    until("the press question", || !s.computer.pending().is_empty()).await;
+    let q = s.computer.pending()[0].clone();
+    assert!(
+        q.summary.starts_with("Press \"Done\" on mail.example.com"),
+        "{q:?}"
+    );
+    assert_eq!(
+        q.details.last().map(String::as_str),
+        Some(pikko_agent::ipc::APPROVE_ON_COMPUTER)
+    );
+    // A phone's yes is refused, and the question stays for the computer.
+    match s.computer.refuses_remote_yes(q.id) {
+        Some(Response::Refused { message, .. }) => {
+            assert_eq!(message, pikko_agent::ipc::APPROVE_ON_COMPUTER)
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(s.computer.pending_one(q.id).is_some());
+    // The computer's yes goes.
+    s.computer.approve(q.id).await.expect("ours");
+    until("the session to end", || !s.computer.session_active()).await;
+    assert_eq!(s.helper.invokes().len(), 1);
+    // Any other question is a phone's to answer.
+    assert!(
+        s.computer
+            .refuses_remote_yes(uuid::Uuid::new_v4())
+            .is_none()
+    );
 }

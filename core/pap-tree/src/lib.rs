@@ -16,6 +16,7 @@
 //! - [`waitfor`] reads wait-for conditions (`node save enabled`, `settled
 //!   150`) and checks them with a [`Waiter`] on every applied frame.
 
+mod card;
 mod diff;
 mod mirror;
 mod node;
@@ -26,6 +27,7 @@ mod roles;
 mod site;
 pub mod waitfor;
 
+pub use card::{hidden_card_spans, hide_card_numbers};
 pub use diff::{diff, fits_in_one_frame};
 pub use mirror::{Applied, MAX_HELD_BYTES, MAX_HELD_FRAMES, Mirror, MirrorError};
 pub use node::{
@@ -37,8 +39,9 @@ pub use outline::{
     compact_outline_finding, is_element_id, outline_diff, outline_line,
 };
 pub use risk::{
-    amount_words, plutos_risk, readings, risk_in_other_languages, risk_in_spaced_languages,
-    risk_name, risky_list_words, wire_text,
+    MARK_CLOSE, MARK_OPEN, PageMarks, amount_words, has_words, in_word, node_risk, page_marks,
+    plutos_risk, readings, risk_in_other_languages, risk_in_spaced_languages, risk_name,
+    risky_list_words, site_of, wire_text,
 };
 pub use roles::{is_control, role_name};
 pub use site::{

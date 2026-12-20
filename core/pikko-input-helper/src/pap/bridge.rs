@@ -1003,7 +1003,7 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
             text: rights & SITE_SEE_TEXT != 0,
         }),
         site => {
-            let title = label(&raw.name);
+            let title = atspi_text(&raw.name);
             let mut hosts: Vec<String> = site
                 .iter()
                 .flat_map(|s| [s.host().to_string(), s.ascii_host().to_string()])
@@ -1164,7 +1164,7 @@ fn chrome_address(n: &mut Node, open: &[(String, String)]) {
 fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
     let has = |s: &str| raw.states.iter().any(|x| x == s);
     let secure = is_secure(&raw.role, &raw.states);
-    let role = pap_role(&raw.role, has("multi line"));
+    let role = element_role(raw, has("multi line"));
     let mut states = States::empty();
     for (on, bit) in [
         (has("sensitive") || has("enabled"), States::ENABLED),
@@ -1199,8 +1199,8 @@ fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
             .filter(|k| !k.is_empty()),
         role,
         role_raw: (role == Role::Unknown && !raw.role.is_empty()).then(|| label(&raw.role)),
-        name: label(&raw.name),
-        description: label(&raw.description),
+        name: atspi_text(&raw.name),
+        description: atspi_text(&raw.description),
         value,
         states,
         bounds: raw.rel_extents.and_then(rect_i),
@@ -1214,6 +1214,29 @@ fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
 /// cut `plutos_risk` reads through, `pap_tree::wire_text`).
 pub(crate) fn label(s: &str) -> String {
     pap_tree::wire_text(s).to_string()
+}
+
+/// Brackets that open and close Plutos's marks (Task 44e), and the ones
+/// that look like them: as `outside.ts` scrubs them from a page's strings.
+const MARK_LOOKALIKES: &[char] = &[
+    '\u{27e6}', '\u{27e7}', '\u{301a}', '\u{301b}', '\u{27ea}', '\u{27eb}', '\u{27ec}', '\u{27ed}',
+    '\u{2772}', '\u{2773}', '\u{2983}', '\u{2984}', '\u{3010}', '\u{3011}', '\u{3016}', '\u{3017}',
+    '\u{3018}', '\u{3019}', '\u{298b}', '\u{298c}',
+];
+
+/// A string an app (or a page) gave the accessibility bus, as a node
+/// carries it: [`label`], with no mark brackets or look-alikes (each a
+/// space), so only Plutos's own route (the add-on) ever brings a mark, and
+/// a page read through the bridge can't write one (Task 44f).
+pub(crate) fn atspi_text(s: &str) -> String {
+    if !s.contains(MARK_LOOKALIKES) {
+        return label(s);
+    }
+    let clean: String = s
+        .chars()
+        .map(|c| if MARK_LOOKALIKES.contains(&c) { ' ' } else { c })
+        .collect();
+    label(&clean)
 }
 
 /// `s` cut to at most `max` bytes at a character boundary.
@@ -1322,6 +1345,22 @@ pub fn is_checked(raw: &Raw) -> bool {
 /// Roles whose `Value.CurrentValue` is a setting, not a reading.
 pub fn settable_value_role(role: &str) -> bool {
     matches!(role, "slider" | "spin button" | "dial")
+}
+
+/// An object's role as a node carries it: [`pap_role`], except that a page's
+/// `<button>` is a button whatever ARIA role the page gives it, and so is
+/// an `<input>` unless the browser itself says it takes text (it has the
+/// editable-text interface, or Firefox's `text-input-type`): its role is
+/// the page's word, so with no such sign it counts as a button, which may
+/// submit a form (Task 44f). A real checkbox or radio `<input>` is then a
+/// button too: fail closed.
+pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
+    let role = pap_role(&raw.role, multi_line);
+    match raw.tag.as_deref() {
+        Some("button") => Role::Button,
+        Some("input") if !(raw.editable_text || raw.text_input) => Role::Button,
+        _ => role,
+    }
 }
 
 /// An AT-SPI role name (as libatspi names it) as an AccessKit role. A

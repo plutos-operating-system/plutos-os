@@ -43,14 +43,13 @@ use pap_tree::{Mirror, Node, Risk, Role, Site};
 use pikko_agent::computer::HelperError;
 use pikko_agent::computer::pap::{CHANGED, PapInvoke, PapInvokeOutcome};
 use pikko_agent::computer::rules::{
-    CANT_DO_THAT, SEE_ONLY_WORDS, SETTINGS_APP, SETTINGS_WORDS, path_to, plutos_risk, risk_name,
-    standard_verb, window_app,
+    CANT_DO_THAT, SEE_ONLY_WORDS, SETTINGS_APP, SETTINGS_WORDS, path_to, standard_verb, window_app,
 };
 use serde_json::Value;
 
 use super::bridge::{
-    VERB_COLLAPSE, VERB_EXPAND, VERB_FOCUS, VERB_PRESS, VERB_SET_VALUE, action_index, is_checked,
-    label, pap_role, settable_value_role,
+    VERB_COLLAPSE, VERB_EXPAND, VERB_FOCUS, VERB_PRESS, VERB_SET_VALUE, action_index, atspi_text,
+    element_role, is_checked, settable_value_role,
 };
 use super::desktop::{Desktop, identity};
 use super::invoke::{
@@ -147,7 +146,7 @@ pub fn act<R: AtspiRead>(r: &mut R, job: &BridgeJob, typing: &dyn Fn() -> bool) 
         Err(CallMiss::Timeout) => return BusDone::Unanswered,
     };
     let has = |s: &str| now.states.iter().any(|x| x == s);
-    if pap_role(&now.role, has("multi line")) != job.role || label(&now.name) != job.name {
+    if element_role(&now, has("multi line")) != job.role || atspi_text(&now.name) != job.name {
         return BusDone::Changed;
     }
     // Still usable, on screen, and a toggle still the way it was judged.
@@ -290,7 +289,8 @@ pub fn page_is_at<R: AtspiRead>(
 /// What a named action on a bridge node comes to before anything is done.
 #[derive(Debug)]
 pub struct BridgePlan {
-    /// Plutos's reading of the verb's words on the node.
+    /// Plutos's reading of the verb's words on the node, and of what it
+    /// marked on a page's node (`node_risk`).
     pub risk: Risk,
     /// A press: input may stand in for it when the app can't do it.
     pub press: bool,
@@ -400,7 +400,7 @@ pub fn plan(
             wait: Duration::from_millis(u64::from(inv.timeout_ms)),
         });
     Ok(BridgePlan {
-        risk: plutos_risk(verb, "", risk_name(&path)),
+        risk: pap_tree::node_risk(verb, "", &path),
         press: index == VERB_PRESS,
         name: was.name.clone(),
         job,

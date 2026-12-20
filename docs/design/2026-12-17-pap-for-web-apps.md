@@ -532,5 +532,11 @@ Each is true today, with or without this design:
    "Incognito" in its title (`NeverShow::default`). In a Firefox set to another
    language that can miss. `pikko`'s own help says private windows are left
    out, so this needs its own fix and a test in a second language.
+   **Fixed** (before Task 44f; checked there): `private_titles` knows the
+   titles every browser gives a private window in each language it ships,
+   tested in many (`computer_private_titles.rs`, the helper's
+   `pap_bridge.rs`).
 3. `RISKY_WORDS` and `risk.rs` know only English, so "Send" in another language
    isn't seen as risky in any app, not only on the web.
+   **Fixed:** `risk_words.rs` holds 22 other languages, and Task 44f added
+   Tamil (Hindi was there). On a page, shape and Plutos's marks count too.

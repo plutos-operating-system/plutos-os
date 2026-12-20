@@ -455,6 +455,8 @@ fn turns_show(turns: &[Turn], name: &str) -> bool {
         let text = match t {
             Turn::Outline(o) => o,
             Turn::Step { diff, .. } => diff,
+            // Which sites the turns after it show: no outline lines.
+            Turn::Sites(_) => continue,
         };
         let lines: Vec<OutlineNode> = text.lines().filter_map(outline_node).collect();
         if let Some(n) = lines
@@ -488,6 +490,8 @@ fn turns_ref(turns: &[Turn], name: &str, roles: Option<&[String]>) -> Option<Str
         let text = match t {
             Turn::Outline(o) => o,
             Turn::Step { diff, .. } => diff,
+            // Which sites the turns after it show: no outline lines.
+            Turn::Sites(_) => continue,
         };
         let lines: Vec<OutlineNode> = text.lines().filter_map(outline_node).collect();
         if let Some(n) = lines.iter().find(|n| {

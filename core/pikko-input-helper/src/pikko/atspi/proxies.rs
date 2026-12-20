@@ -467,8 +467,8 @@ async fn read_detail(
     raw: &mut Raw,
     known: &SecureMemory,
 ) -> Option<()> {
-    // Asked together: one round trip, not three.
-    let (description, accessible_id, interfaces) = tokio::join!(
+    // Asked together: one round trip, not four.
+    let (description, accessible_id, interfaces, tag) = tokio::join!(
         property_string(conn, n, IFACE_ACCESSIBLE, "Description"),
         property_string(conn, n, IFACE_ACCESSIBLE, "AccessibleId"),
         call(
@@ -479,8 +479,12 @@ async fn read_detail(
             "GetInterfaces",
             &(),
         ),
+        tag_of(conn, n),
     );
     raw.description = optional(description)?.unwrap_or_default();
+    let (tag, text_input) = optional(tag)?.unwrap_or_default();
+    raw.tag = tag;
+    raw.text_input = text_input;
     raw.accessible_id = optional(accessible_id)?.filter(|s| !s.is_empty());
     let interfaces: Vec<String> = optional(interfaces)?
         .and_then(|m| m.body().deserialize().ok())
@@ -577,6 +581,29 @@ async fn read_detail(
         }
     }
     Some(())
+}
+
+/// An element's tag from `Accessible.GetAttributes` (`tag`), as a browser
+/// gives it for a page's elements; None when there is none.
+async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool), Miss> {
+    let m = call(
+        conn,
+        &n.bus,
+        &n.path,
+        IFACE_ACCESSIBLE,
+        "GetAttributes",
+        &(),
+    )
+    .await?;
+    let attrs: HashMap<String, String> = m.body().deserialize().map_err(|_| Miss::Error)?;
+    let tag = attrs
+        .get("tag")
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty());
+    // Firefox's own word that an `<input>` takes text (its type: text,
+    // email, search…), which no ARIA role sets.
+    let text_input = attrs.get("text-input-type").is_some_and(|t| !t.is_empty());
+    Ok((tag, text_input))
 }
 
 /// A document's address from `Document.GetAttributes`: Firefox names it
@@ -849,6 +876,9 @@ async fn read_now(
     .unwrap_or_default();
     let has = |i: &str| interfaces.iter().any(|x| x == i);
     raw.editable_text = has(IFACE_EDITABLE);
+    let (tag, text_input) = tag_of(conn, n).await.unwrap_or_default();
+    raw.tag = tag;
+    raw.text_input = text_input;
     if has(IFACE_ACTION) {
         raw.actions = call(conn, &n.bus, &n.path, IFACE_ACTION, "GetActions", &())
             .await?

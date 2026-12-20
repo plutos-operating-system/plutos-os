@@ -114,7 +114,13 @@ rig_wait 'grep -qF "[sites.\"$SITE\"]" "$RIGHTS"' 15 || fail "the shell didn't s
 grep -qF 'browser = "firefox"' "$RIGHTS" || fail "the site was saved without its browser"
 # (TOML writes a bare key without quotes.)
 grep -qE '^\[apps\.("firefox"|firefox)\]$' "$RIGHTS" || fail "the shell lost the browser's entry"
-# The next step reads the page, and Compose is pressed by name.
+# The next step reads the page. Compose is a button the bridge can't tell
+# the shape of (it may submit a form), so its press asks first, with the
+# site (Task 44f); after the yes it is pressed by name.
+rig_wait '"$PIKKO" pending | grep -qF "Press \"Compose\" on "' 120 \
+  || { "$PIKKO" pending >&2; fail "no question about pressing Compose"; }
+PRESS_ID="$("$PIKKO" pending | grep -F 'Press "Compose" on ' | head -n 1 | cut -d' ' -f1)"
+"$PIKKO" approve "$PRESS_ID" >/dev/null
 rig_wait 'case " Done HandedOver GaveUp Stopped LimitReached " in *" $(cc_phase "$EVENTS") "*) true ;; *) false ;; esac' 120 \
   || fail "the session never ended; phase: $(cc_phase "$EVENTS")"
 rig_assert_eq "$(cc_phase "$EVENTS")" Done "the session reads the page after the yes ($(cc_text "$EVENTS"))"

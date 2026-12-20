@@ -39,7 +39,7 @@
 //!   what came of it.
 //!
 //! The risk is the higher of the app's and Plutos's own reading of the
-//! verb's words (`plutos_risk`, the same function agentd judged with, on
+//! verb's words (`node_risk`, the same function agentd judged with, on
 //! the same words): an app can't make a send look like a save. A fallback
 //! goes by the higher of that and what agentd judged.
 //!
@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use pap_schema::pb;
-use pap_tree::{Action, Mirror, Node, ParamSpec, Risk, Role, States};
+use pap_tree::{Action, Mirror, Node, ParamSpec, Risk, Role, States, node_risk};
 use pikko_agent::computer::bench::Fallback;
 use pikko_agent::computer::helper::INPUT_CUT_SHORT;
 pub use pikko_agent::computer::pap::{APP_REFUSED, CHANGED};
@@ -66,8 +66,7 @@ use pikko_agent::computer::pap::{
     INVOKE_INPUT_BY, PapFiles, PapFilesQuery, PapInvoke, PapInvokeOutcome,
 };
 use pikko_agent::computer::rules::{
-    CANT_DO_THAT, SETTINGS_APP, only_scrolls, path_to, plutos_risk, risk_name, standard_verb,
-    window_app,
+    CANT_DO_THAT, SETTINGS_APP, only_scrolls, path_to, standard_verb, window_app,
 };
 pub use pikko_agent::computer::rules::{
     NO_ACT_SITE_WORDS, NO_ACT_WORDS, SEE_ONLY_WORDS, SETTINGS_WORDS, UNPROVEN_WORDS,
@@ -353,7 +352,7 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
         let Some(live) = s.mirror.action(r.index) else {
             return refused(CHANGED);
         };
-        return native(&s.mirror, r.source, s.mirror.root_id(), "", live, inv);
+        return native(&s.mirror, r.source, s.mirror.root_id(), &[], live, inv);
     };
     // The node as it was judged.
     let Some(was) = seen.node(id) else {
@@ -361,8 +360,8 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
     };
     let seen_path = path_to(seen, id);
     // The words judged: the node's name as the model saw it, never a
-    // window's title (the rule agentd judged by).
-    let risk_words = risk_name(&seen_path);
+    // window's title, and on a page what Plutos marked on it (`node_risk`,
+    // the rule agentd judged by).
     let in_settings = window_app(&seen_path) == Some(SETTINGS_APP);
     match desktop.node_origin(id) {
         NodeOrigin::Gone => gone(),
@@ -424,7 +423,7 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
                         return refused(CHANGED);
                     }
                     let mut planned =
-                        standard_native(n, src, own, index, (id, was, risk_words), inv);
+                        standard_native(n, src, own, index, (id, was, seen_path.as_slice()), inv);
                     if let Plan::Native { doc: d, .. } = &mut planned {
                         *d = doc;
                     }
@@ -454,7 +453,7 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
                     if !is_window && !n.actions.contains(&r.index) {
                         return refused(CHANGED);
                     }
-                    native(m, src, own, risk_words, live, inv)
+                    native(m, src, own, &seen_path, live, inv)
                 }
             }
         }
@@ -462,13 +461,13 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
 }
 
 /// A standard verb on provider node `n`: desktop id `id`, judged as `was`
-/// with `name` its words for the risk (see `risk_name`).
+/// at the end of `path` (the judged tree's), which `node_risk` reads.
 fn standard_native(
     n: &Node,
     src: SourceRef,
     own: u64,
     index: u32,
-    (id, was, name): (u64, &Node, &str),
+    (id, was, path): (u64, &Node, &[&Node]),
     inv: &PapInvoke,
 ) -> Plan {
     let verb = inv.action.as_str();
@@ -484,7 +483,7 @@ fn standard_native(
         node: Some(own),
         action: index,
         params,
-        risk: plutos_risk(verb, "", name),
+        risk: node_risk(verb, "", path),
         shortcut: None,
         press: (verb == "press").then(|| Press {
             id,
@@ -495,13 +494,14 @@ fn standard_native(
 }
 
 /// App verb `desc` of the source (its descriptor now), asked on provider
-/// node `own`, whose `name` counts for the risk (`risk_name`: empty for a
-/// window or no node, as agentd counts it).
+/// node `own`, at the end of `path` in the judged tree (empty for no node),
+/// which counts for the risk (`node_risk`: a window's title never does, as
+/// agentd counts it).
 fn native(
     m: &Mirror,
     src: SourceRef,
     own: u64,
-    name: &str,
+    path: &[&Node],
     desc: &Action,
     inv: &PapInvoke,
 ) -> Plan {
@@ -518,7 +518,7 @@ fn native(
         node: None,
         action: desc.index,
         params,
-        risk: desc.risk.max(plutos_risk(&desc.id, &desc.label, name)),
+        risk: desc.risk.max(node_risk(&desc.id, &desc.label, path)),
         shortcut: desc.shortcut.clone().filter(|s| !s.trim().is_empty()),
         press: None,
         doc: None,
