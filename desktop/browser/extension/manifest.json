@@ -11,7 +11,7 @@
     }
   },
   "incognito": "not_allowed",
-  "permissions": ["nativeMessaging", "webRequest", "tabs", "scripting"],
+  "permissions": ["nativeMessaging", "webRequest", "tabs", "scripting", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "scripts": ["background.js", "pap/background.js"] },
   "action": {

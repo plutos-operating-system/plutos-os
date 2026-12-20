@@ -186,6 +186,8 @@ class Helper:
         self.eof = False
 
     def open(self):
+        if os.path.exists(self.path):
+            os.unlink(self.path)  # left by a helper of an earlier run
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(self.path)
         os.chmod(self.path, 0o600)
@@ -399,6 +401,13 @@ def pap_tests(bidi, ext, runtime):
     """The page tools as a PAP provider, with Firefox started on `runtime` and the
     add-on's page open in `ext`."""
     helper = Helper(runtime)
+    try:
+        provider_tests(bidi, ext, helper)
+    finally:
+        helper.close()
+
+
+def provider_tests(bidi, ext, helper):
     url_a = f"{SITE}/a?one"
     url_x = f"{OTHER}/x?one"
     w1 = bidi.call("browsingContext.create", type="window")["context"]
@@ -640,28 +649,37 @@ def kill_hosts():
 
 
 def reconnect_test(bidi, helper, ctx, url):
-    """background_survives_while_the_port_is_open: the host is killed three
-    times. Each time the background's port opens again, after 1 s, then 2 s;
-    the third wait (4 s) is longer than Firefox's idle limit, so the
-    background may sleep and lose its timer: a page loading (`url` in `ctx`)
-    wakes it, and it opens its port at once. Then it reads again: the
-    document read, or None."""
-    for i in range(2):
+    """background_survives_while_the_port_is_open: the host is killed (as if it
+    crashed), three times.
+    1. The background opens its port again after 1 s.
+    2. With no tab event at all: it comes back by itself, from its timer, or,
+       if Firefox put the background to sleep meanwhile (it has no port, and
+       its idle limit here is 2 s), from the alarm that wakes it.
+    3. A page loading wakes it at once too.
+    Then the site is read again. The document read, or None."""
+    def killed_and_back(i, timeout, after_kill=None):
         killed = kill_hosts()
+        t0 = time.time()
         helper.wait(lambda m: False, helper.mark(), timeout=3)  # reads to the end
-        back = helper.reaccept(15)
-        check(killed >= 1 and back, f"background_survives_while_the_port_is_open: the host killed ({i + 1}), the port opens again",
-              killed)
-        if not back:
-            return None
-    kill_hosts()
-    helper.wait(lambda m: False, helper.mark(), timeout=3)
-    early = helper.reaccept(IDLE_MS * 4 / 1000)
-    print(f"     after the third kill the port {'came back on its own' if early else 'waited for a tab event'}")
-    navigate(bidi, ctx, url)
-    back = early or helper.reaccept(15)
-    check(back, "background_survives_while_the_port_is_open: after it may have slept, a tab event brings the port back")
-    if not back:
+        if after_kill:
+            after_kill()
+        back = helper.reaccept(timeout)
+        print(f"     kill {i}: {killed} host(s); the port {'came back' if back else 'did not come back'}"
+              f" after {time.time() - t0:.1f} s")
+        return killed >= 1 and back
+
+    ok = killed_and_back(1, 15)
+    check(ok, "background_survives_while_the_port_is_open: the host killed, the port opens again")
+    if not ok:
+        return None
+    ok = killed_and_back(2, 150)
+    check(ok, "background_survives_while_the_port_is_open: killed again, the port comes back with no tab event,"
+              " even if the background slept")
+    if not ok:
+        return None
+    ok = killed_and_back(3, 15, lambda: navigate(bidi, ctx, url))
+    check(ok, "background_survives_while_the_port_is_open: killed again, a page loading brings the port back")
+    if not ok:
         return None
     mark = helper.mark()
     helper.send({"type": "observe", "sites": [SITE]})

@@ -54,6 +54,10 @@ export interface Browser {
     onDetached: Listener<[number, unknown]>;
     onZoomChange: Listener<[{ tabId: number; newZoomFactor: number }]>;
   };
+  alarms: {
+    create(name: string, info: { delayInMinutes: number }): void;
+    onAlarm: Listener<[{ name: string }]>;
+  };
   windows: {
     get(id: number): Promise<{ id?: number; state?: string; incognito: boolean }>;
     onFocusChanged: Listener<[number]>;

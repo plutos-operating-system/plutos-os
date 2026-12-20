@@ -40,6 +40,7 @@ const MAX_URL_BYTES = 8 * 1024;
 /** A native port that closed is opened again after a wait that doubles. */
 const RETRY_FIRST_MS = 1_000;
 const RETRY_MOST_MS = 60_000;
+const RETRY_ALARM = "pap-port";
 
 /** One document read: the page's script in one tab, on one port. */
 interface Doc {
@@ -369,9 +370,15 @@ function connectHelper() {
   port.postMessage({ type: "pap" });
 }
 
+/** Opens the native port again after a wait that doubles. Firefox may put
+ * this background to sleep meanwhile (it has no port to keep it awake), and
+ * a sleeping background's timers are lost: an alarm, which wakes it, opens
+ * it within a minute or two anyway, and so does any tab event (the script
+ * starts again from the top). */
 function later() {
   retryMs = Math.min(retryMs ? retryMs * 2 : RETRY_FIRST_MS, RETRY_MOST_MS);
   setTimeout(connectHelper, retryMs);
+  browser.alarms.create(RETRY_ALARM, { delayInMinutes: 1 });
 }
 
 browser.runtime.onConnect.addListener(connected);
@@ -418,4 +425,7 @@ browser.tabs.onZoomChange.addListener(({ tabId }) => {
 // installed: the native port opens then.
 browser.runtime.onStartup.addListener(() => {});
 browser.runtime.onInstalled.addListener(() => {});
+browser.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RETRY_ALARM) connectHelper();
+});
 connectHelper();
