@@ -825,7 +825,7 @@ jobs:
           [ -z "$untracked" ] || { echo "not committed: $untracked" >&2; exit 1; }
       - name: The Qt plugin's C bindings are current
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db bash -c \
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/src:ro" -w /src ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db bash -c \
             'apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends protobuf-c-compiler python3 >/dev/null && desktop/pap-qt/regen.sh --check'
 
   # The Firefox add-ons, policy and native-messaging host against a real
