@@ -321,13 +321,7 @@ async fn words_from_the_request_do_not_ask() {
     let st = step(&r, &mut s, ACT, set_value("#6", "invoice 2041")).await;
     assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
     assert_eq!(r.helper.invokes().len(), 1);
-    let st = step(
-        &r,
-        &mut s,
-        TYPE,
-        json!({ "text": "Invoice  2041 from ACME" }),
-    )
-    .await;
+    let st = step(&r, &mut s, TYPE, json!({ "text": "from  ACME" })).await;
     assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
     assert_eq!(r.helper.performed().len(), 1);
     // Not word for word: part of a word, other words, or a line break

@@ -680,21 +680,22 @@ async fn bridge_send_never_falls_back() {
     env.pointer_never_moved();
 }
 
-/// A press Plutos reads as risky from what it marked on the node (Task
-/// 44f: a submit is send whatever it says, the page's floor) is never done
-/// with the mouse, and the helper reads the marks itself: judged lower, it
-/// is refused before anything is asked.
+/// A press Plutos reads as risky (Task 44f: by `node_risk`, in the
+/// languages Plutos ships too) is never done with the mouse, and the
+/// helper reads it itself: judged lower, it is refused before anything is
+/// asked. (Marks can't come this way: the bus's strings lose their
+/// brackets, `marks_written_on_the_bus_are_not_marks`.)
 #[tokio::test]
 async fn risky_press_never_falls_back_to_the_mouse() {
     for (mark, risk) in [
-        ("⟦shape: submit⟧", Risk::Send),
-        ("⟦risk at least: delete⟧", Risk::Delete),
-        ("⟦the screen shows: Pay now⟧", Risk::Spend),
+        ("அனுப்பு", Risk::Send),
+        ("हटाएं", Risk::Delete),
+        ("Jetzt bezahlen", Risk::Spend),
     ] {
         let w = World::mail();
-        w.edit(SAVE, false, |raw| raw.description = mark.into());
+        w.edit(SAVE, false, |raw| raw.name = mark.into());
         let seen = w.read();
-        let save = named(&seen, "Save draft");
+        let save = named(&seen, mark);
         // Judged as risky as the marks say, said yes to; the app can't.
         let env = Env::with_bus(&w);
         w.answer(SAVE, FixtureAnswer::No);
