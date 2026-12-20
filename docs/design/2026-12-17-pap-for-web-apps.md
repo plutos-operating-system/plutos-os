@@ -199,8 +199,15 @@ The rules below are aimed at those three.
 ### 6.1 Rights per site
 
 - **A site is an exact origin:** `https://mail.example.com` is not
-  `https://example.com`. The name comes from Firefox and is shown in its plain
-  ASCII form when it mixes alphabets.
+  `https://example.com`. The name comes from Firefox.
+- **How a name in another script is shown** (KB ADR-0042). A non-ASCII name
+  is shown in its own letters only when they are the script of a language the
+  person has set in Plutos: a Tamil site in Tamil for a Tamil speaker. Every
+  other non-ASCII name, and every name that mixes scripts, is shown in its
+  plain ASCII form (`xn--…`). An all-Cyrillic look-alike such as `аррӏе.com`
+  is then `xn--…` for a person without Russian, never "apple.com". This holds
+  wherever a site is named: the question, the cards, Settings and the looking
+  dot.
 - **Only `https`,** plus `localhost` for developers. Never `data:`, `blob:`,
   files, or a page with no origin.
 - **Two locks.** Firefox needs its own rights first, then the site. A site can

@@ -557,7 +557,7 @@ impl PapRights {
                                     None => Rights::NONE,
                                     Some(s) => match self.site_decision(s.as_str()) {
                                         Decision::Undecided => {
-                                            push(&mut waiting_sites, s.host());
+                                            push(&mut waiting_sites, &s.shown_host());
                                             if self.asked_sites.insert(s.as_str().to_string()) {
                                                 self.to_ask_sites.push(SiteAsk {
                                                     browser: app.to_string(),
@@ -577,7 +577,7 @@ impl PapRights {
                                             let eff = Rights::from_bits(sr.bits() & r.bits());
                                             if eff.contains(Rights::SEE) {
                                                 reading_sites
-                                                    .insert(app.to_string(), s.host().to_string());
+                                                    .insert(app.to_string(), s.shown_host());
                                             }
                                             eff
                                         }
