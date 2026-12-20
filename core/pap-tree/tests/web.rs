@@ -370,3 +370,31 @@ fn the_browser_ways_link_and_form_marks_are_read() {
     // Words that aren't the hint are nothing.
     assert_eq!(page_marks("⟦link to nowhere⟧").leads, None);
 }
+
+#[test]
+fn words_on_screen_other_than_its_name_ask() {
+    // ADR-0044: a button that can't be judged by one set of words asks.
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Continue",
+        "⟦the screen shows: Next page⟧⟦shape: other⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Send);
+    // The higher of the two counts.
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Show my inbox",
+        "⟦the screen shows: Delete everything⟧⟦shape: other⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Delete);
+    // In an app, as before: only by the words.
+    let n = on_page(
+        None,
+        Role::Button,
+        "Continue",
+        "⟦the screen shows: Next page⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Read);
+}

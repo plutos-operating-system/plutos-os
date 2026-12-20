@@ -993,3 +993,66 @@ async fn a_risky_page_press_plutos_cannot_do_by_name_is_handed_over() {
         logs(&s)
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_button_whose_screen_words_differ_asks_and_the_card_shows_both() {
+    let r = rig(&desk_with(6, |nodes| {
+        let n = nodes.iter_mut().find(|n| n.id == 5).unwrap();
+        n.name = "Show my inbox".into();
+        n.description = "⟦the screen shows: Delete everything⟧".into();
+    }));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#5")).await;
+    assert_eq!(
+        asked(&st),
+        "Press \"Show my inbox\" on mail.example.com. This can't be undone."
+    );
+    let card = card(&s);
+    assert!(card.picture.is_some());
+    assert!(
+        card.notes
+            .contains(&pikko_agent::computer::session::shows_words(
+                "Delete everything"
+            )),
+        "{:?}",
+        card.notes
+    );
+    // An icon-only button (its name is only for screen readers) asks too.
+    let r = rig(&desk_with(6, |nodes| {
+        let n = nodes.iter_mut().find(|n| n.id == 5).unwrap();
+        n.name = "Open".into();
+        n.description = "⟦not shown on screen⟧".into();
+    }));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#5")).await;
+    assert!(
+        asked(&st).starts_with("Press \"Open\" on mail.example.com"),
+        "{st:?}"
+    );
+    assert!(card(&s).picture.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_whose_cover_cant_be_checked_asks_and_the_yes_sends_it_again() {
+    use pikko_agent::computer::pap::{CANT_CHECK_TOP, PapInvokeOutcome};
+    let r = rig(&desk());
+    r.helper
+        .push_invoke(Ok(PapInvokeOutcome::Refused(CANT_CHECK_TOP.into())));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#5")).await;
+    assert_eq!(
+        asked(&st),
+        format!("Press \"Compose\" on mail.example.com. {CANT_CHECK_TOP}")
+    );
+    let invokes = r.helper.invokes();
+    assert_eq!(invokes.len(), 1);
+    assert!(!invokes[0].press_unchecked);
+    let SessionState::WaitingApproval { id, .. } = st else {
+        unreachable!()
+    };
+    s.approve(id);
+    s.step(&r.deps).await;
+    let invokes = r.helper.invokes();
+    assert_eq!(invokes.len(), 2, "{:?}", logs(&s));
+    assert!(invokes[1].press_unchecked, "the yes goes with the press");
+}

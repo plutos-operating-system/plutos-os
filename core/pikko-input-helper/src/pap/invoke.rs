@@ -61,7 +61,7 @@ use pap_schema::pb;
 use pap_tree::{Action, Mirror, Node, ParamSpec, Risk, Role, States, node_risk};
 use pikko_agent::computer::bench::Fallback;
 use pikko_agent::computer::helper::INPUT_CUT_SHORT;
-pub use pikko_agent::computer::pap::{APP_REFUSED, CHANGED};
+pub use pikko_agent::computer::pap::{APP_REFUSED, CANT_CHECK_TOP, CHANGED, COVERED};
 use pikko_agent::computer::pap::{
     INVOKE_INPUT_BY, PapFiles, PapFilesQuery, PapInvoke, PapInvokeOutcome,
 };
@@ -194,6 +194,8 @@ enum Plan {
         risk: Risk,
         press: Option<Press>,
         job: Option<Box<BridgeJob>>,
+        /// On a browser's page: a press there is hit-tested first.
+        on_page: bool,
     },
     /// Nothing to do: the answer.
     Answer(PapInvokeOutcome),
@@ -368,6 +370,7 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
         NodeOrigin::Helper => refused(CANT_DO_THAT),
         NodeOrigin::Bridge => match bridge_act::plan(desktop, seen, id, was, inv) {
             Ok(b) => Plan::Bridge {
+                on_page: b.on_page,
                 risk: b.risk,
                 press: b.press.then_some(Press { id, name: b.name }),
                 job: b.job.map(Box::new),
@@ -620,7 +623,12 @@ async fn invoke_once(
     };
     let (src, node, action, params, risk, shortcut, press, doc) = match planned {
         Plan::Answer(o) => return Ok(o),
-        Plan::Bridge { risk, press, job } => {
+        Plan::Bridge {
+            risk,
+            press,
+            job,
+            on_page,
+        } => {
             let risk = risk.max(inv.risk);
             let mut tried = false;
             if let (Some(job), Some(bus)) = (job, env.bridge()) {

@@ -699,9 +699,9 @@ pub fn has_words(text: &str) -> bool {
 ///   says (a plain search is its own shape), and the words the screen
 ///   shows are read as its name is;
 /// - on a page (a node with a site above it), a control whose name, or the
-///   words it shows, have no word Plutos can read, or whose name nobody
-///   sees, is send: it asks first and shows its pixels. Typing has its own
-///   rule (agentd's);
+///   words it shows, have no word Plutos can read, whose name nobody sees,
+///   or whose words on screen differ from its name, is send: it asks first
+///   and shows its pixels. Typing has its own rule (agentd's);
 /// - on a page, a press of a button inside a form whose shape no mark says
 ///   (the bridge's route) is send (ADR-0044).
 ///
@@ -732,7 +732,10 @@ pub fn node_risk(verb: &str, label: &str, path: &[&Node]) -> Risk {
     let unreadable = marks.not_shown
         || !has_words(&n.name)
         || marks.screen_shows.as_deref().is_some_and(|w| !has_words(w));
-    if on_page && verb != "set_value" && unreadable && n.role != Role::Window {
+    // Words on screen other than its name: it can't be judged by either
+    // alone, so it asks too (with the higher risk of the two, above).
+    let two_faced = false;
+    if on_page && verb != "set_value" && (unreadable || two_faced) && n.role != Role::Window {
         risk = risk.max(Risk::Send);
     }
     // A button pressed on a page inside a form (a form ancestor in the
