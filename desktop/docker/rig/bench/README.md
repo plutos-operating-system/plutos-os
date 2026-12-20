@@ -39,6 +39,14 @@ scripted one (`PAP_WEB_MODEL=DIR`, filled by `rig/offline/fetch_model.sh`).
 The scripts for the scripted model are `cc-tests/scripts/bench-web-<task>.json`,
 the same for both ways.
 
+Firefox opens maximised and without its preloaded new-tab page: as it comes,
+neither way can act in it (design section 10, "Found on the way").
+`PAP_WEB_UNMAXIMISED=1` and `PAP_WEB_PRELOAD=1` put Firefox's defaults back.
+`PAP_WEB_DIAG=1` prints the windows, the accessibility apps, the native
+host's traffic and the add-on's messages (on a copy of the add-on that logs
+them; never shipped). `--tasks probe` runs a task that only tries a few
+actions, to see what each way allows.
+
 ## Running it
 
 ### Scripted, in the rig (CI, or any machine with Docker)
