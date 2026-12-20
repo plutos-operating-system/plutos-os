@@ -4,7 +4,7 @@
 //! a card number never kept in any value.
 
 use pap_tree::{
-    Mirror, Node, NodeValue, Risk, Role, States, has_hidden_card, hide_card_numbers, node_risk,
+    Mirror, Node, NodeValue, Risk, Role, States, hidden_card_spans, hide_card_numbers, node_risk,
     page_marks, plutos_risk,
 };
 
@@ -250,9 +250,14 @@ fn a_page_button_with_no_shape_is_send() {
         let n = on_page(Some(SITE), role, "Continue", "");
         assert_eq!(risk("press", &n), Risk::Read, "{role:?}");
     }
+    // A button the page says expands is a button: its press is a send;
+    // only its expand and collapse are what they say.
     let mut n = on_page(Some(SITE), Role::Button, "More", "");
-    n[2].actions = vec![1, 5];
-    assert_eq!(risk("press", &n), Risk::Read);
+    n[2].actions = vec![1, 5, 6];
+    n[2].states |= States::EXPANDED;
+    assert_eq!(risk("press", &n), Risk::Send);
+    assert_eq!(risk("expand", &n), Risk::Read);
+    assert_eq!(risk("collapse", &n), Risk::Read);
     // The add-on says the shape: a plain button is as before.
     let n = on_page(Some(SITE), Role::Button, "Continue", "⟦shape: other⟧");
     assert_eq!(risk("press", &n), Risk::Read);
@@ -281,10 +286,13 @@ fn card_numbers_in_other_digits_and_with_invisible_gaps_are_dropped() {
         assert_eq!(hide_card_numbers(text), want, "{text}");
     }
     // What a mirror hid is known again, so it is never written back.
-    assert!(has_hidden_card("Pay with **** **** **** ****"));
-    assert!(has_hidden_card("****************"));
-    assert!(!has_hidden_card("Rated ***** by 4 people"));
-    assert!(!has_hidden_card("**** 1234"));
+    assert_eq!(
+        hidden_card_spans("Pay with **** **** **** ****"),
+        vec!["**** **** **** ****".to_string()]
+    );
+    assert_eq!(hidden_card_spans("****************").len(), 1);
+    assert!(hidden_card_spans("Rated ***** by 4 people").is_empty());
+    assert!(hidden_card_spans("**** 1234").is_empty());
     // A value in another script's digits keeps its length for the caret.
     let before = "कार्ड ४१११ ११११ ११११ ११११";
     let nodes = vec![

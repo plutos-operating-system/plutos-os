@@ -998,6 +998,12 @@ impl ComputerService {
         }
     }
 
+    /// Why a phone's yes to question `id` is refused (fix round 2; never
+    /// yet: tests first).
+    pub fn refuses_remote_yes(&self, _id: Uuid) -> Option<Response> {
+        None
+    }
+
     /// A yes to one of this service's questions. `None` when the id is not
     /// one of ours (unknown, answered already, or expired).
     pub async fn approve(&self, id: Uuid) -> Option<Response> {

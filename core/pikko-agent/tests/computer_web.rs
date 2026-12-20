@@ -68,7 +68,7 @@ fn desk_with(focus: u64, edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
         Node {
             site: Some(MAIL_SITE.into()),
             bounds: rect(0, 10, 100, 65),
-            children: vec![5, 6, 7, 9, 8],
+            children: vec![5, 6, 7, 9, 10, 8],
             ..node(3, Role::RootWebArea, "Inbox")
         },
         Node {
@@ -95,6 +95,13 @@ fn desk_with(focus: u64, edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
             bounds: rect(60, 35, 30, 10),
             actions: vec![1],
             ..node(9, Role::Button, "Archive")
+        },
+        Node {
+            // A row of the inbox: a link to this site (Task 44c's marks).
+            description: "⟦goes to: https://mail.example.com⟧⟦link to this site⟧".into(),
+            bounds: rect(60, 46, 30, 3),
+            actions: vec![1],
+            ..node(10, Role::Link, "Thread from Sam")
         },
         Node {
             site: Some(PAY_SITE.into()),
@@ -648,7 +655,11 @@ async fn request_words_count_across_steps() {
 
 #[tokio::test(start_paused = true)]
 async fn a_hidden_card_number_is_never_written_back() {
-    let r = rig(&desk());
+    // The field held a card number: the tree shows it hidden.
+    let r = rig(&desk_with(6, |nodes| {
+        nodes.iter_mut().find(|n| n.id == 6).unwrap().value =
+            Some(NodeValue::Text("4111 1111 1111 1111".into()));
+    }));
     let mut s = session("Find my invoices");
     let st = step(
         &r,
@@ -666,6 +677,113 @@ async fn a_hidden_card_number_is_never_written_back() {
         logs(&s)
     );
     assert!(r.helper.invokes().is_empty());
+    // Stars of the person's own (a title's underline) are only typing.
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    for text in ["*************", "Paid with **** **** **** ****"] {
+        let st = step(&r, &mut s, ACT, set_value("#6", text)).await;
+        assert!(asked(&st).starts_with("Type \""), "{text}: {st:?}");
+        let SessionState::WaitingApproval { id, .. } = st else {
+            unreachable!()
+        };
+        s.decline(id);
+    }
+    assert!(!logs(&s).iter().any(|l| l.contains(HIDDEN_CARD_WORDS)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_key_on_a_page_asks_but_moving_around() {
+    // Keys to a link (Gmail's "#" deletes a thread), or Enter, Delete,
+    // Backspace and shortcuts on a plain button: each asks, whatever has
+    // focus.
+    for (focus, tool, args, want) in [
+        (
+            10,
+            TYPE,
+            json!({ "text": "#" }),
+            "Type \"#\" into \"Thread from Sam\" on mail.example.com",
+        ),
+        (
+            5,
+            PRESS,
+            json!({ "combo": "enter" }),
+            "Press enter in \"Compose\" on mail.example.com",
+        ),
+        (
+            10,
+            PRESS,
+            json!({ "combo": "delete" }),
+            "Press delete in \"Thread from Sam\" on mail.example.com",
+        ),
+        (
+            6,
+            PRESS,
+            json!({ "combo": "backspace" }),
+            "Press backspace in \"Search\" on mail.example.com",
+        ),
+        (
+            3,
+            PRESS,
+            json!({ "combo": "cmd+a" }),
+            "Press cmd+a in \"Inbox\" on mail.example.com",
+        ),
+    ] {
+        let r = rig(&desk_with(focus, |_| {}));
+        let mut s = session("Find my invoices");
+        let st = step(&r, &mut s, tool, args.clone()).await;
+        assert_eq!(asked(&st), want, "{args}");
+        assert!(r.helper.performed().is_empty(), "{args}");
+    }
+    // Moving around asks nothing.
+    let r = rig(&desk_with(10, |_| {}));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, PRESS, json!({ "combo": "tab" })).await;
+    assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
+    assert_eq!(r.helper.performed().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_click_on_a_label_is_a_press_of_what_it_labels() {
+    let labelled = |nodes: &mut Vec<Node>| {
+        nodes
+            .iter_mut()
+            .find(|n| n.id == 3)
+            .unwrap()
+            .children
+            .extend([11, 12]);
+        // "Agree and send" labels "Done", the form's submit.
+        nodes.iter_mut().find(|n| n.id == 7).unwrap().relations = vec![pap_tree::Relation {
+            kind: pap_tree::RelationKind::LabelledBy,
+            targets: vec![11],
+        }];
+        nodes.push(Node {
+            bounds: rect(10, 5, 20, 4),
+            actions: vec![1],
+            ..node(11, Role::Label, "Agree and send")
+        });
+        // "Terms" labels nothing Plutos can find.
+        nodes.push(Node {
+            bounds: rect(40, 5, 20, 4),
+            actions: vec![1],
+            ..node(12, Role::Label, "Terms")
+        });
+    };
+    let r = rig(&desk_with(6, labelled));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, CLICK, json!({ "element": "#11" })).await;
+    assert_eq!(
+        asked(&st),
+        "Press \"Done\" on mail.example.com. This can't be undone."
+    );
+    assert!(card(&s).picture.is_some());
+    let r = rig(&desk_with(6, labelled));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, CLICK, json!({ "element": "#12" })).await;
+    assert!(
+        asked(&st).ends_with("on mail.example.com: I can't tell what is there"),
+        "{st:?}"
+    );
+    assert!(r.helper.performed().is_empty() && r.helper.invokes().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

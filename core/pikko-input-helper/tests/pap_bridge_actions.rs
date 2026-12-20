@@ -1216,3 +1216,33 @@ fn the_gate_checks_the_app_without_a_hit_test() {
         Gate::No(NO_ACT.into())
     );
 }
+
+/// The element decides whether a press may submit (Task 44f): a page's
+/// `<button>` or button `<input>` is a button whatever ARIA role it gives
+/// itself; an `<a>` with role link stays a link.
+#[tokio::test]
+async fn a_button_element_is_a_button_whatever_role_it_claims() {
+    let w = World::mail();
+    w.edit(SEND, false, |raw| {
+        raw.role = "link".into();
+        raw.tag = Some("button".into());
+    });
+    w.edit(SAVE, false, |raw| {
+        raw.role = "page tab".into();
+        raw.tag = Some("input".into());
+    });
+    w.edit(BOLD, false, |raw| {
+        raw.role = "link".into();
+        raw.tag = Some("a".into());
+    });
+    let seen = w.read();
+    assert_eq!(named(&seen, "Send").role, Role::Button);
+    assert_eq!(named(&seen, "Save draft").role, Role::Button);
+    assert_eq!(named(&seen, "Bold").role, Role::Link);
+    // Judged and checked again as a button: pressed by name.
+    let env = Env::with_bus(&w);
+    let send = named(&seen, "Send");
+    let out = run(&w, &env, inv(&seen, send, "press", json!({}), Risk::Send)).await;
+    assert_eq!(out, done());
+    env.pointer_never_moved();
+}

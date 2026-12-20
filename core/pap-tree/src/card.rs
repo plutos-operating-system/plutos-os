@@ -162,3 +162,8 @@ mod tests {
         assert!(luhn(&d("४१११११११११११११११")));
     }
 }
+
+/// The hidden card numbers in `text` (fix round 2; none yet: tests first).
+pub fn hidden_card_spans(_text: &str) -> Vec<String> {
+    Vec::new()
+}

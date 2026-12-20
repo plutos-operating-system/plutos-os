@@ -64,6 +64,8 @@ pub struct Raw {
     /// Read only in a detailed read, only of a document (Task 44a). It
     /// never leaves the helper: only its site does.
     pub doc_url: Option<String>,
+    /// The element's own tag (fix round 2; not read yet: tests first).
+    pub tag: Option<String>,
 }
 
 /// AT-SPI roles of a document whose address is read (Task 44a).
@@ -473,6 +475,7 @@ impl FixtureAtspi {
                 .unwrap_or_default(),
             editable_text,
             doc_url: v.get("doc_url").and_then(Value::as_str).map(str::to_string),
+            tag: None,
         };
         let unanswered = v
             .get("unanswered")
