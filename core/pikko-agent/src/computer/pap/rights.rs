@@ -599,6 +599,15 @@ impl PapRights {
                                     }
                                 }
                             }
+                            // A picture never shows a page's full address: the
+                            // browser's address bar is blacked out (A2).
+                            // RED: switched off until the next commit.
+                            if !blacked.contains(&w.id) && blacked.contains(&u64::MAX) {
+                                match address_strip(m, w) {
+                                    Some(rects) => blackout.extend(rects),
+                                    None => cant_hide = true,
+                                }
+                            }
                         }
                     }
                 }
@@ -663,6 +672,53 @@ fn top_documents(m: &Mirror, window: u64) -> Vec<(u64, Option<String>)> {
         stack.extend(n.children.iter().rev().copied());
     }
     out
+}
+
+/// What a picture of browser window `w` must not show of a page's address
+/// (Task 44a, ruling A2): its address bar, each text field of its own (not
+/// a page's) where the tree places it; with none placed, the strip from the
+/// window's top down to its first page (or the whole window, with no page
+/// placed either). None when the window has no place.
+fn address_strip(m: &Mirror, w: &Node) -> Option<Vec<RectI>> {
+    let win = w.bounds?;
+    let mut fields: Vec<RectI> = Vec::new();
+    let mut page_top: Option<i32> = None;
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut stack: Vec<u64> = w.children.clone();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(n) = m.node(id) else { continue };
+        if is_document(n) {
+            if let Some(b) = n.bounds {
+                page_top = Some(page_top.map_or(b.y, |t| t.min(b.y)));
+            }
+            continue;
+        }
+        let field = matches!(
+            n.role,
+            Role::TextInput
+                | Role::MultilineTextInput
+                | Role::SearchInput
+                | Role::ComboBox
+                | Role::EditableComboBox
+        );
+        if field && let Some(b) = n.bounds {
+            fields.push(b);
+        }
+        stack.extend(n.children.iter().copied());
+    }
+    if !fields.is_empty() {
+        return Some(fields);
+    }
+    let bottom = page_top
+        .filter(|t| *t > win.y)
+        .map_or(win.y + win.h, |t| t.min(win.y + win.h));
+    Some(vec![RectI {
+        h: bottom - win.y,
+        ..win
+    }])
 }
 
 /// `m` with each window as its app's rights let it be seen (`windows`, by

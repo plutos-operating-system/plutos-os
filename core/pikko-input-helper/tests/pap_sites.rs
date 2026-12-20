@@ -638,6 +638,46 @@ fn a_tab_holding_a_no_site_address_loses_it() {
 }
 
 #[test]
+fn an_intranet_address_with_no_dot_never_leaves_the_helper() {
+    // A1: an http page on a host with no dot has no site; Chromium names
+    // its tab and window after the address without a scheme.
+    let label = "intranet/x?token=SECRET";
+    let mut v: Value = serde_json::from_str(&browser_at(
+        Some("http://intranet/x?token=SECRET"),
+        label,
+        None,
+        true,
+    ))
+    .unwrap();
+    let frame = &mut v["apps"][0]["root"]["children"][0];
+    frame["name"] = json!(format!("{label} - Chromium"));
+    frame["children"][0]["children"][0]["name"] = json!(label);
+    frame["children"][0]["children"][0]["description"] = json!(format!("{label} (pinned)"));
+    let nodes = read(&v.to_string(), Some(&sites(&[(MAIL, YES)])));
+    let all = strings(&nodes);
+    assert!(!all.iter().any(|s| s.contains("token=SECRET")), "{all:?}");
+    // The same with a port, and with an underscore in the host.
+    for (url, label) in [
+        (
+            "http://nas:5000/share?token=SECRET",
+            "nas:5000/share?token=SECRET",
+        ),
+        (
+            "http://my_host.lan/x?token=SECRET",
+            "my_host.lan/x?token=SECRET",
+        ),
+    ] {
+        let mut v: Value = serde_json::from_str(&browser_at(Some(url), label, None, true)).unwrap();
+        v["apps"][0]["root"]["children"][0]["children"][0]["children"][0]["name"] = json!(label);
+        let nodes = read(&v.to_string(), Some(&sites(&[])));
+        assert!(
+            !strings(&nodes).iter().any(|s| s.contains("token=SECRET")),
+            "{url}"
+        );
+    }
+}
+
+#[test]
 fn keys_go_only_to_a_browser_control_when_no_page_is_found() {
     // An Epiphany-like window: its page is drawn in a web view whose tree is
     // elsewhere. With the focus there, keys would land on a site nobody has

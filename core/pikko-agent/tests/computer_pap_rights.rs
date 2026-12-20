@@ -1685,7 +1685,18 @@ fn undecided_site_asks_once() {
     // A yes: the page is read from the next step, and the helper hears it.
     assert!(g.grant_site(MAIL_SITE, FIRST_USE_YES));
     let gated = g.gate(&browser_desk(Some(MAIL_SITE), false));
-    assert!(gated.undecided.is_empty() && gated.blackout.is_empty());
+    assert!(gated.undecided.is_empty());
+    // Only the strip down to the page: its address bar has no place in the
+    // tree (A2).
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 40
+        }]
+    );
     assert!(gated.tree.iter().any(|n| n.name == "Compose"));
     assert_eq!(gated.tree.node(2).unwrap().name, "Inbox - Mozilla Firefox");
     assert_eq!(g.helper_sites().get(MAIL_SITE), Some(&FIRST_USE_YES.bits()));
@@ -2313,4 +2324,65 @@ async fn stop_closes_an_open_card_question() {
         }
     }
     assert_eq!(closed, vec![q.id], "the card's question is closed");
+}
+
+#[test]
+fn a_picture_never_shows_a_pages_address() {
+    // A2: in every picture of a browser window the address bar is blacked
+    // out, where the tree places it.
+    let mut g = gate(Some(&format!(
+        "{BROWSER_SAVED}\n[sites.\"https://mail.example.com\"]\nsee = true\nsee_text = true\nact = true\n"
+    )));
+    let placed = {
+        let m = browser_desk(Some(MAIL_SITE), false);
+        let mut nodes: Vec<Node> = m.iter().cloned().collect();
+        for n in &mut nodes {
+            if n.id == 4 {
+                n.bounds = rect(120, 8, 500, 24);
+            }
+        }
+        Mirror::from_tree(0, 1, nodes, Some(5))
+    };
+    let gated = g.gate(&placed);
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 120,
+            y: 8,
+            w: 500,
+            h: 24
+        }]
+    );
+    assert!(gated.undecided.is_empty(), "the page itself is allowed");
+    // Not placed: the strip from the window's top to the page.
+    let gated = g.gate(&browser_desk(Some(MAIL_SITE), false));
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 40
+        }]
+    );
+    // No page placed either: the whole window.
+    let gated = g.gate(&browser_without_page(FIREFOX));
+    assert_eq!(
+        gated.blackout,
+        vec![RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600
+        }]
+    );
+    // An app that is no browser loses nothing.
+    let gated = gate(None).gate(&desk());
+    assert!(!gated.blackout.iter().any(|b| *b
+        == RectI {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 40
+        }));
 }

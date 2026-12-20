@@ -832,10 +832,14 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
         }),
         site => {
             let title = label(&raw.name);
-            let hosts: Vec<String> = site
+            let mut hosts: Vec<String> = site
                 .iter()
                 .flat_map(|s| [s.host().to_string(), s.ascii_host().to_string()])
                 .collect();
+            // The address's own host and port too, site or not (an intranet
+            // host with no dot, a port, an underscore, an IPv6 address).
+            // RED: switched off until the next commit.
+            hosts.extend(raw.doc_url.as_deref().and_then(authority).filter(|_| false));
             Doc::Closed {
                 site: site
                     .filter(|_| shown && !never)
@@ -844,6 +848,20 @@ fn page_of(raw: &Raw, page: Option<&Page>, cx: &BridgeCtx) -> Doc {
             }
         }
     }
+}
+
+/// The host (and port) part of address `url`, as people would see it in a
+/// tab: after the scheme and any sign-in, before the first `/`, `?` or `#`,
+/// in lower case. None when there is none worth matching (under 2 bytes).
+fn authority(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let auth = &rest[..end];
+    let host = auth
+        .rsplit_once('@')
+        .map_or(auth, |(_, h)| h)
+        .to_lowercase();
+    (host.len() >= 2).then_some(host)
 }
 
 /// The rights bits a page's site needs (`plutos_agent_v1`'s).
