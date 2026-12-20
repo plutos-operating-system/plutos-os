@@ -564,14 +564,15 @@ jobs:
       # On our runners: sccache, its cache kept on that computer, and 6 compile
       # jobs at a time, as the computer is shared (see the Dockerfile).
       - run: docker build --build-arg PIKKO_SCCACHE=${{ runner.environment == 'self-hosted' && '1' || '' }} --build-arg PIKKO_CARGO_JOBS=${{ runner.environment == 'self-hosted' && '6' || '' }} -f desktop/docker/apps-package.Dockerfile -t "$PKG_IMAGE" .
-      - run: docker run --rm ${{ runner.environment == 'self-hosted' && '--memory 9g --memory-swap 9g' || '' }} "$PKG_IMAGE"
       # Plutos Browser's AppArmor profile, live (ADR-0037): installing pikko-apps
       # loads it only where AppArmor is on, and with it WebKit's sandbox starts
       # under Ubuntu's user-namespace limit. It loads a profile into the running
       # kernel, so it runs on GitHub's throwaway runners only, never on ours.
+      # Before the package test, so a failure there never skips it.
       - name: The browser's AppArmor profile, live (GitHub's runners)
         if: runner.environment == 'github-hosted'
         run: bash desktop/docker/browser-apparmor-test.sh
+      - run: docker run --rm ${{ runner.environment == 'self-hosted' && '--memory 9g --memory-swap 9g' || '' }} "$PKG_IMAGE"
       - run: |
           mkdir -p debs
           id="$(docker create "$PKG_IMAGE")"
