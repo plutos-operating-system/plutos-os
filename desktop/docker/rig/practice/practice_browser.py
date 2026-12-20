@@ -8,8 +8,10 @@ Firefox's (`Document.GetAttributes`, `DocURL`).
 
 The window is titled "<TITLE> - Practice Browser". Its tree: a frame with an
 address bar (an editable entry holding URL without "https://") and the page:
-a `document web` named TITLE whose address is URL, holding a "Compose"
-button. Pressing it (`Action.DoAction`) appends `pressed:Compose` to FILE.
+a `document web` named TITLE (or, with no TITLE, after its address, as
+Firefox names an untitled page) whose address is URL, holding a "Compose"
+button and an untitled frame of the same site, named after its address
+(`<origin>/frame/7?token=SECRET`). Pressing it (`Action.DoAction`) appends `pressed:Compose` to FILE.
 The page's own words never name its site: only its address does.
 
 The app id is ID (default "firefox", a browser to the helper); its unit is
@@ -205,7 +207,8 @@ class Tree:
                    lambda: (10, 6, size()[0] - 20, 28), frame)
         bar.ifaces = [ACC, COMP, TEXT]
         bar.text = url.split("://", 1)[-1]
-        page = Page(bus, "/frame/page", self, "document web", title,
+        # An untitled page is named after its address, as Firefox names one.
+        page = Page(bus, "/frame/page", self, "document web", title or url,
                     ["enabled", "sensitive", "showing", "visible"],
                     lambda: (0, 40, size()[0], size()[1] - 40), frame)
         page.ifaces = [ACC, COMP, DOC]
@@ -221,9 +224,17 @@ class Tree:
                 with open(log, "a") as f:
                     f.write("pressed:Compose\n")
         compose.on_action = pressed
+        # A frame of the page's own site, untitled: named after its address.
+        origin = "/".join(url.split("/", 3)[:3])
+        inner_url = f"{origin}/frame/7?token=SECRET"
+        inner = Page(bus, "/frame/page/inner", self, "document web", inner_url,
+                     ["enabled", "sensitive", "showing", "visible"],
+                     lambda: (20, 120, 200, 80), page)
+        inner.ifaces = [ACC, COMP, DOC]
+        inner.doc_url = inner_url
         self.root.kids = [frame]
         frame.kids = [bar, page]
-        page.kids = [compose]
+        page.kids = [compose, inner]
 
 
 def a11y_bus():

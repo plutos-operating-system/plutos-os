@@ -672,6 +672,8 @@ fn build_nodes<R: AtspiRead>(
                 let inside = match doc {
                     Some(Doc::Open(p)) => {
                         node.site = Some(p.site.as_str().to_string());
+                        // An untitled page is named after its address.
+                        node.name = doc_name(&node.name, &p.site);
                         open_hosts
                             .push((p.site.host().to_string(), p.site.ascii_host().to_string()));
                         Some(p)
@@ -697,7 +699,14 @@ fn build_nodes<R: AtspiRead>(
                         };
                         None
                     }
-                    Some(Doc::Same) | None => page.clone(),
+                    Some(Doc::Same) => {
+                        // An untitled frame too (most are).
+                        if let Some(p) = &page {
+                            node.name = doc_name(&node.name, &p.site);
+                        }
+                        page.clone()
+                    }
+                    None => page.clone(),
                 };
                 if inside.as_ref().is_some_and(|p| !p.text) {
                     node.value = None;
@@ -873,6 +882,43 @@ fn address_like(s: &str) -> bool {
     }
 }
 
+/// Whether `s` holds an address: a scheme ("data:…", "about:blank", not
+/// "Re: lunch" or "10:30"), a `://`, or a host with a path, query or
+/// fragment ("mail.example.com/inbox?x", as Chromium writes a tab).
+fn url_like(s: &str) -> bool {
+    if s.contains("://") {
+        return true;
+    }
+    s.split_whitespace().any(|t| {
+        let scheme = t.split_once(':').is_some_and(|(h, r)| {
+            !r.is_empty()
+                && !r.starts_with(|c: char| c.is_ascii_digit())
+                && h.starts_with(|c: char| c.is_ascii_alphabetic())
+                && h.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        });
+        let path = t.find(['/', '?', '#']).is_some_and(|at| {
+            let host = &t[..at];
+            (host.contains('.') || host.starts_with("localhost"))
+                && host
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        });
+        scheme || path
+    })
+}
+
+/// A document's name, as it may leave the helper: a browser names an
+/// untitled document after its address, which becomes the site's host.
+fn doc_name(name: &str, site: &Site) -> String {
+    // RED: switched off until the next commit.
+    if url_like(name) && name.is_empty() {
+        site.host().to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 /// The browser's own node `n` (the address bar, a tooltip) never carries a
 /// page's address: a value that looks like one becomes the host of the
 /// open page it starts with (`open`: each host as shown and as the network
@@ -910,7 +956,8 @@ fn chrome_address(n: &mut Node, open: &[(String, String)]) {
     let goes = |s: &str| {
         let lower = s.to_lowercase();
         (address_like(s) && host_of(s).is_some())
-            || s.contains("://")
+            // RED: switched off until the next commit.
+            || (url_like(s) && s.contains("://"))
             || open.iter().any(|(shown, ascii)| {
                 [shown, ascii]
                     .iter()

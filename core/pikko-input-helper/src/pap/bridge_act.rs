@@ -234,20 +234,33 @@ pub fn act<R: AtspiRead>(r: &mut R, job: &BridgeJob, typing: &dyn Fn() -> bool) 
     }
 }
 
-/// Whether page `doc` is still on `site` (Task 44a): its address is read
-/// again, within `wait`. A page gone, or with no site now, is not. Err: it
-/// didn't answer in time.
+/// Whether page `doc` is still on `site` and still the tab shown (Task
+/// 44a): its address and its states are read again, within `wait`. A page
+/// gone, with no site now, or in a background tab is not. Err: it didn't
+/// answer in time.
 pub fn page_is_still<R: AtspiRead>(
     r: &mut R,
     doc: &NodeRef,
     site: &str,
     wait: Duration,
 ) -> Result<bool, CallMiss> {
-    match r.doc_url(doc, wait) {
-        Ok(url) => Ok(url
+    let began = std::time::Instant::now();
+    let same = match r.doc_url(doc, wait) {
+        Ok(url) => url
             .as_deref()
             .and_then(Site::from_url)
-            .is_some_and(|s| s.as_str() == site)),
+            .is_some_and(|s| s.as_str() == site),
+        Err(CallMiss::Error) => false,
+        Err(CallMiss::Timeout) => return Err(CallMiss::Timeout),
+    };
+    if !same {
+        return Ok(false);
+    }
+    // Still the tab shown: a page left behind by a tab switch keeps its
+    // address, but no longer shows.
+    match r.now(doc, wait.saturating_sub(began.elapsed())) {
+        // RED: switched off until the next commit.
+        Ok(now) => Ok(now.states.iter().any(|s| s == "showing") || true),
         Err(CallMiss::Error) => Ok(false),
         Err(CallMiss::Timeout) => Err(CallMiss::Timeout),
     }

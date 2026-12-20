@@ -564,6 +564,134 @@ fn a_browser_whose_page_isnt_found_shows_no_address() {
     );
 }
 
+/// `json` with each document named after its address, as Firefox names an
+/// untitled one.
+fn named_after_address(json: &str) -> String {
+    fn walk(v: &mut Value) {
+        if let Some(url) = v.get("doc_url").and_then(Value::as_str).map(str::to_string) {
+            v["name"] = json!(url);
+        }
+        if let Some(kids) = v.get_mut("children").and_then(Value::as_array_mut) {
+            kids.iter_mut().for_each(walk);
+        }
+    }
+    let mut v: Value = serde_json::from_str(json).unwrap();
+    walk(&mut v["apps"][0]["root"]);
+    v.to_string()
+}
+
+#[test]
+fn a_document_named_after_its_address_shows_only_its_site() {
+    // An untitled page, and an untitled frame of the same site in it.
+    let json = named_after_address(&browser(
+        Some(ADDRESS),
+        Some("https://mail.example.com/frame/7?token=SECRET#x"),
+    ));
+    let nodes = read(&json, Some(&sites(&[(MAIL, YES)])));
+    assert!(
+        has_name(&nodes, "Win a prize"),
+        "the same-site frame is read"
+    );
+    let all = strings(&nodes);
+    assert!(
+        !all.iter()
+            .any(|s| s.contains("token=SECRET") || s.contains("/frame/") || s.contains("/inbox/")),
+        "{all:?}"
+    );
+    assert_eq!(page(&nodes).name, "mail.example.com");
+    // A name that only looks like one's own title stays.
+    let titled = read(&browser(Some(ADDRESS), None), Some(&sites(&[(MAIL, YES)])));
+    assert_eq!(page(&titled).name, TITLE);
+}
+
+#[test]
+fn a_tab_holding_a_no_site_address_loses_it() {
+    // A page with no site whose tab and window are named after its address,
+    // with and without a scheme (Chromium writes none).
+    for label in [
+        "mail.example.com/inbox/42?token=SECRET",
+        "http://mail.example.com/inbox/42?token=SECRET",
+    ] {
+        let mut v: Value = serde_json::from_str(&browser_at(
+            Some("http://mail.example.com/inbox/42?token=SECRET"),
+            label,
+            None,
+            true,
+        ))
+        .unwrap();
+        let frame = &mut v["apps"][0]["root"]["children"][0];
+        frame["name"] = json!(format!("{label} - Chromium"));
+        frame["children"][0]["children"][0]["name"] = json!(label);
+        let nodes = read(&v.to_string(), Some(&sites(&[(MAIL, YES)])));
+        let all = strings(&nodes);
+        assert!(
+            !all.iter().any(|s| s.contains("token=SECRET")),
+            "{label}: {all:?}"
+        );
+    }
+    // Plain words with a colon or a slash are not addresses.
+    let mut v: Value = serde_json::from_str(&browser(Some(ADDRESS), None)).unwrap();
+    v["apps"][0]["root"]["children"][0]["children"][0]["children"][0]["name"] =
+        json!("Re: Q1/Q2 plans at 10:30");
+    let nodes = read(&v.to_string(), Some(&sites(&[(MAIL, YES)])));
+    assert!(has_name(&nodes, "Re: Q1/Q2 plans at 10:30"));
+}
+
+#[test]
+fn keys_go_only_to_a_browser_control_when_no_page_is_found() {
+    // An Epiphany-like window: its page is drawn in a web view whose tree is
+    // elsewhere. With the focus there, keys would land on a site nobody has
+    // placed.
+    let windows = [firefox_window()];
+    let window_of = |id: u64| (id == 2).then_some(5u32);
+    let verdict = |focus: u64| {
+        site_refusal(
+            &windows,
+            None,
+            &[&sent_without_page(focus)],
+            &window_of,
+            Some(&sites(&[])),
+            &scope,
+        )
+    };
+    assert_eq!(verdict(7), SiteVerdict::Refuse(UNKNOWN_SITE_WORDS));
+    assert_eq!(verdict(2), SiteVerdict::Refuse(UNKNOWN_SITE_WORDS));
+    assert_eq!(verdict(5), SiteVerdict::Fine, "the address bar");
+    // A click on the web view is refused too; on the address bar, fine.
+    let click = |p: Point| {
+        site_refusal(
+            &windows,
+            Some(p),
+            &[&sent_without_page(5)],
+            &window_of,
+            Some(&sites(&[])),
+            &scope,
+        )
+    };
+    assert_eq!(
+        click(Point { x: 300.0, y: 200.0 }),
+        SiteVerdict::Refuse(UNKNOWN_SITE_WORDS)
+    );
+    assert_eq!(click(Point { x: 105.0, y: 55.0 }), SiteVerdict::Fine);
+}
+
+#[test]
+fn a_tab_switch_is_caught_before_raw_input() {
+    // The page judged still has its address, but is a background tab now:
+    // the input would land on another tab's site.
+    let mut reader = FixtureAtspi::from_json(&browser(Some(ADDRESS), None)).expect("fixture");
+    let doc = reader.find("document web", TITLE).unwrap();
+    assert_eq!(
+        page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)),
+        Ok(true)
+    );
+    reader.edit(&doc, false, |raw| raw.states.retain(|s| s != "showing"));
+    assert_eq!(
+        page_is_still(&mut reader, &doc, MAIL, Duration::from_millis(300)),
+        Ok(false)
+    );
+}
+
 // ---- the desktop tree ---------------------------------------------------------
 
 fn desktop_read(d: &mut Desktop, json: &str) -> (Mirror, Vec<Vec<u8>>) {
@@ -697,7 +825,7 @@ fn sent_without_page(focus: u64) -> Mirror {
         },
         Node {
             key: Some(format!("window.{FIREFOX}")),
-            children: vec![5],
+            children: vec![5, 7],
             bounds: Some(RectI {
                 x: 100,
                 y: 50,
@@ -715,6 +843,16 @@ fn sent_without_page(focus: u64) -> Mirror {
                 h: 20,
             }),
             ..Node::new(5, Role::TextInput)
+        },
+        // The web view the page is drawn in (its tree is elsewhere).
+        Node {
+            bounds: Some(RectI {
+                x: 100,
+                y: 70,
+                w: 480,
+                h: 340,
+            }),
+            ..Node::new(7, Role::GenericContainer)
         },
     ];
     Mirror::from_tree(1, 1, nodes, Some(focus))

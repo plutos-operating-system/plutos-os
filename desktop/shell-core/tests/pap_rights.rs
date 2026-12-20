@@ -500,3 +500,29 @@ fn settings_changes_a_site_through_the_shell_alone() {
     let mut d = table(parse("not toml ["));
     assert_eq!(d.set_site_rights(MAIL_SITE, Rights::SEE), Err(DAMAGED));
 }
+
+#[test]
+fn the_looking_dot_names_any_site_a_site_can_be() {
+    use pikko_shell_core::pap_rights::reading_list_with_sites;
+    let list = reading_list_with_sites(
+        [
+            ("firefox", "Firefox", Some("bücher.de")),
+            ("chromium", "Chromium", Some("localhost:8080")),
+            ("org.gnome.Epiphany", "Web", Some("xn--pple-43d.com")),
+            ("brave-browser", "Brave", Some("mail.example.com/inbox?x")),
+            ("vivaldi-stable", "Vivaldi", Some("a b")),
+        ],
+        &NeverShow::default(),
+    );
+    let sites: Vec<Option<&str>> = list.iter().map(|a| a.site.as_deref()).collect();
+    assert_eq!(
+        sites,
+        vec![
+            Some("bücher.de"),
+            Some("localhost:8080"),
+            Some("xn--pple-43d.com"),
+            None,
+            None
+        ]
+    );
+}

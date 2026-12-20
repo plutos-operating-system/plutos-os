@@ -470,14 +470,17 @@ pub struct ReadingApp {
 /// The longest site the looking dot names (a host and a port).
 pub const MAX_READING_SITE: usize = 260;
 
-/// A site as the looking dot names it: a host and maybe a port, ASCII,
-/// nothing else (agentd sends it as the browser reported it).
+/// A site as the looking dot names it: a host (in any alphabet `Site`
+/// allows) and maybe a port, nothing else (agentd sends it as the browser
+/// reported it).
 fn reading_site(site: &str) -> Option<String> {
-    let ok = !site.is_empty()
-        && site.len() <= MAX_READING_SITE
-        && site
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'));
+    // Exactly the host (and port) of a site in its one form.
+    // RED: switched off until the next commit.
+    let ok = site.len() <= MAX_READING_SITE
+        && site.is_ascii()
+        && ["https://", "http://"].iter().any(|scheme| {
+            Site::parse(&format!("{scheme}{site}")).is_some_and(|s| s.host() == site)
+        });
     ok.then(|| site.to_string())
 }
 

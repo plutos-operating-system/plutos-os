@@ -1431,7 +1431,13 @@ impl Session {
         match self.read_tree(deps).await {
             Ok(true) => {}
             Ok(false) => return Ok(()),
-            Err(HelperError::Failed(w)) if w == CANT_READ_SCREEN => return Ok(()),
+            // The read failed: nobody knows the browsers' pages now, so
+            // every browser window of the last read is blacked out (as the
+            // step after a failed first read hides every browser).
+            Err(HelperError::Failed(w)) if w == CANT_READ_SCREEN => {
+                self.black_out_browsers();
+                return Ok(());
+            }
             Err(e) => return Err(e),
         }
         let gated = deps
@@ -1449,6 +1455,33 @@ impl Session {
             });
         }
         Ok(())
+    }
+
+    /// Every browser window of the last tree read: hidden and blacked out.
+    fn black_out_browsers(&mut self) {
+        let Some(root) = self.text.mirror.root() else {
+            return;
+        };
+        for w in root
+            .children
+            .iter()
+            .filter_map(|c| self.text.mirror.node(*c))
+        {
+            let Some(app) = w.key.as_deref().and_then(|k| k.strip_prefix("window.")) else {
+                continue;
+            };
+            if !pap_tree::is_browser(app) {
+                continue;
+            }
+            if !self.text.hidden_apps.iter().any(|a| a == app) {
+                self.text.hidden_apps.push(app.to_string());
+            }
+            if let Some(b) = w.bounds
+                && !self.text.blackout.contains(&b)
+            {
+                self.text.blackout.push(b);
+            }
+        }
     }
 
     /// True when the element's middle is in a window a picture blacks out.
