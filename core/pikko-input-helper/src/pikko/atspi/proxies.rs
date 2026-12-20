@@ -69,6 +69,11 @@ const WRAPPED_CHILDREN: usize = 8;
 const IFACE_PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// `Component.GetExtents` coord type WINDOW.
 const COORD_WINDOW: u32 = 1;
+/// Coord type SCREEN, for the hit test: Firefox answers
+/// `GetAccessibleAtPoint` in WINDOW coordinates with the document alone, in
+/// SCREEN ones with what is really there (seen on 153 ESR, Task 44f).
+/// Extents and point are asked in the same frame.
+const COORD_SCREEN: u32 = 0;
 /// At most this much of a button's visible text is read (Task 44f).
 const MAX_SHOWN_CHARS: i32 = 512;
 
@@ -1319,7 +1324,7 @@ impl AtspiRead for ZbusAtspi {
             (n.bus.as_str(), n.path.as_str()),
             IFACE_COMPONENT,
             "GetExtents",
-            &(COORD_WINDOW,),
+            &(COORD_SCREEN,),
             wait,
         ))?;
         Ok(m.body()
@@ -1347,7 +1352,7 @@ impl AtspiRead for ZbusAtspi {
             (n.bus.as_str(), n.path.as_str()),
             IFACE_COMPONENT,
             "GetAccessibleAtPoint",
-            &(x, y, COORD_WINDOW),
+            &(x, y, COORD_SCREEN),
             wait,
         ))?;
         let (bus, path): (String, OwnedObjectPath) =
