@@ -8,6 +8,6 @@
   {"tool": "computer__node__act", "args": {"node_name": "Express", "role": "radio button", "action": "press"}},
   {"tool": "computer__node__act", "args": {"node_name": "Leave at the door", "role": "check box", "action": "press"}},
   {"tool": "computer__node__act", "args": {"node_name": "Save address", "role": "button", "action": "press"}},
-  {"tool": "computer__screen__look", "repeat": 10, "until": "Address saved"},
+  {"tool": "computer__screen__look", "repeat": 8, "until": "Address saved"},
   {"tool": "computer__session__done", "args": {"summary": "I filled in the delivery address and saved it."}}
 ]

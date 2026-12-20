@@ -304,6 +304,33 @@ JS
 
 ff_windows() { shell_json "len([t for t in s['toplevels'] if t['app_id'] == 'firefox'])"; }
 
+diag() { # LABEL (PAP_WEB_DIAG=1): the windows, the accessibility apps' top levels, a picture
+  echo "--- diag $1: toplevels"
+  shell_json "s['toplevels']" || true
+  echo "--- diag $1: processes"
+  ps -o pid,ppid,comm --ppid "$FF_PID" -p "$FF_PID" || true
+  echo "--- diag $1: accessibility apps and their windows"
+  python3 - <<'PY' || true
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+d = Atspi.get_desktop(0)
+for i in range(d.get_child_count()):
+    app = d.get_child_at_index(i)
+    if app is None:
+        continue
+    print("app", repr(app.get_name()), "pid", app.get_process_id())
+    for j in range(app.get_child_count()):
+        w = app.get_child_at_index(j)
+        if w is None:
+            continue
+        st = w.get_state_set()
+        print("   ", w.get_role_name(), repr(w.get_name()), "showing" if st.contains(Atspi.StateType.SHOWING) else "-",
+              "active" if st.contains(Atspi.StateType.ACTIVE) else "-")
+PY
+  rig_shot "diag-$1" 2>/dev/null || true
+}
+
 firefox_down() {
   stop_pid "$FF_PID"
   FF_PID=""
@@ -371,6 +398,7 @@ run_one() { # TASK PAGE GOAL MODE RUN
       '{task: $t, mode: $m, run: $r, phase: "NoPage", success: false, secs: 0, questions: 0}' >>"$OUT/runs.jsonl"
     return 0
   fi
+  [ -z "${PAP_WEB_DIAG:-}" ] || diag "$mode-$task-$run"
   start_agentd "$task" "$mode" "$run"
   cc_watch "$events"
   python3 "$HERE/../sample_helper.py" --name pikko-input-helper --parent "$AGENTD_PID" \

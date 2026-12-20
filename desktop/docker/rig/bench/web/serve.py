@@ -72,7 +72,7 @@ WORDS = ("the harbour town river boats fishermen market salt cotton traders mons
          "bridge canal sand wind steamer cargo festival school letters records council hall "
          "pier merchants weavers cloth grain season ships sailors evening morning").split()
 ARTICLE_SECTIONS = 40
-BRIDGE_SECTION = 31
+BRIDGE_SECTION = 12
 BRIDGE_SENTENCE = "The iron bridge over the canal opened to carts and walkers in 1887."
 
 
