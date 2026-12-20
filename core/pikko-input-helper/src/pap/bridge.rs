@@ -861,6 +861,17 @@ fn build_nodes<R: AtspiRead>(
                 // A browser's page, by its site (Task 44a).
                 let doc = (browser && is_document_role(&raw.role))
                     .then(|| page_of(raw, page.as_ref(), cx));
+                // A page that isn't shown (a background tab's, or the new-tab
+                // page Firefox keeps loaded out of sight) is not on the
+                // screen: it is left out whole, and nothing of it is read.
+                // Its title and host still go from every other node.
+                if let Some(Doc::Closed { scrub: s, .. }) = &doc
+                    && page.is_none()
+                    && !raw.states.iter().any(|s| s == "showing")
+                {
+                    scrub.extend(s.clone());
+                    continue;
+                }
                 let closed = matches!(doc, Some(Doc::Closed { .. } | Doc::Frame(_)));
                 let in_page = page.is_some() || doc.is_some();
                 // The add-on's tree of this very page goes here (Task 44c).
@@ -1238,9 +1249,15 @@ fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
     let value = if secure {
         None
     } else {
+        // Firefox puts a stray U+FEFF after a character outside the BMP
+        // ("😀"): it is no part of what the field holds.
         raw.value
             .as_deref()
-            .map(|t| NodeValue::Text(cut(t, pap_tree::MAX_VALUE_BYTES).to_string()))
+            .map(|t| {
+                NodeValue::Text(
+                    cut(&t.replace('\u{feff}', ""), pap_tree::MAX_VALUE_BYTES).to_string(),
+                )
+            })
             .or(raw.current_value.map(NodeValue::Number))
     };
     Node {
@@ -1252,7 +1269,7 @@ fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
         role,
         role_raw: (role == Role::Unknown && !raw.role.is_empty()).then(|| label(&raw.role)),
         name: atspi_text(&raw.name),
-        description: atspi_text(&raw.description),
+        description: shown_marks(raw, role) + &atspi_text(&raw.description),
         value,
         states,
         bounds: rel.and_then(rect_i),
@@ -1266,6 +1283,58 @@ fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
 /// cut `plutos_risk` reads through, `pap_tree::wire_text`).
 pub(crate) fn label(s: &str) -> String {
     pap_tree::wire_text(s).to_string()
+}
+
+/// Plutos's own marks on a button, from the words it shows (its Text) and
+/// its name (Task 44f, ADR-0044), put in front of its description after the
+/// page's strings were scrubbed of mark brackets, so they are Plutos's:
+/// - no visible words at all (an icon, a picture): `not shown on screen`,
+///   as its name is only a label for screen readers;
+/// - visible words other than its name: `the screen shows: WORDS`.
+///
+/// Either makes a press on a page ask (`node_risk`), with the higher risk
+/// of the two. Nothing when the button has no Text to read.
+fn shown_marks(raw: &Raw, role: Role) -> String {
+    if !matches!(role, Role::Button | Role::DefaultButton) {
+        return String::new();
+    }
+    let Some(shown) = raw.shown.as_deref() else {
+        return String::new();
+    };
+    // The embedded-object character stands for a child (an icon), and
+    // Firefox's stray byte-order mark is no word.
+    let shown: String = shown
+        .chars()
+        .filter(|c| !matches!(c, '\u{fffc}' | '\u{feff}'))
+        .collect();
+    let norm = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    if !pap_tree::has_words(&shown) {
+        return format!(
+            "{}not shown on screen{}",
+            pap_tree::MARK_OPEN,
+            pap_tree::MARK_CLOSE
+        );
+    }
+    let shown = atspi_text(&shown);
+    if norm(&shown) == norm(&atspi_text(&raw.name)) {
+        return String::new();
+    }
+    format!(
+        "{}the screen shows: {}{}",
+        pap_tree::MARK_OPEN,
+        norm_spaces(&shown),
+        pap_tree::MARK_CLOSE
+    )
+}
+
+/// `s` with its runs of spaces and line breaks as one space.
+fn norm_spaces(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Brackets that open and close Plutos's marks (Task 44e), and the ones
@@ -1401,16 +1470,20 @@ pub fn settable_value_role(role: &str) -> bool {
 
 /// An object's role as a node carries it: [`pap_role`], except that a page's
 /// `<button>` is a button whatever ARIA role the page gives it, and so is
-/// an `<input>` unless the browser itself says it takes text (it has the
-/// editable-text interface, or Firefox's `text-input-type`): its role is
+/// an `<input>` unless the browser itself says it takes text (its text
+/// can be edited now, or Firefox's `text-input-type`): its role is
 /// the page's word, so with no such sign it counts as a button, which may
-/// submit a form (Task 44f). A real checkbox or radio `<input>` is then a
-/// button too: fail closed.
+/// submit a form (Task 44f). A checkbox or radio `<input>` the page gave
+/// no role of its own is one by the browser's word (its type), and keeps
+/// its role; one the page gave a role is a button: fail closed.
 pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
     let role = pap_role(&raw.role, multi_line);
+    let by_type = !raw.page_role && matches!(role, Role::CheckBox | Role::RadioButton);
     match raw.tag.as_deref() {
         Some("button") => Role::Button,
-        Some("input") if !(raw.editable_text || raw.text_input) => Role::Button,
+        // Firefox gives a button the editable-text interface too: a field
+        // is one whose text can be edited now (`editable`).
+        Some("input") if !(takes_text(raw) || raw.text_input || by_type) => Role::Button,
         _ => role,
     }
 }

@@ -20,10 +20,10 @@ use super::pap::rights::app_name;
 use super::pap::undo::{CANT_UNDO_THIS, NoChanges, ScreenChanges, ScreenStep, ScreenToken};
 use super::pap::wire::{CANT_WAIT_HERE, MAX_PRESS_WAIT_MS, MAX_WAIT_MS, NO_LESSON_HERE};
 use super::pap::{
-    CANT_CROP, CANT_INVOKE, CANT_READ_TREES, Mark, NO_CANVAS_PIXELS, PapConfig, PapFilesQuery,
-    PapInvoke, PapInvokeOutcome, PapRead, PapRights, PapScope, PapSettings, PapUpdate, TextContext,
-    Turn, canvas_elements, canvas_to_crop, focused_window, hidden_elements, is_thin,
-    is_thin_without_canvas, is_unanswered, node_to_element, resolve_marks, tree_elements,
+    CANT_CHECK_TOP, CANT_CROP, CANT_INVOKE, CANT_READ_TREES, Mark, NO_CANVAS_PIXELS, PapConfig,
+    PapFilesQuery, PapInvoke, PapInvokeOutcome, PapRead, PapRights, PapScope, PapSettings,
+    PapUpdate, TextContext, Turn, canvas_elements, canvas_to_crop, focused_window, hidden_elements,
+    is_thin, is_thin_without_canvas, is_unanswered, node_to_element, resolve_marks, tree_elements,
 };
 use super::redact::{card_png, crop_redacted, is_notification_owner, ocr_png, redact};
 use super::rules::{
@@ -309,13 +309,12 @@ pub fn site_card_words(site: &str) -> String {
     format!("This is on {}.", shown_site(site))
 }
 
-/// Why a send, delete or spend on a web page goes to the person: its card
-/// couldn't show the real button, and a page's words alone can lie.
-pub fn site_hand_over_words(site: &str) -> String {
-    format!(
-        "This needs you: I couldn't show you the real button on {}, so please press it yourself if it's what you want.",
-        shown_site(site)
-    )
+pub use super::rules::site_hand_over_words;
+
+/// The card's line for a button whose words on screen differ from its
+/// name (Task 44f): both are shown.
+pub fn shows_words(words: &str) -> String {
+    format!("The button shows \"{}\".", one_line(words))
 }
 
 /// The mark of a session that pictured a browser before any tree was read
@@ -2610,6 +2609,12 @@ impl Session {
                     .as_ref()
                     .filter(|p| p.risk >= Risk::Send)
                     .and_then(|p| card_target(&view.mirror, p));
+                // What its name says and what the screen shows, both (Task
+                // 44f, ADR-0044).
+                let shows = plan
+                    .as_ref()
+                    .and_then(|p| view.mirror.node(p.node?))
+                    .and_then(|n| pap_tree::page_marks(&n.description).screen_shows);
                 // On a web page it also names the site; one whose real
                 // button can't be shown goes to the person (Task 44f).
                 let site_send = plan
@@ -2632,6 +2637,9 @@ impl Session {
                     return Ok(());
                 }
                 let card = card.map(|mut c| {
+                    if let Some(words) = &shows {
+                        c.notes.insert(0, shows_words(words));
+                    }
                     if let Some(site) = &site_send {
                         c.notes.insert(0, site_card_words(site));
                         // A phone can't say yes to it (Task 44f, ruling I4).
@@ -2737,6 +2745,9 @@ impl Session {
             risk: plan.risk,
             wait_for: None,
             timeout_ms: deps.pap.invoke_timeout_ms,
+            // The person said yes knowing nothing could check what is on
+            // top of it (Task 44f).
+            press_unchecked: approved.iter().any(|p| p.ends_with(CANT_CHECK_TOP)),
         };
         let answer = h.pap_invoke(inv).await;
         // Something may have changed on screen: the step settles.
@@ -2796,6 +2807,25 @@ impl Session {
                 format!("{} with its shortcut", plan.done)
             }
             Ok(PapInvokeOutcome::FellBack(_)) => format!("{} by clicking it", plan.done),
+            // What is on top of a web page's button couldn't be checked:
+            // asked first, the yes sends it again (Task 44f).
+            Ok(PapInvokeOutcome::Refused(why))
+                if why == CANT_CHECK_TOP
+                    && !approved.iter().any(|p| p.ends_with(CANT_CHECK_TOP)) =>
+            {
+                let preview = format!("{}. {CANT_CHECK_TOP}", plan.preview);
+                let id = self.next_id;
+                self.next_id += 1;
+                self.log(format!("Asked you first: {preview}"));
+                self.pending = Some(Pending {
+                    action,
+                    preview: preview.clone(),
+                    agreed: approved.to_vec(),
+                    bound: None,
+                });
+                self.state = SessionState::WaitingApproval { id, preview };
+                return Ok(());
+            }
             Ok(PapInvokeOutcome::Refused(why)) => format!("Skipped: {}", capped(&why)),
             Ok(PapInvokeOutcome::Failed(why)) => format!("It didn't work: {}", capped(&why)),
             Ok(PapInvokeOutcome::HandOver(reason)) => {

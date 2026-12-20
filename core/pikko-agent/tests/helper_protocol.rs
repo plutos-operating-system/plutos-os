@@ -1155,6 +1155,7 @@ async fn pap_config_round_trips_and_is_recorded() {
         thin_min_nodes: 7,
         tile_px: 32,
         lesson: false,
+        browser_addon: false,
     };
     remote.pap_config(c.clone()).await.unwrap();
     assert_eq!(fake.pap_configs(), vec![c]);
@@ -1167,6 +1168,7 @@ async fn pap_config_round_trips_and_is_recorded() {
             thin_min_nodes: 5,
             tile_px: 64,
             lesson: false,
+            browser_addon: false,
         },
         "the [pap] defaults"
     );
@@ -1316,6 +1318,7 @@ async fn pap_invoke_round_trips_and_is_recorded() {
         risk: pap_tree::Risk::Change,
         wait_for: Some("settled 150".into()),
         timeout_ms: 2000,
+        press_unchecked: false,
     };
     // With nothing scripted, the fake answers done.
     assert_eq!(
@@ -1356,6 +1359,7 @@ async fn pap_invoke_round_trips_and_is_recorded() {
                 risk: pap_tree::Risk::Send,
                 wait_for: None,
                 timeout_ms: 2000,
+                press_unchecked: false,
             },
         },
     })
@@ -1398,6 +1402,7 @@ async fn old_helper_says_it_cant_use_named_actions() {
         risk: pap_tree::Risk::Read,
         wait_for: None,
         timeout_ms: 2000,
+        press_unchecked: false,
     };
     assert_eq!(
         remote.pap_invoke(inv).await,
@@ -1439,6 +1444,7 @@ async fn agentd_waits_for_an_invoke_past_the_helpers_last_input() {
         risk: pap_tree::Risk::Read,
         wait_for: None,
         timeout_ms: 2000,
+        press_unchecked: false,
     };
     assert_eq!(remote.pap_invoke(inv).await, Ok(PapInvokeOutcome::Gone));
     assert!(

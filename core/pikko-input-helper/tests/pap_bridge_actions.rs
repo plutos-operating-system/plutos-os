@@ -369,6 +369,7 @@ fn inv(seen: &Mirror, node: &Node, action: &str, params: Value, risk: Risk) -> P
         risk,
         wait_for: None,
         timeout_ms: 2000,
+        press_unchecked: false,
     }
 }
 
@@ -980,6 +981,7 @@ async fn password_shown_as_text_stays_secure() {
         page: None,
         call: pap::bridge_act::Call::SetText("x".into()),
         wait: Duration::from_secs(2),
+        unchecked_ok: false,
     };
     assert_eq!(act(w.bus().reader_mut(), &job, &|| false), BusDone::Secure);
     assert!(w.acted().is_empty());
@@ -1253,10 +1255,11 @@ async fn a_button_element_is_a_button_whatever_role_it_claims() {
 #[tokio::test]
 async fn an_input_is_a_field_only_by_the_browsers_word() {
     let w = World::mail();
-    // A submit claiming to be a checkbox: a button.
+    // A submit claiming to be a checkbox (by the page's role): a button.
     w.edit(SEND, false, |raw| {
         raw.role = "check box".into();
         raw.tag = Some("input".into());
+        raw.page_role = true;
     });
     // A text input, by Firefox's attribute: as its role says.
     w.edit(SAVE, false, |raw| {
@@ -1273,4 +1276,67 @@ async fn an_input_is_a_field_only_by_the_browsers_word() {
     assert_eq!(named(&seen, "Send").role, Role::Button);
     assert_eq!(named(&seen, "Save draft").role, Role::TextInput);
     assert_eq!(named(&seen, "To").role, Role::TextInput);
+}
+
+/// Firefox puts a stray U+FEFF after a character outside the BMP in a
+/// field's text: the value Plutos holds is what the field holds.
+#[test]
+fn a_value_holds_no_stray_byte_order_mark() {
+    let w = World::mail();
+    w.edit(TO, false, |raw| {
+        raw.value = Some("Héllo 😀\u{feff} wörld".into());
+    });
+    let seen = w.read();
+    assert_eq!(named(&seen, "To").value_text(), Some("Héllo 😀 wörld"));
+}
+
+/// A checkbox or radio `<input>` the page gave no role of its own is one by
+/// its type, the browser's word: Firefox's check boxes and radio buttons are
+/// read as they are, not as buttons. The page's own role still makes one a
+/// button.
+#[tokio::test]
+async fn a_browsers_own_check_box_and_radio_button_keep_their_roles() {
+    let w = World::mail();
+    w.edit(SEND, false, |raw| {
+        raw.role = "check box".into();
+        raw.tag = Some("input".into());
+    });
+    w.edit(BOLD, false, |raw| {
+        raw.role = "radio button".into();
+        raw.tag = Some("input".into());
+    });
+    let seen = w.read();
+    assert_eq!(named(&seen, "Send").role, Role::CheckBox);
+    assert_eq!(named(&seen, "Bold").role, Role::RadioButton);
+    w.edit(BOLD, true, |raw| raw.page_role = true);
+    assert_eq!(named(&w.read(), "Bold").role, Role::Button);
+}
+
+/// What a button shows is compared with its name (Task 44f, ADR-0044): an
+/// icon-only one gets "not shown on screen", one showing other words gets
+/// "the screen shows", and one showing its name gets nothing.
+#[test]
+fn a_buttons_shown_words_are_compared_with_its_name() {
+    let w = World::mail();
+    w.edit(SEND, false, |raw| raw.shown = Some("\u{fffc}".into()));
+    w.edit(SAVE, false, |raw| {
+        raw.shown = Some("Delete  everything".into())
+    });
+    w.edit(BOLD, false, |raw| raw.shown = Some("bold".into()));
+    let seen = w.read();
+    assert!(
+        named(&seen, "Send")
+            .description
+            .starts_with("\u{27e6}not shown on screen\u{27e7}"),
+        "{:?}",
+        named(&seen, "Send").description
+    );
+    assert!(
+        named(&seen, "Save draft")
+            .description
+            .starts_with("\u{27e6}the screen shows: Delete everything\u{27e7}"),
+        "{:?}",
+        named(&seen, "Save draft").description
+    );
+    assert!(!named(&seen, "Bold").description.contains('\u{27e6}'));
 }

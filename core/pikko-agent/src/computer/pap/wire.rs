@@ -112,6 +112,12 @@ pub struct PapConfig {
     /// before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lesson: bool,
+    /// `[pap] browser_addon` (ADR-0043): the helper opens the browser
+    /// add-on's socket only with it on; off (the default), web pages are
+    /// read through the accessibility bridge. Left out when false, so an
+    /// older agentd's line reads as off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser_addon: bool,
 }
 
 impl Default for PapConfig {
@@ -124,6 +130,7 @@ impl Default for PapConfig {
             thin_min_nodes: 5,
             tile_px: 64,
             lesson: false,
+            browser_addon: false,
         }
     }
 }
@@ -144,6 +151,15 @@ pub const NO_LESSON_HERE: &str =
 /// What the helper answers when the node, its verb or its risk is no
 /// longer what was judged in the tree `pap_seq` names.
 pub const CHANGED: &str = "It changed since you saw it, so I didn't do it.";
+
+/// What the helper answers when something else is on top of a web page's
+/// button where it would be pressed (Task 44f): it is never pressed through.
+pub const COVERED: &str = "Something else on the page is on top of it, so I didn't press it.";
+
+/// What the helper answers when it couldn't check what is on top of a web
+/// page's button before a press (Task 44f): agentd then asks first, and
+/// a yes sends the press again with `press_unchecked`.
+pub const CANT_CHECK_TOP: &str = "I couldn't check that nothing on the page is on top of it.";
 
 /// What the helper answers when the app itself was asked and said no. Every
 /// other [`PapInvokeOutcome::Refused`] is the helper's (or the compositor's)
@@ -186,6 +202,11 @@ pub struct PapInvoke {
     #[serde(default)]
     pub wait_for: Option<String>,
     pub timeout_ms: u32,
+    /// The person said yes to pressing a web page's button though nothing
+    /// could check what is on top of it ([`CANT_CHECK_TOP`]). Left off the
+    /// wire when false, so the pinned shape stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub press_unchecked: bool,
 }
 
 /// What came of a [`PapInvoke`].

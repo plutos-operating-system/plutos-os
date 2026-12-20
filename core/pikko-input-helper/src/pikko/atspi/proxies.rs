@@ -35,7 +35,7 @@ use zbus::{Connection, Message, MessageStream, OwnedObjectPath, OwnedVariant, Va
 
 use super::{
     AtspiApp, AtspiRead, CallMiss, Changes, Fresh, NodeRef, Raw, SecureMemory, is_document_role,
-    may_read_text,
+    may_read_text, reads_words, words_of,
 };
 
 pub const CALL_TIMEOUT: Duration = Duration::from_millis(300);
@@ -69,6 +69,13 @@ const WRAPPED_CHILDREN: usize = 8;
 const IFACE_PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// `Component.GetExtents` coord type WINDOW.
 const COORD_WINDOW: u32 = 1;
+/// Coord type SCREEN, for the hit test: Firefox answers
+/// `GetAccessibleAtPoint` in WINDOW coordinates with the document alone, in
+/// SCREEN ones with what is really there (seen on 153 ESR, Task 44f).
+/// Extents and point are asked in the same frame.
+const COORD_SCREEN: u32 = 0;
+/// At most this much of a button's visible text is read (Task 44f).
+const MAX_SHOWN_CHARS: i32 = 512;
 
 /// AT-SPI state bit numbers (`AtspiStateType`) to state names. Only the
 /// ones the helper looks at are named; the rest keep their numbers out.
@@ -416,6 +423,7 @@ mod serde_like {
     body!((&str,));
     body!((&str, &str));
     body!((i32, i32));
+    body!((i32, i32, u32));
     body!((i32, &str, i32));
     body!((i32,));
     body!((&str, &str, zbus::Variant<'_>));
@@ -482,9 +490,10 @@ async fn read_detail(
         tag_of(conn, n),
     );
     raw.description = optional(description)?.unwrap_or_default();
-    let (tag, text_input) = optional(tag)?.unwrap_or_default();
+    let (tag, text_input, page_role) = optional(tag)?.unwrap_or_default();
     raw.tag = tag;
     raw.text_input = text_input;
+    raw.page_role = page_role;
     raw.accessible_id = optional(accessible_id)?.filter(|s| !s.is_empty());
     let interfaces: Vec<String> = optional(interfaces)?
         .and_then(|m| m.body().deserialize().ok())
@@ -501,7 +510,7 @@ async fn read_detail(
     let (actions, value) = tokio::join!(
         async {
             if has(IFACE_ACTION) {
-                Some(call(conn, &n.bus, &n.path, IFACE_ACTION, "GetActions", &()).await)
+                Some(action_names(conn, n).await)
             } else {
                 None
             }
@@ -515,15 +524,39 @@ async fn read_detail(
         },
     );
     if let Some(actions) = actions {
-        raw.actions = optional(actions)?
-            .and_then(|m| m.body().deserialize::<Vec<(String, String, String)>>().ok())
-            .map(|all| all.into_iter().map(|(name, _, _)| name).collect())
-            .unwrap_or_default();
+        raw.actions = optional(actions)?.unwrap_or_default();
     }
     if let Some(value) = value {
         raw.current_value = optional(value)?
             .and_then(|v| f64::try_from(v).ok())
             .filter(|x| x.is_finite());
+    }
+    // A button's own visible text, to compare with its name (Task 44f,
+    // ADR-0044): what a person sees on it.
+    if has(IFACE_TEXT)
+        && matches!(
+            raw.role.as_str(),
+            "push button" | "toggle button" | "button" | "push button menu"
+        )
+    {
+        let count = optional(property(conn, n, IFACE_TEXT, "CharacterCount").await)?
+            .and_then(|v| i32::try_from(v).ok());
+        raw.shown = match count {
+            Some(0) => Some(String::new()),
+            Some(c) if c > 0 => optional(
+                call(
+                    conn,
+                    &n.bus,
+                    &n.path,
+                    IFACE_TEXT,
+                    "GetText",
+                    &(0i32, c.min(MAX_SHOWN_CHARS)),
+                )
+                .await,
+            )?
+            .and_then(|m| m.body().deserialize::<String>().ok()),
+            _ => None,
+        };
     }
     // A text field around a password field (a toolkit may wrap one so) is a
     // password field too: it is marked secure and its text is never asked
@@ -579,13 +612,52 @@ async fn read_detail(
                 None => raw.value = None,
             }
         }
+    } else if has(IFACE_TEXT) && reads_words(&raw.role, &raw.name, &raw.states) {
+        // A paragraph's words (to the end: -1), cut as a field's are.
+        raw.value =
+            optional(call(conn, &n.bus, &n.path, IFACE_TEXT, "GetText", &(0i32, -1i32)).await)?
+                .and_then(|m| m.body().deserialize::<String>().ok())
+                .map(|t| t.chars().take(MAX_TEXT_CHARS as usize).collect::<String>())
+                .as_deref()
+                .and_then(words_of);
     }
     Some(())
 }
 
+/// The object's action names. `Action.GetActions` should give each
+/// action's name, but Firefox answers `;;` for every field there (seen with
+/// Firefox 153 ESR: one action, `(";;", ";;", ";;")`, while `GetName(0)` is
+/// `press`), so a Firefox button would seem to offer nothing to press: a
+/// name with no letter in it is asked again by its index with
+/// `Action.GetName`. Unknown names map to no verb.
+async fn action_names(conn: &Connection, n: &NodeRef) -> Result<Vec<String>, Miss> {
+    let all: Vec<(String, String, String)> =
+        call(conn, &n.bus, &n.path, IFACE_ACTION, "GetActions", &())
+            .await?
+            .body()
+            .deserialize()
+            .unwrap_or_default();
+    let mut out = Vec::with_capacity(all.len());
+    for (i, (name, _, _)) in all.into_iter().enumerate() {
+        if name.chars().any(char::is_alphabetic) {
+            out.push(name);
+            continue;
+        }
+        let index = i32::try_from(i).unwrap_or(i32::MAX);
+        let plain = match call(conn, &n.bus, &n.path, IFACE_ACTION, "GetName", &(index,)).await {
+            Ok(m) => m.body().deserialize::<String>().unwrap_or_default(),
+            Err(Miss::Timeout) => return Err(Miss::Timeout),
+            Err(Miss::Error) => String::new(),
+        };
+        out.push(plain);
+    }
+    Ok(out)
+}
+
 /// An element's tag from `Accessible.GetAttributes` (`tag`), as a browser
-/// gives it for a page's elements; None when there is none.
-async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool), Miss> {
+/// gives it for a page's elements (None when there is none); whether the
+/// browser says it takes text; and whether the page gave it a role.
+async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool, bool), Miss> {
     let m = call(
         conn,
         &n.bus,
@@ -603,7 +675,9 @@ async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool)
     // Firefox's own word that an `<input>` takes text (its type: text,
     // email, search…), which no ARIA role sets.
     let text_input = attrs.get("text-input-type").is_some_and(|t| !t.is_empty());
-    Ok((tag, text_input))
+    // The page's own `role` attribute (Firefox and Chromium both give it).
+    let page_role = attrs.get("xml-roles").is_some_and(|t| !t.trim().is_empty());
+    Ok((tag, text_input, page_role))
 }
 
 /// A document's address from `Document.GetAttributes`: Firefox names it
@@ -876,16 +950,12 @@ async fn read_now(
     .unwrap_or_default();
     let has = |i: &str| interfaces.iter().any(|x| x == i);
     raw.editable_text = has(IFACE_EDITABLE);
-    let (tag, text_input) = tag_of(conn, n).await.unwrap_or_default();
+    let (tag, text_input, page_role) = tag_of(conn, n).await.unwrap_or_default();
     raw.tag = tag;
     raw.text_input = text_input;
+    raw.page_role = page_role;
     if has(IFACE_ACTION) {
-        raw.actions = call(conn, &n.bus, &n.path, IFACE_ACTION, "GetActions", &())
-            .await?
-            .body()
-            .deserialize::<Vec<(String, String, String)>>()
-            .map(|all| all.into_iter().map(|(name, _, _)| name).collect())
-            .unwrap_or_default();
+        raw.actions = action_names(conn, n).await?;
     }
     if has(IFACE_VALUE) {
         raw.current_value = property(conn, n, IFACE_VALUE, "CurrentValue")
@@ -905,6 +975,25 @@ async fn read_now(
     }
     raw.children.clear();
     Ok(raw)
+}
+
+/// A field's text now (`AtspiRead::text_now`).
+async fn text_now(conn: &Connection, n: &NodeRef) -> Result<Option<String>, CallMiss> {
+    let count = property(conn, n, IFACE_TEXT, "CharacterCount").await?;
+    let count = i32::try_from(count).map_err(|_| CallMiss::Error)?;
+    if count <= 0 {
+        return Ok(Some(String::new()));
+    }
+    let m = call(
+        conn,
+        &n.bus,
+        &n.path,
+        IFACE_TEXT,
+        "GetText",
+        &(0i32, count.min(MAX_TEXT_CHARS)),
+    )
+    .await?;
+    Ok(m.body().deserialize::<String>().ok())
 }
 
 /// The parents of `n`, nearest first (`Accessible.Parent`), up to its app's
@@ -934,7 +1023,7 @@ async fn parents_of(conn: &Connection, n: &NodeRef) -> Result<Vec<NodeRef>, Call
 /// text read alongside a field known as a password in the same batch.
 fn remember_secure(secure: &mut SecureMemory, n: &NodeRef, raw: &mut Raw) {
     secure.check(n, raw);
-    if !may_read_text(&raw.role, &raw.states) {
+    if !(may_read_text(&raw.role, &raw.states) || reads_words(&raw.role, &raw.name, &raw.states)) {
         raw.value = None;
     }
 }
@@ -1228,11 +1317,105 @@ impl AtspiRead for ZbusAtspi {
             .block_on(act_call(&conn, n, IFACE_COMPONENT, "GrabFocus", &(), wait))
     }
 
+    fn extents(&mut self, n: &NodeRef, wait: Duration) -> Result<Option<Rect>, CallMiss> {
+        let conn = self.conn.clone();
+        let m = self.rt.block_on(call_within(
+            &conn,
+            (n.bus.as_str(), n.path.as_str()),
+            IFACE_COMPONENT,
+            "GetExtents",
+            &(COORD_SCREEN,),
+            wait,
+        ))?;
+        Ok(m.body()
+            .deserialize::<(i32, i32, i32, i32)>()
+            .ok()
+            .filter(|(_, _, w, h)| *w > 0 && *h > 0)
+            .map(|(x, y, w, h)| Rect {
+                x: f64::from(x),
+                y: f64::from(y),
+                width: f64::from(w),
+                height: f64::from(h),
+            }))
+    }
+
+    fn at_point(
+        &mut self,
+        n: &NodeRef,
+        x: i32,
+        y: i32,
+        wait: Duration,
+    ) -> Result<Option<NodeRef>, CallMiss> {
+        let conn = self.conn.clone();
+        let m = self.rt.block_on(call_within(
+            &conn,
+            (n.bus.as_str(), n.path.as_str()),
+            IFACE_COMPONENT,
+            "GetAccessibleAtPoint",
+            &(x, y, COORD_SCREEN),
+            wait,
+        ))?;
+        let (bus, path): (String, OwnedObjectPath) =
+            m.body().deserialize().map_err(|_| CallMiss::Error)?;
+        // The null object: nothing there.
+        if path.as_str() == "/org/a11y/atspi/null" || bus.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(NodeRef {
+            bus,
+            path: path.to_string(),
+        }))
+    }
+
     fn doc_url(&mut self, n: &NodeRef, wait: Duration) -> Result<Option<String>, CallMiss> {
         let conn = self.conn.clone();
         self.rt
             .block_on(doc_attributes(&conn, n, wait))
             .map_err(CallMiss::from)
+    }
+
+    fn insert_at(
+        &mut self,
+        n: &NodeRef,
+        at: i32,
+        text: &str,
+        wait: Duration,
+    ) -> Result<bool, CallMiss> {
+        let conn = self.conn.clone();
+        let chars = i32::try_from(text.chars().count()).map_err(|_| CallMiss::Error)?;
+        self.rt.block_on(act_call(
+            &conn,
+            n,
+            IFACE_EDITABLE,
+            "InsertText",
+            &(at, text, chars),
+            wait,
+        ))
+    }
+
+    fn delete_text(
+        &mut self,
+        n: &NodeRef,
+        start: i32,
+        end: i32,
+        wait: Duration,
+    ) -> Result<bool, CallMiss> {
+        let conn = self.conn.clone();
+        self.rt.block_on(act_call(
+            &conn,
+            n,
+            IFACE_EDITABLE,
+            "DeleteText",
+            &(start, end),
+            wait,
+        ))
+    }
+
+    fn text_now(&mut self, n: &NodeRef, wait: Duration) -> Result<Option<String>, CallMiss> {
+        let conn = self.conn.clone();
+        self.rt
+            .block_on(tokio::time::timeout(wait, text_now(&conn, n)))
+            .unwrap_or(Err(CallMiss::Timeout))
     }
 }
 

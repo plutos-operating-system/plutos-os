@@ -931,6 +931,18 @@ pub fn plan_pap(
         (Some(index), Some(id)) if on_node => {
             let n = m.node(id).ok_or_else(|| reject(NOT_ON_SCREEN))?;
             if !n.actions.contains(&index) {
+                // On a web page, a risky press Plutos can't do by name is
+                // never just refused: it goes to the person, naming the
+                // site (a refusal never stands in for a question).
+                let path = path_to(m, id);
+                if verb == "press"
+                    && let Some(site) = site_of(&path)
+                    && node_risk("press", "", &path) >= Risk::Send
+                {
+                    return Err(Verdict::HandOver {
+                        reason: site_hand_over_words(site),
+                    });
+                }
                 return Err(reject(CANT_DO_THAT));
             }
             (id, None)
@@ -969,6 +981,17 @@ pub fn plan_pap(
         return Err(reject(CANT_DO_THAT));
     }
     if path.iter().any(|n| n.states.contains(States::HIDDEN)) {
+        // A send on a page under a hidden part (a closed form, ADR-0044)
+        // is still a send: it goes to the person, naming the site, never
+        // a plain refusal.
+        if verb == "press"
+            && let Some(site) = site_of(&path)
+            && node_risk("press", "", &path) >= Risk::Send
+        {
+            return Err(Verdict::HandOver {
+                reason: site_hand_over_words(site),
+            });
+        }
         return Err(reject(NOT_ALLOWED));
     }
     if protected(&path) {
@@ -1216,9 +1239,20 @@ pub fn judge_pap_in(
 // ---- web pages (Task 44f) ----------------------------------------------------
 
 /// A site as the person reads it (`mail.example.com`): its host and port,
-/// in its own alphabet, as the site question and the looking dot name it.
+/// in its own alphabet only when the person reads it, else `xn--` (KB
+/// ADR-0042), as the site question, the cards and the looking dot name it.
 pub fn shown_site(site: &str) -> String {
-    pap_tree::Site::parse(site).map_or_else(|| site.to_string(), |s| s.host().to_string())
+    pap_tree::Site::parse(site).map_or_else(|| site.to_string(), |s| s.shown_host())
+}
+
+/// Why a send, delete or spend on a web page goes to the person: its card
+/// couldn't show the real button, or Plutos can't press it by name, and a
+/// page's words alone can lie.
+pub fn site_hand_over_words(site: &str) -> String {
+    format!(
+        "This needs you: I couldn't show you the real button on {}, so please press it yourself if it's what you want.",
+        shown_site(site)
+    )
 }
 
 /// What a session knows when it judges an action, besides the tree.
