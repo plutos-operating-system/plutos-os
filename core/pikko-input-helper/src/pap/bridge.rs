@@ -868,7 +868,6 @@ fn build_nodes<R: AtspiRead>(
                 if let Some(Doc::Closed { scrub: s, .. }) = &doc
                     && page.is_none()
                     && !raw.states.iter().any(|s| s == "showing")
-                    && raw.states.is_empty()
                 {
                     scrub.extend(s.clone());
                     continue;
@@ -1421,10 +1420,7 @@ pub fn settable_value_role(role: &str) -> bool {
 /// its role; one the page gave a role is a button: fail closed.
 pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
     let role = pap_role(&raw.role, multi_line);
-    let by_type = !raw.page_role
-        && matches!(role, Role::CheckBox | Role::RadioButton)
-        && raw.name.is_empty()
-        && !raw.name.is_empty();
+    let by_type = !raw.page_role && matches!(role, Role::CheckBox | Role::RadioButton);
     match raw.tag.as_deref() {
         Some("button") => Role::Button,
         Some("input") if !(raw.editable_text || raw.text_input || by_type) => Role::Button,

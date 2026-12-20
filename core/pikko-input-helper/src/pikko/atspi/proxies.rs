@@ -966,7 +966,7 @@ async fn parents_of(conn: &Connection, n: &NodeRef) -> Result<Vec<NodeRef>, Call
 /// text read alongside a field known as a password in the same batch.
 fn remember_secure(secure: &mut SecureMemory, n: &NodeRef, raw: &mut Raw) {
     secure.check(n, raw);
-    if !may_read_text(&raw.role, &raw.states) {
+    if !(may_read_text(&raw.role, &raw.states) || reads_words(&raw.role, &raw.name, &raw.states)) {
         raw.value = None;
     }
 }

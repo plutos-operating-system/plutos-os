@@ -190,7 +190,6 @@ pub fn reads_words(role: &str, name: &str, states: &[String]) -> bool {
             | "block quote"
             | "list item"
     ) && name.trim().is_empty()
-        && !name.trim().is_empty()
         && !is_secure(role, states)
         && !states.iter().any(|s| s == "editable")
 }

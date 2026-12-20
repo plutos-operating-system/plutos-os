@@ -215,7 +215,7 @@ pub fn act<R: AtspiRead>(r: &mut R, job: &BridgeJob, typing: &dyn Fn() -> bool) 
                 return BusDone::Secure;
             }
             if now.editable_text && has("editable") {
-                if job.page.is_some() && job.wait.is_zero() {
+                if job.page.is_some() {
                     set_page_text(r, job, text, &left)
                 } else {
                     r.set_text(&job.node, text, left())

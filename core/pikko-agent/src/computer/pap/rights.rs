@@ -609,9 +609,7 @@ impl PapRights {
                                 // Nor the tabs not shown: their pages are not
                                 // in the tree (the helper leaves them out),
                                 // so nobody judged their sites or titles.
-                                match other_tabs(m, w)
-                                    .map(|r| if w.id == u64::MAX { r } else { Vec::new() })
-                                {
+                                match other_tabs(m, w) {
                                     Some(rects) => blackout.extend(rects),
                                     None => cant_hide = true,
                                 }
