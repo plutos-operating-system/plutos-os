@@ -683,6 +683,16 @@ impl PikkoHelper {
             self.follow_rings().await;
             self.open_browser_door().await;
         }
+        // Each screen's device scale, for placing a browser's pages (Task
+        // 44c): none known, none placed.
+        let scales = match self.wl().await {
+            Ok(wl) => wl.outputs().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        self.desktop
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_output_scales(scales.into_iter().map(|o| (o.name, o.scale)).collect());
         let screens = self.screens_now().await?;
         let native = self.native.clone();
         self.on_desktop(&state, screens, move |desktop, tree, view| {

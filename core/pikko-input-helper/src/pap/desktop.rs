@@ -162,6 +162,9 @@ pub struct Desktop {
     /// Where each browser document's tree was last placed (Task 44c), by
     /// its source's serial.
     doc_places: HashMap<u64, DocPlace>,
+    /// Each screen's device scale, by output name, as the compositor said
+    /// last (Task 44c). Empty: no browser document is placed.
+    output_scales: HashMap<String, f64>,
 }
 
 /// Where a desktop app-verb index goes: the source, its own index, and the
@@ -286,12 +289,20 @@ impl Desktop {
             bridge_roots: HashMap::new(),
             sites: None,
             doc_places: HashMap::new(),
+            output_scales: HashMap::new(),
         }
     }
 
     /// Where the document of source `serial` was last placed (Task 44c).
     pub fn doc_place(&self, serial: u64) -> Option<&DocPlace> {
         self.doc_places.get(&serial)
+    }
+
+    /// Each screen's device scale, by output name, as the compositor says
+    /// now (Task 44c): a browser's document is placed only when the scale
+    /// its browser reports is that of the screen its window is on.
+    pub fn set_output_scales(&mut self, scales: HashMap<String, f64>) {
+        self.output_scales = scales;
     }
 
     /// The sites' rights a text-loop session decided (Task 44a), by site:
@@ -501,6 +512,7 @@ impl Desktop {
                             serial: s.serial,
                         },
                         width,
+                        scale: d.scale,
                     })
                 })
                 .collect();
@@ -657,7 +669,7 @@ impl Desktop {
             let mut cx = BridgeCtx::new(view.never_show, view.screens)
                 .with_caps(self.caps.clone())
                 .with_sites(sites.as_ref())
-                .with_docs(claims.docs.clone());
+                .with_docs(claims.docs.clone(), self.output_scales.clone());
             let mut answers: HashMap<u32, BridgeRead> = if to_read.is_empty() {
                 HashMap::new()
             } else {
@@ -788,6 +800,13 @@ impl Desktop {
                                     .as_ref()
                                     .and_then(|d| d.points_per_css())
                                     .filter(|z| fits_at(s, *z, bounds))
+                                    .filter(|_| {
+                                        let reported =
+                                            s.document.as_ref().map_or(f64::NAN, |d| d.scale);
+                                        self.output_scales.get(&w.output).is_some_and(|sc| {
+                                            super::bridge::same_scale(reported, *sc)
+                                        })
+                                    })
                                 else {
                                     continue;
                                 };

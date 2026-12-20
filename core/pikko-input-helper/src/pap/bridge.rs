@@ -301,6 +301,8 @@ pub struct BridgeCtx<'a> {
     browsers: HashSet<u32>,
     /// The browsers' documents that may be placed (Task 44c).
     pub docs: Vec<DocOffer>,
+    /// Each screen's device scale, by output name, as the compositor says.
+    pub scales: HashMap<String, f64>,
     /// The pages this read placed a document at, by compositor window.
     pub placed: HashMap<u32, Vec<Placed>>,
     /// The addresses of the pages shown in the windows of the app being
@@ -318,6 +320,17 @@ pub struct DocOffer {
     pub src: SourceRef,
     /// Its root's width in screen points, at the zoom the browser reports.
     pub width: f64,
+    /// The device scale the browser reports for its screen.
+    pub scale: f64,
+}
+
+/// Whether a device scale the browser reports is the screen's own, as the
+/// compositor gives it (`wl_output`'s mode over its logical size): within
+/// 0.02, for fractional scales rounded either way.
+pub fn same_scale(reported: f64, screen: f64) -> bool {
+    // RED: switched off until the next commit.
+    let _ = screen;
+    reported.is_finite()
 }
 
 /// The slack between a document's width at its zoom and its page's, in
@@ -365,22 +378,38 @@ impl<'a> BridgeCtx<'a> {
             roots: HashMap::new(),
             sites: None,
             browsers: HashSet::new(),
+            scales: HashMap::new(),
             docs: Vec::new(),
             placed: HashMap::new(),
             shown: HashMap::new(),
         }
     }
 
-    /// The browsers' documents that may be placed (Task 44c).
-    pub fn with_docs(self, docs: Vec<DocOffer>) -> BridgeCtx<'a> {
-        BridgeCtx { docs, ..self }
+    /// The browsers' documents that may be placed (Task 44c), and each
+    /// screen's device scale by output name.
+    pub fn with_docs(self, docs: Vec<DocOffer>, scales: HashMap<String, f64>) -> BridgeCtx<'a> {
+        BridgeCtx {
+            docs,
+            scales,
+            ..self
+        }
     }
 
     /// The one document to place at a page at `url`, `page_w` points wide,
-    /// in a window of process `pid`: exactly one of that browser's documents
-    /// has that address, only one window of the app shows a page at it, and
-    /// the document fits the page at its zoom ([`fits`]).
-    fn offer_for(&self, pid: i32, url: Option<&str>, page_w: Option<i32>) -> Option<SourceRef> {
+    /// in window `win`: exactly one of its browser's documents has that
+    /// address, only one window of the app shows a page at it, the document
+    /// fits the page at its zoom ([`fits`]), and the device scale the
+    /// browser reports is that of the screen the window is on
+    /// ([`same_scale`]; a screen whose scale isn't known places nothing).
+    fn offer_for(
+        &self,
+        win: &CompWindow,
+        url: Option<&str>,
+        page_w: Option<i32>,
+    ) -> Option<SourceRef> {
+        let pid = win.pid;
+        // RED: switched off until the next commit.
+        let screen = self.scales.get(&win.output).copied().unwrap_or(f64::NAN);
         let url = url?;
         let page_w = page_w?;
         if self.shown.get(url).copied() != Some(1) {
@@ -388,7 +417,9 @@ impl<'a> BridgeCtx<'a> {
         }
         let mut same = self.docs.iter().filter(|d| d.owner == pid && d.url == url);
         match (same.next(), same.next()) {
-            (Some(one), None) if fits(one.width, page_w) => Some(one.src.clone()),
+            (Some(one), None) if fits(one.width, page_w) && same_scale(one.scale, screen) => {
+                Some(one.src.clone())
+            }
             _ => None,
         }
     }
@@ -794,7 +825,7 @@ fn build_nodes<R: AtspiRead>(
                 // The add-on's tree of this very page goes here (Task 44c).
                 let offer = match &doc {
                     Some(Doc::Open(_)) => {
-                        cx.offer_for(win.pid, raw.doc_url.as_deref(), node.bounds.map(|b| b.w))
+                        cx.offer_for(win, raw.doc_url.as_deref(), node.bounds.map(|b| b.w))
                     }
                     _ => None,
                 };

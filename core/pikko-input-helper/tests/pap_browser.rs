@@ -621,12 +621,23 @@ fn doc_source_at(
 /// One read of the desktop, the session having said yes to the mail site,
 /// and the tree agentd gets (with every frame it was sent in).
 fn read(pages: &[(&str, &str)], shared: &SharedSources) -> (Desktop, Mirror, Vec<Vec<u8>>) {
+    // The browser's documents say device scale 2; so does the screen.
+    read_on(pages, shared, &[("HEADLESS-1", 2.0)])
+}
+
+/// As `read`, the compositor giving each screen's device scale as `scales`.
+fn read_on(
+    pages: &[(&str, &str)],
+    shared: &SharedSources,
+    scales: &[(&str, f64)],
+) -> (Desktop, Mirror, Vec<Vec<u8>>) {
     let (json, windows) = firefox(pages);
     let reader = FixtureAtspi::from_json(&json).expect("fixture");
     let mut tree = AtspiTree::new(reader, windows.clone());
     let never_show = NeverShow::default();
     let mut d = Desktop::new();
     d.set_sites(Some([(MAIL.to_string(), YES)].into_iter().collect()));
+    d.set_output_scales(scales.iter().map(|(o, s)| (o.to_string(), *s)).collect());
     let view = View {
         windows: &windows,
         screens: SCREENS,
@@ -970,5 +981,27 @@ fn document_is_placed_at_its_zoom() {
         let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
         assert!(named(&m, "Send").is_empty(), "zoom {zoom}");
         assert_eq!(named(&m, "Compose").len(), 1);
+    }
+}
+
+#[test]
+fn document_is_placed_only_at_its_screens_scale() {
+    let (shared, _, _rx) = doc_source(ADDRESS);
+    // The browser says scale 2, and the window's screen is at 2.
+    let (_, m, _) = read_on(&[(TITLE, ADDRESS)], &shared, &[("HEADLESS-1", 2.0)]);
+    assert_eq!(named(&m, "Send").len(), 1, "placed");
+    // The screen is at 1 (or 1.25, or 2 on another screen than the
+    // window's), or its scale isn't known: nothing placed, and the bridge
+    // reads the page.
+    let screens: [&[(&str, f64)]; 4] = [
+        &[("HEADLESS-1", 1.0)],
+        &[("HEADLESS-1", 1.25)],
+        &[("HEADLESS-2", 2.0)],
+        &[],
+    ];
+    for scales in screens {
+        let (_, m, _) = read_on(&[(TITLE, ADDRESS)], &shared, scales);
+        assert!(named(&m, "Send").is_empty(), "screens {scales:?}");
+        assert_eq!(named(&m, "Compose").len(), 1, "screens {scales:?}");
     }
 }
