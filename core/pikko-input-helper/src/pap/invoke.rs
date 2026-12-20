@@ -1092,10 +1092,9 @@ pub fn site_refusal(
             }),
             // Keys only to one of the browser's own controls (its address
             // bar, a button): never to the place the page is drawn in.
-            // RED: switched off until the next commit.
             None => focus_path().is_some_and(|path| {
                 m.node(path[0])
-                    .is_some_and(|n| pap_tree::is_control(n.role) || !n.name.is_empty() || true)
+                    .is_some_and(|n| pap_tree::is_control(n.role))
             }),
         };
         return if chrome {

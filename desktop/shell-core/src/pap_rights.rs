@@ -475,9 +475,7 @@ pub const MAX_READING_SITE: usize = 260;
 /// reported it).
 fn reading_site(site: &str) -> Option<String> {
     // Exactly the host (and port) of a site in its one form.
-    // RED: switched off until the next commit.
     let ok = site.len() <= MAX_READING_SITE
-        && site.is_ascii()
         && ["https://", "http://"].iter().any(|scheme| {
             Site::parse(&format!("{scheme}{site}")).is_some_and(|s| s.host() == site)
         });

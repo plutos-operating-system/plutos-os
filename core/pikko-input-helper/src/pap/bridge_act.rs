@@ -259,8 +259,7 @@ pub fn page_is_still<R: AtspiRead>(
     // Still the tab shown: a page left behind by a tab switch keeps its
     // address, but no longer shows.
     match r.now(doc, wait.saturating_sub(began.elapsed())) {
-        // RED: switched off until the next commit.
-        Ok(now) => Ok(now.states.iter().any(|s| s == "showing") || true),
+        Ok(now) => Ok(now.states.iter().any(|s| s == "showing")),
         Err(CallMiss::Error) => Ok(false),
         Err(CallMiss::Timeout) => Err(CallMiss::Timeout),
     }

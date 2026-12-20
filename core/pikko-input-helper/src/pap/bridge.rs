@@ -911,8 +911,7 @@ fn url_like(s: &str) -> bool {
 /// A document's name, as it may leave the helper: a browser names an
 /// untitled document after its address, which becomes the site's host.
 fn doc_name(name: &str, site: &Site) -> String {
-    // RED: switched off until the next commit.
-    if url_like(name) && name.is_empty() {
+    if url_like(name) {
         site.host().to_string()
     } else {
         name.to_string()
@@ -956,8 +955,7 @@ fn chrome_address(n: &mut Node, open: &[(String, String)]) {
     let goes = |s: &str| {
         let lower = s.to_lowercase();
         (address_like(s) && host_of(s).is_some())
-            // RED: switched off until the next commit.
-            || (url_like(s) && s.contains("://"))
+            || url_like(s)
             || open.iter().any(|(shown, ascii)| {
                 [shown, ascii]
                     .iter()
