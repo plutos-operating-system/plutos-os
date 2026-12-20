@@ -121,11 +121,6 @@ user_pref("datareporting.policy.firstRunURL", "");
 user_pref("toolkit.telemetry.reportingPolicy.firstRun", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("app.update.disabledForTesting", true);
-user_pref("widget.wayland.opaque-region.enabled", true);
-user_pref("gfx.webrender.software", true);
-user_pref("gfx.webrender.compositor", false);
-user_pref("widget.dmabuf.textures.enabled", false);
-user_pref("widget.wayland.vsync.enabled", false);
 JS
 printf '%s\n' "\${FF_PREFS:-}" >>"\$profile/user.js"
 remote=()
@@ -310,6 +305,11 @@ if [ -n "$other" ]; then miss "the other site's frame was pressed: $other"; fi
 
 # ---- The live session: labwc, the shell, the helper, agentd.
 export GTK_A11Y=atspi
+# The compositor's own word on who an app is (the rig has no systemd): a
+# process's unit, by pid, written before it connects (Firefox below). The
+# compositor masks the helper's pictures by it (ADR-0036).
+export PIKKO_LABWC_TEST_CGROUP_DIR="$TMP/labwc-cgroups"
+mkdir -p "$PIKKO_LABWC_TEST_CGROUP_DIR"
 rig_up --trusted --outputs 1
 export XDG_SESSION_TYPE=wayland HOME="$TMP/home"
 mkdir -p "$HOME"
@@ -324,7 +324,14 @@ firefox_on() { # HOME URL: Firefox on the screen, in a unit of its own; sets FFP
   local home="$1" url="$2"
   [ -z "$FFPID" ] || { kill "$FFPID" 2>/dev/null || true; wait "$FFPID" 2>/dev/null || true; }
   mkdir -p "$home"
-  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 LIBGL_ALWAYS_SOFTWARE=1 FF_PREFS="${FF_PREFS:-}" FF_GRANT="${FF_GRANT:-}" "$FF" "$url" \
+  # Its unit for the compositor, as the session would start it, written for
+  # its own pid before it execs (so before it connects). The unit name keeps
+  # systemd's escape ("\x2d" for "-") as printf's argument, never in its
+  # format, which would turn it back into "-" (Firefox ESR's app id is
+  # firefox-esr; the check below holds it to that).
+  rig_spawn env HOME="$home" MOZ_ENABLE_WAYLAND=1 GNOME_ACCESSIBILITY=1 FF_PREFS="${FF_PREFS:-}" FF_GRANT="${FF_GRANT:-}" \
+    bash -c 'printf "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-pikko-%s@%x.service\n" "firefox\\x2desr" "$$" \
+      >"$PIKKO_LABWC_TEST_CGROUP_DIR/$$"; exec "$0" "$1"' "$FF" "$url" \
     >>"$TMP/firefox-$(basename "$home").log" 2>&1
   FFPID="$RIG_LAST_PID"
   FFAPP=""
@@ -334,6 +341,7 @@ firefox_on() { # HOME URL: Firefox on the screen, in a unit of its own; sets FFP
     sleep 0.2
   done
   [ -n "$FFAPP" ] || { echo "Firefox's window never showed" >&2; return 1; }
+  [ "$FFAPP" = firefox-esr ] || echo "note: Firefox's app id is $FFAPP, not firefox-esr: the compositor knows it by another unit" >&2
   # Its unit, as the session would start it (the rig has no systemd): a
   # browser on screen, whose host may connect.
   # A unit name escapes "-" in the app id as "\x2d" (systemd-escape), as

@@ -7,6 +7,7 @@ pap-qt), or an app that speaks PAP itself.
 
 Spec: [docs/design/2026-12-15-plutos-agent-protocol.md](../../docs/design/2026-12-15-plutos-agent-protocol.md).
 Schema: [docs/design/pap/pap-v1.proto](../../docs/design/pap/pap-v1.proto).
+Overview and versioning rules: [docs/design/pap/README.md](../../docs/design/pap/README.md).
 Licence: Apache-2.0.
 
 ## Running it
@@ -175,8 +176,24 @@ the add-on, the honest page through the accessibility bridge, and the page
 that lies through the helper and agentd with a model that does what the page
 says (`hostile_page_gets_nothing_past_the_gates`).
 
+## In CI
+
+The checker needs a compositor, so it runs in full runs only (pushes to
+`release/**` and `integration-*` branches): the `os-labwc` job in
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs every rig
+test, `pap_conformance` and `pap_qt` among them. On its own:
+
+```
+desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh pap_conformance pap_qt
+```
+
+after `os/pikko-labwc/build-run.sh --test-hooks` and the UI's test build
+(`desktop/docker/ui-run.sh npm run build:test`). The unit tests of the
+checks (`cargo test -p pap-conformance`) run in the `pap` job on every pull
+request that is not a draft.
+
+`t_pap_web` (the web pack, Task 44g) needs the `pikko-rig-web` image (`desktop/docker/cc-tests/web.Dockerfile`) and skips elsewhere.
+
 ## Good first issues
 
-- A `--only NAME` flag to run one scenario while working on a provider.
-- A scenario for split diffs (`more = true`) applied as one change.
-- A scenario for `settle` (busy and idle) once a provider reports it.
+See [docs/design/pap/good-first-issues.md](../../docs/design/pap/good-first-issues.md#pap-conformance).

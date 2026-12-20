@@ -862,7 +862,7 @@ void   plutos__pap__v1__invoke_result__free_unpacked
   assert(message->base.descriptor == &plutos__pap__v1__invoke_result__descriptor);
   protobuf_c_message_free_unpacked ((ProtobufCMessage*)message, allocator);
 }
-static const ProtobufCFieldDescriptor plutos__pap__v1__node__field_descriptors[14] =
+static const ProtobufCFieldDescriptor plutos__pap__v1__node__field_descriptors[15] =
 {
   {
     "id",
@@ -1032,6 +1032,18 @@ static const ProtobufCFieldDescriptor plutos__pap__v1__node__field_descriptors[1
     0,             /* flags */
     0,NULL,NULL    /* reserved1,reserved2, etc */
   },
+  {
+    "site_ref",
+    15,
+    PROTOBUF_C_LABEL_OPTIONAL,
+    PROTOBUF_C_TYPE_UINT32,
+    offsetof(Plutos__Pap__V1__Node, has_site_ref),
+    offsetof(Plutos__Pap__V1__Node, site_ref),
+    NULL,
+    NULL,
+    0,             /* flags */
+    0,NULL,NULL    /* reserved1,reserved2, etc */
+  },
 };
 static const unsigned plutos__pap__v1__node__field_indices_by_name[] = {
   10,   /* field[10] = actions */
@@ -1045,6 +1057,7 @@ static const unsigned plutos__pap__v1__node__field_indices_by_name[] = {
   2,   /* field[2] = role */
   3,   /* field[3] = role_raw_ref */
   13,   /* field[13] = row_count */
+  14,   /* field[14] = site_ref */
   7,   /* field[7] = states */
   12,   /* field[12] = text */
   6,   /* field[6] = value */
@@ -1052,7 +1065,7 @@ static const unsigned plutos__pap__v1__node__field_indices_by_name[] = {
 static const ProtobufCIntRange plutos__pap__v1__node__number_ranges[1 + 1] =
 {
   { 1, 0 },
-  { 0, 14 }
+  { 0, 15 }
 };
 const ProtobufCMessageDescriptor plutos__pap__v1__node__descriptor =
 {
@@ -1062,7 +1075,7 @@ const ProtobufCMessageDescriptor plutos__pap__v1__node__descriptor =
   "Plutos__Pap__V1__Node",
   "plutos.pap.v1",
   sizeof(Plutos__Pap__V1__Node),
-  14,
+  15,
   plutos__pap__v1__node__field_descriptors,
   plutos__pap__v1__node__field_indices_by_name,
   1,  plutos__pap__v1__node__number_ranges,

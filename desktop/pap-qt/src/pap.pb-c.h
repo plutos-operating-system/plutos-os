@@ -291,10 +291,12 @@ struct  Plutos__Pap__V1__Node
   Plutos__Pap__V1__TextInfo *text;
   protobuf_c_boolean has_row_count;
   uint32_t row_count;
+  protobuf_c_boolean has_site_ref;
+  uint32_t site_ref;
 };
 #define PLUTOS__PAP__V1__NODE__INIT \
  { PROTOBUF_C_MESSAGE_INIT (&plutos__pap__v1__node__descriptor) \
-    , 0, 0, 0, 0, 0, PLUTOS__PAP__V1__ROLE__ROLE_UNKNOWN, 0, 0, 0, 0, 0, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0 }
+    , 0, 0, 0, 0, 0, PLUTOS__PAP__V1__ROLE__ROLE_UNKNOWN, 0, 0, 0, 0, 0, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, 0 }
 
 
 typedef enum {
