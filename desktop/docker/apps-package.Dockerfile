@@ -55,13 +55,14 @@ RUN --mount=type=cache,id=pikko-sccache-apps,target=/sccache,sharing=locked \
  && cargo deb --manifest-path core/Cargo.toml -p agentd --no-build --output /out/ \
  && if [ -n "$PIKKO_SCCACHE" ]; then sccache --show-stats | grep -E "^(Compile requests|Cache hits|Cache misses) " || true; sccache --stop-server >/dev/null 2>&1 || true; echo "memory peak: $(( $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 )) MB"; fi
 # The shipped crates only: never rig-probe, never the test-hooks feature.
-# Plutos Browser's tracker list, EasyPrivacy (ADR-0037), is fetched at its
-# pinned version and checked by its sha256 before pikko-apps is packed.
 # The UI is built once (npm ci, node build.mjs); the shell, the app host and the
 # Camera embed it, and their build.rs scripts would otherwise run npm in the
 # same folder at once.
 RUN cd desktop/ui && npm ci && node build.mjs
 ENV PIKKO_UI_DIST=/src/desktop/ui/dist
+# Then Plutos Browser's tracker list, EasyPrivacy (ADR-0037): fetched at its
+# pinned version and checked by its sha256 (easyprivacy.sh) before pikko-apps
+# is packed.
 RUN --mount=type=cache,id=pikko-sccache-apps,target=/sccache,sharing=locked \
     if [ -n "$PIKKO_SCCACHE" ]; then export RUSTC_WRAPPER=sccache SCCACHE_DIR=/sccache SCCACHE_CACHE_SIZE=10G; fi \
  && if [ -n "$PIKKO_CARGO_JOBS" ]; then export CARGO_BUILD_JOBS="$PIKKO_CARGO_JOBS"; fi \

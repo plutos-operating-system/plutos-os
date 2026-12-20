@@ -35,7 +35,9 @@ diagnostics() {
 : "${RIG_LABWC:?run through desktop/docker/cc-tests/run.sh}"
 
 # ---- the list, as the package build makes it
-TRACKER_LIST_PROFILE=dev desktop/apps/browser/data/easyprivacy/easyprivacy.sh build "$TMP/list"
+# Kept in the rig's build volume by its sha256, so it is fetched once.
+TRACKER_LIST_PROFILE=dev EASYPRIVACY_CACHE="$PWD/desktop/target/easyprivacy-cache" \
+  desktop/apps/browser/data/easyprivacy/easyprivacy.sh build "$TMP/list"
 [ -s "$TMP/list/trackers.json" ] || { echo "no trackers.json was made" >&2; exit 1; }
 
 cargo build --quiet --manifest-path desktop/Cargo.toml -p pikko-browser --features test-hooks

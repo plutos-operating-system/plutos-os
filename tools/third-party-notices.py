@@ -54,7 +54,7 @@ VENDORED = [
 # (folder with its licence file and its `pin`, whose VERSION= line names the
 # version, name, licence, upstream).
 FETCHED = [
-    ("desktop/apps/browser/data/easyprivacy", "EasyPrivacy", "GPL-3.0-or-later OR CC-BY-SA-3.0",
+    ("desktop/apps/browser/data/easyprivacy", "EasyPrivacy", "GPL-3.0-or-later OR CC-BY-SA-3.0+",
      "https://easylist.to/"),
 ]
 

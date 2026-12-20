@@ -3325,7 +3325,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-EasyPrivacy 202612191551 (GPL-3.0-or-later OR CC-BY-SA-3.0) <https://easylist.to/>
+EasyPrivacy 202612191551 (GPL-3.0-or-later OR CC-BY-SA-3.0+) <https://easylist.to/>
 
 EasyPrivacy, by The EasyList authors (https://easylist.to/)
 

@@ -190,7 +190,7 @@ assert all(set(x) == {"trigger", "action"} for x in r)
 print(len(r))' "$F/trackers.json")" || fail "$F/trackers.json is not a list of rules"
 [ "$n" -gt 40000 ] || fail "$F/trackers.json has only $n rules"
 v="$(sed -n 's/^! Version: //p' "$F/easyprivacy.txt")"
-grep -q "^EasyPrivacy $v (GPL-3.0-or-later OR CC-BY-SA-3.0) <https://easylist.to/>" /usr/share/doc/pikko-apps/THIRD-PARTY-NOTICES.txt ||
+grep -q "^EasyPrivacy $v (GPL-3.0-or-later OR CC-BY-SA-3.0+) <https://easylist.to/>" /usr/share/doc/pikko-apps/THIRD-PARTY-NOTICES.txt ||
   fail "the notices do not credit EasyPrivacy $v"
 echo "browser: tracker list OK ($n rules, EasyPrivacy $v)"
 
