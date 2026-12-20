@@ -301,6 +301,31 @@ fn a_rule_that_would_block_everything_is_left_out() {
 }
 
 #[test]
+fn a_separator_at_the_end_of_a_path_matches_the_end_of_the_address() {
+    let rules = convert("/fingerprint.js^\n||stats.example/collect^$image\n").rules;
+    let sep = "[^a-zA-Z0-9_.%-]";
+    assert_eq!(
+        rules[0]["trigger"]["url-filter"],
+        format!("/fingerprint\\.js({sep}.*)?$")
+    );
+    let v = |url, kind| verdict(&rules, url, kind, true, "news.example");
+    for url in [
+        "https://cdn.example/fingerprint.js",
+        "https://cdn.example/fingerprint.js?v=3",
+        "https://cdn.example/fingerprint.js/x",
+    ] {
+        assert_eq!(v(url, "script"), "block", "{url}");
+    }
+    assert_eq!(v("https://cdn.example/fingerprint.jsx", "script"), "load");
+    assert_eq!(
+        v("https://cdn.example/fingerprint.js.map", "script"),
+        "load"
+    );
+    assert_eq!(v("https://stats.example/collect", "image"), "block");
+    assert_eq!(v("https://stats.example/collector.gif", "image"), "load");
+}
+
+#[test]
 fn anchors_and_case() {
     let out = convert("|https://track.example/a|\n/Pixel.GIF$match-case\n");
     assert_eq!(
