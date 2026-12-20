@@ -121,6 +121,7 @@ user_pref("datareporting.policy.firstRunURL", "");
 user_pref("toolkit.telemetry.reportingPolicy.firstRun", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("app.update.disabledForTesting", true);
+user_pref("widget.wayland.opaque-region.enabled", true);
 JS
 printf '%s\n' "\${FF_PREFS:-}" >>"\$profile/user.js"
 remote=()
