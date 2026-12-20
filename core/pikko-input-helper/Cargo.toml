@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 pikko-agent = { path = "../pikko-agent" }
 pap-schema = { path = "../pap-schema" }
+pap-page = { path = "../pap-page" }
 pap-tree = { path = "../pap-tree" }
 prost = "~0.14"
 serde_json = "~1.0"

@@ -53,6 +53,14 @@
 //!   and [`Desktop::node_source`] turn them back into the source's own (F16);
 //! - it counts against the same response caps as the bridge's nodes.
 //!
+//! A browser's document (Task 44c, `browser`) is a native source of no
+//! window: when the bridge reads a page the add-on sent the tree of (see
+//! `bridge`), that tree goes under the page's node, as a native tree goes
+//! in its window (the helper's ids, bounds placed at the page and cut to
+//! it, values only with the site's `see text`, none that holds a card
+//! number, no app verbs). Only the page's node carries its site; the
+//! document's address never leaves the helper.
+//!
 //! The helper keeps the last [`KEEP_MIRRORS`] trees it sent, keyed by the
 //! seq of their last frame, so a `PapRead` from any of them gets a diff
 //! (`serve`).
@@ -65,9 +73,10 @@ use pikko_agent::computer::pap::PapScope;
 use pikko_agent::computer::{Element, ElementId, NeverShow, Rect};
 
 use super::bridge::{
-    BridgeCtx, BridgeRead, Caps, Hidden, RESERVED_STRING_BYTES, RESERVED_STRINGS, WRAP_DEPTH,
-    bridge_windows, label, rect_i,
+    BridgeCtx, BridgeRead, Caps, DocOffer, Hidden, RESERVED_STRING_BYTES, RESERVED_STRINGS,
+    WRAP_DEPTH, bridge_windows, label, rect_i,
 };
+pub use super::browser::DocPlace;
 use super::ids::{FIRST_APP_VERB, IdAlloc, KEEP_READS, SourceKey, VerbAlloc};
 pub use super::sources::SourceRef;
 use super::sources::{
@@ -150,6 +159,9 @@ pub struct Desktop {
     /// The sites' rights a text-loop session decided (Task 44a). None: no
     /// browser's page is read.
     sites: Option<HashMap<String, u8>>,
+    /// Where each browser document's tree was last placed (Task 44c), by
+    /// its source's serial.
+    doc_places: HashMap<u64, DocPlace>,
 }
 
 /// Where a desktop app-verb index goes: the source, its own index, and the
@@ -190,6 +202,9 @@ struct Claims {
     /// Shell surfaces, by key (`shell.<surface>`).
     shell: Vec<(String, Claim)>,
     scenes: Scenes,
+    /// The browsers' documents that may be placed: the tab shown, with a
+    /// tree (Task 44c).
+    docs: Vec<DocOffer>,
 }
 
 /// Windows with a scene (with a tree or not): the app the compositor says
@@ -270,7 +285,13 @@ impl Desktop {
             caps: Caps::desktop(),
             bridge_roots: HashMap::new(),
             sites: None,
+            doc_places: HashMap::new(),
         }
+    }
+
+    /// Where the document of source `serial` was last placed (Task 44c).
+    pub fn doc_place(&self, serial: u64) -> Option<&DocPlace> {
+        self.doc_places.get(&serial)
     }
 
     /// The sites' rights a text-loop session decided (Task 44a), by site:
@@ -465,10 +486,27 @@ impl Desktop {
             shell.sort_by(|a, b| a.0.cmp(&b.0));
             out.shell = shell;
             out.scenes = Scenes::of(&sources);
+            out.docs = sources
+                .iter()
+                .filter_map(|(&tag, s)| {
+                    let d = s.document.as_ref()?;
+                    (d.front && d.site.is_some() && !s.unread && !s.mirror.is_empty()).then(|| {
+                        DocOffer {
+                            owner: d.owner,
+                            url: d.url.clone(),
+                            src: SourceRef {
+                                tag,
+                                serial: s.serial,
+                            },
+                        }
+                    })
+                })
+                .collect();
         }
         let live = &self.live;
         self.ids.forget_native(|s| live.contains_key(&s));
         self.verbs.forget_sources(|s| live.contains_key(&s));
+        self.doc_places.retain(|s, _| live.contains_key(s));
         out
     }
 
@@ -616,7 +654,8 @@ impl Desktop {
             let sites = self.sites.clone();
             let mut cx = BridgeCtx::new(view.never_show, view.screens)
                 .with_caps(self.caps.clone())
-                .with_sites(sites.as_ref());
+                .with_sites(sites.as_ref())
+                .with_docs(claims.docs.clone());
             let mut answers: HashMap<u32, BridgeRead> = if to_read.is_empty() {
                 HashMap::new()
             } else {
@@ -667,6 +706,7 @@ impl Desktop {
                         verbs: &mut self.verbs,
                         cx: &mut cx,
                         see_text: true,
+                        document: false,
                     };
                     if let Some(read) = nat.read(s, place, shape) {
                         if key.strip_prefix(SHELL_KEY).is_some_and(below_windows) {
@@ -699,6 +739,7 @@ impl Desktop {
                         verbs: &mut self.verbs,
                         cx: &mut cx,
                         see_text: !self.no_text.contains(&w.app_id) && text_of(w),
+                        document: false,
                     };
                     match source(c).and_then(|s| nat.read(s, place, shape)) {
                         Some(read) => {
@@ -724,13 +765,45 @@ impl Desktop {
                         reason: Hidden::Unread,
                     });
                     match answer {
-                        BridgeRead::Read(read, _) => window_nodes(
-                            read,
-                            w,
-                            shape,
-                            keys.window_key(&id_of(w)),
-                            !self.no_text.contains(&w.app_id) && text_of(w),
-                        ),
+                        BridgeRead::Read(read, _) => {
+                            let see_text = !self.no_text.contains(&w.app_id) && text_of(w);
+                            let mut read =
+                                window_nodes(read, w, shape, keys.window_key(&id_of(w)), see_text);
+                            // The browser's own trees of its pages (Task 44c).
+                            for p in cx.placed.remove(&w.id).unwrap_or_default() {
+                                let Some(s) = sources.as_deref().and_then(|s| s.by_ref(&p.src))
+                                else {
+                                    continue;
+                                };
+                                let Some(at) = read.iter().position(|n| n.id == p.page_id) else {
+                                    continue;
+                                };
+                                let mut nat = Native {
+                                    ids: &mut self.ids,
+                                    verbs: &mut self.verbs,
+                                    cx: &mut cx,
+                                    see_text: see_text && p.text,
+                                    document: true,
+                                };
+                                let bounds = read[at].bounds;
+                                if let Some(doc) = nat.read(s, Place::Document { bounds }, shape) {
+                                    read[at].children = vec![doc.nodes[0].id];
+                                    if inside_focus.is_none() {
+                                        inside_focus = doc.focus;
+                                    }
+                                    self.doc_places.insert(
+                                        p.src.serial,
+                                        DocPlace {
+                                            page: p.page,
+                                            window: w.id,
+                                            site: p.site,
+                                        },
+                                    );
+                                    read.extend(doc.nodes);
+                                }
+                            }
+                            read
+                        }
                         BridgeRead::HiddenWhole { reason } => {
                             // No tree to read, and the app may be captured:
                             // the window is one canvas (Task 34), if it fits.
@@ -1044,6 +1117,9 @@ enum Place<'a> {
         key: Option<String>,
         screen: Option<RectI>,
     },
+    /// Under a browser's page the bridge read (Task 44c): `bounds` are the
+    /// page's on the screen.
+    Document { bounds: Option<RectI> },
 }
 
 /// One native tree as desktop nodes.
@@ -1062,6 +1138,9 @@ struct Native<'r, 'c> {
     verbs: &'r mut VerbAlloc,
     cx: &'r mut BridgeCtx<'c>,
     see_text: bool,
+    /// A browser's document (Task 44c): no app verbs, and no value that
+    /// holds a card number.
+    document: bool,
 }
 
 impl Native<'_, '_> {
@@ -1089,6 +1168,12 @@ impl Native<'_, '_> {
                 };
                 (clip, (b.x, b.y), key)
             }
+            // A page's own coordinates start at its corner.
+            Place::Document { bounds } => {
+                let b = bounds?;
+                // RED: switched off until the next commit.
+                (b, (0, 0), None)
+            }
         };
         let mut out: Vec<Node> = Vec::new();
         // Per node: its native children, and whether one was left out.
@@ -1098,7 +1183,19 @@ impl Native<'_, '_> {
         // The root first: if not even it fits, nothing of the source's
         // (verbs included) takes any of the response's room.
         let mut n = self.copy(m, root, origin, clip, shell, &HashMap::new());
-        n.role = if shell { Role::Pane } else { Role::Window };
+        n.role = if shell {
+            Role::Pane
+        } else if !self.document {
+            Role::Window
+        } else if matches!(
+            n.role,
+            Role::Window | Role::Desktop | Role::RootWebArea | Role::Document | Role::Pane
+        ) {
+            // Inside the page's own node: never another page, nor a window.
+            Role::GenericContainer
+        } else {
+            n.role
+        };
         if let Some(t) = title {
             n.name = t;
         }
@@ -1119,7 +1216,7 @@ impl Native<'_, '_> {
         // has none.
         let mut verb_map: HashMap<u32, u32> = HashMap::new();
         let mut actions = Vec::new();
-        if !shell {
+        if !shell && !self.document {
             // App verbs are dotted names: one that isn't can't pass for a
             // standard verb ("press").
             let app_verbs = m
@@ -1257,7 +1354,10 @@ impl Native<'_, '_> {
         // field around one, and every node of an app without `see text`
         // carry no value.
         if n.value.is_some() || n.text.is_some() {
-            let hide = n.is_secure() || !self.see_text || wraps_secure(m, src, WRAP_DEPTH);
+            let card = self.document
+                && n.value_text()
+                    .is_some_and(super::browser::holds_card_number);
+            let hide = card || n.is_secure() || !self.see_text || wraps_secure(m, src, WRAP_DEPTH);
             if hide {
                 n.value = None;
                 n.text = None;

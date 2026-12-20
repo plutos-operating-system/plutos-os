@@ -3296,6 +3296,8 @@ dependencies = [
 name = "pikko-browser-host"
 version = "0.4.1"
 dependencies = [
+ "libc",
+ "pap-page",
  "pikko-agent",
  "pikko-ipc",
  "serde",
@@ -3388,6 +3390,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-screen-capture-kit",
+ "pap-page",
  "pap-schema",
  "pap-tree",
  "pikko-agent",

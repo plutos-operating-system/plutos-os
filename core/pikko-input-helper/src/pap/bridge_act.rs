@@ -472,6 +472,14 @@ pub trait BridgeBus: Send + Sync {
     /// Does `job` on the accessibility bus ([`act`]); the action began at
     /// `began` (for the person's input).
     async fn run(&self, job: BridgeJob, began: Instant) -> Result<BusDone, HelperError>;
+    /// Whether the page the bridge read as `page` is still on `site` and
+    /// the tab shown ([`page_is_still`], read again now), before an invoke
+    /// goes to the browser's document placed there (Task 44c). A bus that
+    /// can't tell says no.
+    async fn page_still(&self, page: &NodeRef, site: &str) -> Result<bool, HelperError> {
+        let _ = (page, site);
+        Ok(false)
+    }
 }
 
 /// At most this many accessibility actions a second for one app (its

@@ -11,7 +11,11 @@
 //! A page never names its own site, and never sets the hidden bit: the
 //! contract has no site field (unknown fields are refused), and the encoder
 //! clears the hidden bit, which is the helper's alone.
+//!
+//! [`browser`] holds the messages of the browser add-on's way to the
+//! helper (Task 44c).
 
+pub mod browser;
 pub mod encode;
 mod types;
 

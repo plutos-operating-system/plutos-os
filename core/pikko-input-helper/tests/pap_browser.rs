@@ -1,0 +1,723 @@
+//! The browser's guarded way in (Task 44c): the add-on's pages reach the
+//! helper through a socket that exists only while it reads, from the
+//! installed host of a browser on screen alone; a page's tree is placed at
+//! the page the bridge reads, only when exactly that page fits; and the
+//! page's address never leaves the helper. The helper is a binary crate, so
+//! the modules are included from `src/`.
+#![cfg(target_os = "linux")]
+#![allow(dead_code, unused_imports)]
+
+#[path = "../src/logic.rs"]
+mod logic;
+#[path = "../src/pap/mod.rs"]
+mod pap;
+#[path = "support/pikko_mods.rs"]
+mod pikko;
+#[path = "../src/walk.rs"]
+mod walk;
+
+use std::collections::HashMap;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use pap::browser::{
+    BrowserDoor, DocEncoder, HOST_EXE, NOT_SAME_PERSON, Owners, PeerRules, peer_allowed,
+};
+use pap::desktop::{Desktop, NodeOrigin, View};
+use pap::serve::serve;
+use pap::sources::{DocInfo, NativeSource, SharedSources, Taken};
+use pap_page::browser::{
+    FromBrowser, InvokeExpect, MAX_FROM_BROWSER_BYTES, ToBrowser, expect_from_node, wire,
+};
+use pap_page::{PapPageFrame, decode_frame};
+use pap_schema::{decode_frame as decode_pap, pb};
+use pap_tree::{Mirror, Node, RectI, Role, Shape, Site};
+use pikko::atspi::{AtspiTree, FixtureAtspi};
+use pikko::windows::CompWindow;
+use pikko_agent::computer::pap::{PapRead, PapScope};
+use pikko_agent::computer::{NeverShow, Rect};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::sync::{mpsc, watch};
+
+const FIREFOX: &str = "firefox";
+const MAIL: &str = "https://mail.example.com";
+/// The page's whole address: for placing its tree only, never sent.
+const ADDRESS: &str = "https://mail.example.com/inbox/42?token=SECRET";
+const TITLE: &str = "Inbox - Mail";
+/// The rights of a yes: see, see text, act, teach.
+const YES: u8 = 23;
+const SCREENS: &[Rect] = &[Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1440.0,
+    height: 900.0,
+}];
+const WAIT: Duration = Duration::from_secs(3);
+
+// ---- the door and its streams -----------------------------------------------------
+
+struct Fixed(Vec<(i32, String)>);
+
+#[async_trait]
+impl Owners for Fixed {
+    async fn browsers(&self) -> Vec<(i32, String)> {
+        self.0.clone()
+    }
+}
+
+fn parent() -> i32 {
+    // SAFETY: no failure mode.
+    unsafe { libc::getppid() }
+}
+
+/// Rules this test passes: its own program is "the installed host", and
+/// its parent "the browser".
+fn rules_us() -> PeerRules {
+    rules(
+        std::env::current_exe().expect("own program"),
+        vec![(parent(), FIREFOX.into())],
+    )
+}
+
+fn rules(host_exe: PathBuf, owners: Vec<(i32, String)>) -> PeerRules {
+    PeerRules {
+        host_exe,
+        owners: Arc::new(Fixed(owners)),
+    }
+}
+
+/// A fresh place for a socket, as `$XDG_RUNTIME_DIR` would hold it.
+fn temp_socket() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "pap-browser-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    pap::browser::socket_in(&dir)
+}
+
+fn is_socket(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_socket())
+}
+
+async fn send(s: &mut UnixStream, msg: &FromBrowser) {
+    s.write_all(&wire(msg).unwrap()).await.unwrap();
+}
+
+/// The next message from the helper; None when the stream ended, or
+/// nothing came in time.
+async fn recv(s: &mut UnixStream) -> Option<ToBrowser> {
+    let read = async {
+        let len = s.read_u32_le().await.ok()? as usize;
+        let mut buf = vec![0u8; len];
+        s.read_exact(&mut buf).await.ok()?;
+        Some(serde_json::from_slice::<ToBrowser>(&buf).expect("a message the host takes"))
+    };
+    tokio::time::timeout(WAIT, read).await.ok().flatten()
+}
+
+/// Whether the helper closed the stream (rather than nothing coming).
+async fn closed(s: &mut UnixStream) -> bool {
+    let mut b = [0u8; 1];
+    matches!(
+        tokio::time::timeout(WAIT, s.read(&mut b)).await,
+        Ok(Ok(0)) | Ok(Err(_))
+    )
+}
+
+fn frame(v: Value) -> PapPageFrame {
+    decode_frame(&v).expect("a page frame")
+}
+
+/// A page's snapshot: a container (1) holding a Send button (2) that goes
+/// to the mail site's send address.
+fn snapshot(seq: u64, button: &str) -> PapPageFrame {
+    frame(
+        json!({"kind": "snapshot", "seq": seq, "root": 1, "more": false, "nodes": [
+            {"id": 1, "role": "GenericContainer", "children": [2],
+             "bounds": {"x": 0, "y": 0, "w": 400, "h": 20}},
+            {"id": 2, "role": "Button", "name": button, "actions": [1],
+             "description": "\u{27e6}goes to: https://mail.example.com/send\u{27e7}",
+             "bounds": {"x": 10, "y": 5, "w": 80, "h": 10}},
+        ]}),
+    )
+}
+
+fn doc(doc: u64, url: &str) -> FromBrowser {
+    FromBrowser::Doc {
+        doc,
+        window: 1,
+        url: url.into(),
+        front: true,
+    }
+}
+
+/// The source of the document at `url`, as `f` sees it.
+fn with_doc<T>(
+    shared: &SharedSources,
+    url: &str,
+    f: impl FnOnce(&mut NativeSource) -> T,
+) -> Option<T> {
+    let mut all = shared.lock().unwrap();
+    let tag = all
+        .iter()
+        .find(|(_, s)| s.document.as_ref().is_some_and(|d| d.url == url))
+        .map(|(t, _)| *t)?;
+    all.get_mut(tag).map(f)
+}
+
+async fn until(what: &str, mut f: impl FnMut() -> bool) {
+    let by = Instant::now() + WAIT;
+    while !f() {
+        assert!(Instant::now() < by, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn name_of(shared: &SharedSources, url: &str, id: u64) -> Option<String> {
+    with_doc(shared, url, |s| s.mirror.node(id).map(|n| n.name.clone())).flatten()
+}
+
+/// A door with `rules`, reading `sites`, and a stream connected to it.
+async fn door_and_stream(
+    rules: PeerRules,
+    sites: watch::Receiver<Vec<String>>,
+) -> (BrowserDoor, UnixStream, SharedSources) {
+    let path = temp_socket();
+    let shared = SharedSources::default();
+    let door = BrowserDoor::open(&path, rules, shared.clone(), sites).expect("the door");
+    let s = UnixStream::connect(&path).await.expect("connects");
+    (door, s, shared)
+}
+
+#[tokio::test]
+async fn socket_exists_only_while_reading() {
+    let path = temp_socket();
+    assert!(!path.exists(), "nothing before anybody reads");
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let door = BrowserDoor::open(&path, rules_us(), SharedSources::default(), rx.clone())
+        .expect("the door");
+    assert!(is_socket(&path), "the socket while reading");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "only this person may connect");
+    let dir = std::fs::metadata(path.parent().unwrap()).unwrap();
+    assert_eq!(dir.permissions().mode() & 0o777, 0o700);
+    door.close().await;
+    assert!(!path.exists(), "the socket goes when the session ends");
+    // A helper that ends without closing takes it too.
+    let door =
+        BrowserDoor::open(&path, rules_us(), SharedSources::default(), rx).expect("the door again");
+    assert!(is_socket(&path));
+    drop(door);
+    assert!(!path.exists(), "the socket goes with the helper");
+}
+
+#[tokio::test]
+async fn peer_must_be_the_installed_host() {
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    // This test's program is not the installed host.
+    let installed = rules(HOST_EXE.into(), vec![(parent(), FIREFOX.into())]);
+    let (_door, mut s, _) = door_and_stream(installed, rx.clone()).await;
+    assert!(closed(&mut s).await, "another program is closed at once");
+    // The same peer, taken as the host: it hears which sites it may read.
+    let (_door, mut s, _) = door_and_stream(rules_us(), rx).await;
+    assert_eq!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe {
+            sites: vec![MAIL.into()]
+        })
+    );
+    // Nor another person's program.
+    // SAFETY: no failure mode.
+    let me = unsafe { libc::getuid() };
+    assert_eq!(
+        peer_allowed(
+            me.wrapping_add(1),
+            Some(std::process::id() as i32),
+            &std::env::current_exe().unwrap(),
+            &[(parent(), FIREFOX.into())]
+        ),
+        Err(NOT_SAME_PERSON)
+    );
+}
+
+#[tokio::test]
+async fn host_must_be_a_child_of_the_window_owner() {
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let me = std::env::current_exe().unwrap();
+    // The browser on screen is another process than the host's parent.
+    let other = rules(
+        me.clone(),
+        vec![(std::process::id() as i32, FIREFOX.into())],
+    );
+    let (_door, mut s, _) = door_and_stream(other, rx.clone()).await;
+    assert!(closed(&mut s).await, "a host no browser on screen started");
+    // No browser on screen at all.
+    let (_door, mut s, _) = door_and_stream(rules(me, Vec::new()), rx.clone()).await;
+    assert!(closed(&mut s).await, "no browser, no host");
+    let (_door, mut s, _) = door_and_stream(rules_us(), rx).await;
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+}
+
+#[tokio::test]
+async fn frame_from_a_site_not_allowed_is_dropped() {
+    let (tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let (_door, mut s, shared) = door_and_stream(rules_us(), rx).await;
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+    let bank = "https://bank.example.com/statements";
+    send(&mut s, &doc(1, bank)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(1, "Pay"),
+        },
+    )
+    .await;
+    send(&mut s, &doc(2, ADDRESS)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 2,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    until("the allowed page's tree", || {
+        name_of(&shared, ADDRESS, 2).as_deref() == Some("Send")
+    })
+    .await;
+    assert_eq!(
+        with_doc(&shared, bank, |s| s.mirror.is_empty()),
+        Some(true),
+        "a page of a site not allowed has no tree"
+    );
+    // The session takes its yes back: the page's tree goes, and the add-on
+    // hears it may read nothing.
+    tx.send(Vec::new()).unwrap();
+    assert_eq!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { sites: vec![] })
+    );
+    assert_eq!(
+        with_doc(&shared, ADDRESS, |s| s.mirror.is_empty()),
+        Some(true)
+    );
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 2,
+            frame: snapshot(2, "Send"),
+        },
+    )
+    .await;
+    send(&mut s, &doc(3, ADDRESS.replace("42", "43").as_str())).await;
+    until("the third document", || {
+        with_doc(&shared, &ADDRESS.replace("42", "43"), |_| ()).is_some()
+    })
+    .await;
+    assert_eq!(
+        with_doc(&shared, ADDRESS, |s| s.mirror.is_empty()),
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn lost_frame_asks_for_a_snapshot() {
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let (_door, mut s, shared) = door_and_stream(rules_us(), rx).await;
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+    send(&mut s, &doc(1, ADDRESS)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    until("the tree", || name_of(&shared, ADDRESS, 2).is_some()).await;
+    // Frame 2 never came: frame 3 can't follow the tree.
+    let diff = frame(
+        json!({"kind": "diff", "seq": 3, "removed": [], "more": false,
+                            "upserts": [{"id": 2, "name": "Send now"}]}),
+    );
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: diff,
+        },
+    )
+    .await;
+    assert_eq!(recv(&mut s).await, Some(ToBrowser::Snapshot { doc: 1 }));
+    assert_eq!(name_of(&shared, ADDRESS, 2).as_deref(), Some("Send"));
+    // The snapshot asked for puts it right.
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(4, "Send now"),
+        },
+    )
+    .await;
+    until("the fresh tree", || {
+        name_of(&shared, ADDRESS, 2).as_deref() == Some("Send now")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn oversized_frame_closes_the_stream() {
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let (_door, mut s, shared) = door_and_stream(rules_us(), rx).await;
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+    send(&mut s, &doc(1, ADDRESS)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    until("the tree", || name_of(&shared, ADDRESS, 2).is_some()).await;
+    let too_long = u32::try_from(MAX_FROM_BROWSER_BYTES + 1).unwrap();
+    s.write_all(&too_long.to_le_bytes()).await.unwrap();
+    assert!(closed(&mut s).await, "the stream is closed");
+    until("the stream's documents go", || {
+        with_doc(&shared, ADDRESS, |_| ()).is_none()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_invoke_goes_with_what_was_judged() {
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let (_door, mut s, shared) = door_and_stream(rules_us(), rx).await;
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+    send(&mut s, &doc(1, ADDRESS)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    until("the tree", || name_of(&shared, ADDRESS, 2).is_some()).await;
+    let desc = "\u{27e6}goes to: https://mail.example.com/send\u{27e7}";
+    let inv = |id: u64| pb::Invoke {
+        request_id: id,
+        node: Some(2),
+        action: 1,
+        params: Vec::new(),
+        change_id: String::new(),
+        deadline_unix_ms: 123,
+    };
+    let rx = with_doc(&shared, ADDRESS, |src| {
+        src.send_invoke_expecting(inv(9), expect_from_node("Send", desc))
+    })
+    .unwrap()
+    .expect("sent");
+    let Some(ToBrowser::Invoke {
+        doc,
+        invoke,
+        expect,
+    }) = recv(&mut s).await
+    else {
+        panic!("no invoke");
+    };
+    assert_eq!(doc, 1);
+    assert_eq!(
+        (invoke.request_id, invoke.node, invoke.action),
+        (9, Some(2), 1)
+    );
+    assert_eq!(invoke.deadline_unix_ms, 123);
+    assert_eq!(
+        expect,
+        InvokeExpect {
+            name: "Send".into(),
+            shown: "Send".into(),
+            address: "https://mail.example.com/send".into(),
+            method: String::new(),
+            target: String::new(),
+        }
+    );
+    let done: pap_page::PapPageResult =
+        serde_json::from_value(json!({"requestId": 9, "status": "done", "resultSeq": 0})).unwrap();
+    send(
+        &mut s,
+        &FromBrowser::Result {
+            doc: 1,
+            result: done,
+        },
+    )
+    .await;
+    let r = tokio::time::timeout(WAIT, rx).await.unwrap().unwrap();
+    assert_eq!(r.status, pb::InvokeStatus::Done as i32);
+    assert_eq!(r.undo_token, None, "a website's action can't be undone");
+    // Without what was judged, nothing reaches the page.
+    let rx = with_doc(&shared, ADDRESS, |src| src.send_invoke(inv(10)))
+        .unwrap()
+        .expect("queued");
+    let r = tokio::time::timeout(WAIT, rx).await.unwrap().unwrap();
+    assert_eq!(r.status, pb::InvokeStatus::Refused as i32);
+    let nothing = tokio::time::timeout(Duration::from_millis(300), async {
+        let mut b = [0u8; 1];
+        s.read(&mut b).await
+    })
+    .await;
+    assert!(nothing.is_err(), "nothing was sent to the page");
+}
+
+// ---- placing a document --------------------------------------------------------
+
+fn node(role: &str, name: &str, states: &[&str], at: (i32, i32, i32, i32), kids: Value) -> Value {
+    json!({"role": role, "name": name, "states": states,
+           "extents": {"x": at.0, "y": at.1, "width": at.2, "height": at.3},
+           "children": kids})
+}
+
+/// One Firefox window titled `title`: its address bar and the page shown,
+/// at `url`, with the bridge's own "Compose" button in it.
+fn firefox_frame(title: &str, url: &str) -> Value {
+    let mut compose = node(
+        "push button",
+        "Compose",
+        &["sensitive", "showing"],
+        (20, 30, 80, 10),
+        json!([]),
+    );
+    compose["actions"] = json!(["press"]);
+    let mut page = node(
+        "document web",
+        TITLE,
+        &["sensitive", "showing"],
+        (10, 20, 400, 300),
+        json!([compose]),
+    );
+    page["doc_url"] = json!(url);
+    let mut bar = node(
+        "entry",
+        "Address",
+        &["editable", "sensitive"],
+        (0, 0, 400, 20),
+        json!([]),
+    );
+    bar["value"] = json!(url.trim_start_matches("https://"));
+    node(
+        "frame",
+        title,
+        &["sensitive", "showing"],
+        (0, 0, 480, 360),
+        json!([bar, page]),
+    )
+}
+
+/// Firefox (pid 7) with a window for each of `pages` (its title, its page's
+/// address).
+fn firefox(pages: &[(&str, &str)]) -> (String, Vec<CompWindow>) {
+    let frames: Vec<Value> = pages.iter().map(|(t, u)| firefox_frame(t, u)).collect();
+    let json = json!({"apps": [{"name": "Firefox", "pid": 7, "root": {
+        "role": "application", "name": "Firefox", "states": [], "extents": null,
+        "children": frames}}]})
+    .to_string();
+    let windows = pages
+        .iter()
+        .enumerate()
+        .map(|(i, (t, _))| CompWindow {
+            id: 5 + i as u32,
+            pid: 7,
+            app_id: FIREFOX.into(),
+            title: t.to_string(),
+            rect: Rect {
+                x: 100.0 + 500.0 * i as f64,
+                y: 50.0,
+                width: 480.0,
+                height: 360.0,
+            },
+            output: "HEADLESS-1".into(),
+            stacking: i as u32,
+            state: if i == 0 { 1 } else { 0 },
+        })
+        .collect();
+    (json, windows)
+}
+
+fn scope(pid: i32) -> Option<String> {
+    (pid == 7).then(|| FIREFOX.to_string())
+}
+
+/// A document of Firefox's (pid 7) at `url`, the tab shown, with the
+/// snapshot's tree.
+fn doc_source(url: &str) -> (SharedSources, u64) {
+    let shared = SharedSources::default();
+    let info = DocInfo {
+        owner: 7,
+        window: 1,
+        url: url.into(),
+        site: Site::from_url(url),
+        front: true,
+    };
+    let (tx, _rx) = mpsc::channel(4);
+    let mut src = NativeSource::document(info, FIREFOX.into(), tx);
+    let f = DocEncoder::default()
+        .encode(&snapshot(1, "Send"))
+        .expect("encodes")
+        .expect("a frame");
+    assert!(matches!(src.take(&f), Taken::Applied(_)));
+    let serial = src.serial;
+    shared.lock().unwrap().add_document(0x8000_0001, src);
+    (shared, serial)
+}
+
+/// One read of the desktop, the session having said yes to the mail site,
+/// and the tree agentd gets (with every frame it was sent in).
+fn read(pages: &[(&str, &str)], shared: &SharedSources) -> (Desktop, Mirror, Vec<Vec<u8>>) {
+    let (json, windows) = firefox(pages);
+    let reader = FixtureAtspi::from_json(&json).expect("fixture");
+    let mut tree = AtspiTree::new(reader, windows.clone());
+    let never_show = NeverShow::default();
+    let mut d = Desktop::new();
+    d.set_sites(Some([(MAIL.to_string(), YES)].into_iter().collect()));
+    let view = View {
+        windows: &windows,
+        screens: SCREENS,
+        never_show: &never_show,
+        scope_of: &scope,
+        system_prompt: false,
+        protected: &[],
+        native: Some(shared),
+    };
+    let req = PapRead {
+        keep: true,
+        since: None,
+        scope: PapScope::All,
+        shape: Shape::default(),
+    };
+    let update = serve(&mut d, Some(&mut tree), &view, &req).expect("a read");
+    let mut m = Mirror::new();
+    for f in &update.frames {
+        m.apply(&decode_pap(f, usize::MAX).unwrap()).unwrap();
+    }
+    (d, m, update.frames.clone())
+}
+
+fn named<'a>(m: &'a Mirror, name: &str) -> Vec<&'a Node> {
+    m.iter().filter(|n| n.name == name).collect()
+}
+
+fn pages(m: &Mirror) -> Vec<&Node> {
+    m.iter().filter(|n| n.role == Role::RootWebArea).collect()
+}
+
+#[test]
+fn document_is_placed_where_the_browser_says() {
+    let (shared, serial) = doc_source(ADDRESS);
+    let (d, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    let page = pages(&m)[0];
+    assert_eq!(page.site.as_deref(), Some(MAIL));
+    // The add-on's tree under the page's node, the bridge's walk of it not.
+    assert!(
+        named(&m, "Compose").is_empty(),
+        "the bridge's walk of the page"
+    );
+    let send = named(&m, "Send");
+    assert_eq!(send.len(), 1);
+    let root = m.node(page.children[0]).expect("the document's root");
+    assert_eq!(page.children.len(), 1);
+    assert_eq!(root.role, Role::GenericContainer);
+    assert_eq!(root.children, vec![send[0].id]);
+    // At the page's place on the screen: the window at (100, 50), the page
+    // at (10, 20) in it, the button at (10, 5) in the page.
+    assert_eq!(
+        send[0].bounds,
+        Some(RectI {
+            x: 120,
+            y: 75,
+            w: 80,
+            h: 10
+        })
+    );
+    assert_eq!(send[0].actions, vec![1]);
+    // An invoke on it goes to the document, as the page's own node 2.
+    match d.node_origin(send[0].id) {
+        NodeOrigin::Native(src, own) => {
+            assert_eq!(src.serial, serial);
+            assert_eq!(own, 2);
+        }
+        other => panic!("not the document's: {other:?}"),
+    }
+    let place = d.doc_place(serial).expect("placed");
+    assert_eq!((place.window, place.site.as_str()), (5, MAIL));
+}
+
+#[test]
+fn two_windows_that_fit_use_the_bridge() {
+    let (shared, _) = doc_source(ADDRESS);
+    let other = "Inbox (2) - Mail";
+    let (_, m, _) = read(&[(TITLE, ADDRESS), (other, ADDRESS)], &shared);
+    assert_eq!(pages(&m).len(), 2, "both windows' pages are read");
+    assert!(named(&m, "Send").is_empty(), "placed in neither");
+    assert_eq!(named(&m, "Compose").len(), 2, "the bridge reads both");
+}
+
+#[test]
+fn address_mismatch_uses_the_bridge() {
+    // The same site, another page: the add-on's document isn't this one.
+    let (shared, _) = doc_source("https://mail.example.com/inbox/43?token=SECRET");
+    let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    assert!(named(&m, "Send").is_empty());
+    assert_eq!(named(&m, "Compose").len(), 1, "the bridge reads the page");
+    // Nor a document that isn't the tab shown.
+    let (shared, _) = doc_source(ADDRESS);
+    with_doc(&shared, ADDRESS, |s| {
+        s.document.as_mut().unwrap().front = false
+    });
+    let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    assert!(named(&m, "Send").is_empty());
+    assert_eq!(named(&m, "Compose").len(), 1);
+}
+
+#[test]
+fn full_address_never_reaches_agentd() {
+    let (shared, _) = doc_source(ADDRESS);
+    let (_, m, frames) = read(&[(TITLE, ADDRESS)], &shared);
+    assert_eq!(named(&m, "Send").len(), 1, "the document is placed");
+    let sent: Vec<u8> = frames.concat();
+    let has = |s: &str| sent.windows(s.len()).any(|w| w == s.as_bytes());
+    assert!(has(MAIL), "its site is sent");
+    for secret in ["token=SECRET", "/inbox/42", "inbox/42?"] {
+        assert!(!has(secret), "{secret} reached agentd");
+    }
+    // Nor in anything the helper could log of it.
+    let shown = format!(
+        "{:?}",
+        with_doc(&shared, ADDRESS, |s| s.document.clone()).unwrap()
+    );
+    assert!(shown.contains(MAIL) && !shown.contains("SECRET"), "{shown}");
+}
