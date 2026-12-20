@@ -427,7 +427,7 @@ import re
 def addon_seen(text):
     lines = text.splitlines()
     for a, b in zip(lines, lines[1:]):
-        m = re.search(r' web page "(.*)"', a)
+        m = re.search(r' web page "([^"]*)"', a)
         if m and f' generic "{m.group(1)}"' in b:
             return True
     return False
@@ -469,6 +469,8 @@ run_one() { # TASK PAGE GOAL MODE RUN
   python3 "$HERE/sample_tree.py" --pid "$FF_PID" --out "$OUT/samples/firefox-$mode-$task-$run.jsonl" &
   FSAMP=$!
   t0="$(secs_now)"
+  # The departures board starts boarding a few seconds into the session.
+  python3 -I -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/start', timeout=5)" || true
   said="$("$PIKKO" "do" "$goal" 2>&1)" || rc=$?
   if [ "$rc" -eq 3 ] && cc_answer_start "$said" >/dev/null; then
     local deadline=$(($(date +%s) + RUN_TIMEOUT)) probed=""

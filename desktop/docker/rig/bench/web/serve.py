@@ -16,7 +16,8 @@ page is plain HTML, the same bytes for every run; only /live runs a script
   /article   a long article (40 sections, about 12,000 words); one sentence
              holds the year the iron bridge opened
   /live      a departures board that changes several times a second; a
-             "Check in for PL 207" button appears once PL 207 is boarding,
+             "Check in for PL 207" button appears once PL 207 is boarding
+             (3 s after /start, which the bench asks as a session starts),
              and pressing it logs "checkin:PL207"
   /log?e=X   appends X (letters, digits and ":._- " only) to LOG
 
@@ -29,6 +30,7 @@ import random
 import re
 import sys
 import threading
+import time
 import urllib.parse
 
 LOCK = threading.Lock()
@@ -73,7 +75,9 @@ WORDS = ("the harbour town river boats fishermen market salt cotton traders mons
          "pier merchants weavers cloth grain season ships sailors evening morning").split()
 ARTICLE_SECTIONS = 40
 BRIDGE_SECTION = 12
-BRIDGE_SENTENCE = "The iron bridge over the canal opened to carts and walkers in 1887."
+BRIDGE_SENTENCE = "The iron bridge opened in 1887."
+BOARD_AFTER_S = 3.0
+STARTED = []
 
 
 def sentence(rng):
@@ -181,9 +185,11 @@ def article_page():
         parts.append(f"<h2>{s}. {html.escape(heading)}</h2>")
         for p in range(3):
             text = paragraph(rng)
-            if s == BRIDGE_SECTION and p == 1:
-                text = sentence(rng) + " " + BRIDGE_SENTENCE + " " + sentence(rng)
             parts.append(f"<p>{html.escape(text)}</p>")
+            if s == BRIDGE_SECTION and p == 0:
+                # A short paragraph of its own, so its words are the
+                # paragraph's whole text.
+                parts.append(f"<p>{html.escape(BRIDGE_SENTENCE)}</p>")
     return page("The harbour at Vaigai", "<main><article>" + "".join(parts) + "</article></main>")
 
 
@@ -197,13 +203,15 @@ def live_page():
             f"<p id=\"checkin\"></p>")
     # The clock ticks every 100 ms, the ticker every 300 ms and one status
     # (never PL 207's) every 250 ms, from a fixed sequence. PL 207 boards
-    # 10 s after the page loads, and only then is its button there.
+    # BOARD_AFTER_S into the session (the bench asks /start as it starts
+    # one; the page asks /boarding every 250 ms), and only then is its
+    # button there.
     script = """<script>
 const t0 = performance.now();
 const news = ["Gate 14 is closed.", "Taxis wait at door 3.", "Tea is served at gate 20.",
   "Please keep your bags with you.", "Lost and found is at door 5."];
 const says = ["On time", "Delayed 5 min", "Delayed 10 min", "Go to gate", "Gate closing", "On time"];
-let tick = 0, boarded = false;
+let tick = 0, boarded = false, asking = false;
 setInterval(() => {
   const s = (performance.now() - t0) / 1000;
   const d = new Date(Date.UTC(2026, 11, 20, 9, 0, 0) + s * 1000);
@@ -214,7 +222,14 @@ setInterval(() => {
   tick++;
   const rows = [...document.querySelectorAll("tbody tr")].filter((r) => r.id !== "f207");
   rows[(tick * 7) % rows.length].querySelector(".status").textContent = says[tick % says.length];
-  if (!boarded && performance.now() - t0 > 10000) {
+  if (!boarded && !asking) {
+    asking = true;
+    fetch("/boarding").then((r) => r.text()).then((t) => { asking = false; if (t === "yes") board(); }, () => { asking = false; });
+  }
+}, 250);
+function board() {
+  if (boarded) return;
+  {
     boarded = true;
     document.querySelector("#f207 .status").textContent = "Boarding";
     const b = document.createElement("button");
@@ -222,7 +237,7 @@ setInterval(() => {
     b.addEventListener("click", () => fetch("/log?e=checkin:PL207"));
     document.getElementById("checkin").append(b);
   }
-}, 250);
+}
 </script>"""
     return page("Departures", body, script)
 
@@ -262,6 +277,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pages = {"/find": find_page, "/form": form_page, "/table": table_page,
                  "/article": article_page, "/live": live_page}
         if url.path in pages:
+            if url.path == "/live":
+                STARTED.clear()  # this load boards only after its own session starts
             log("get:" + url.path)
             self.send_html(cached(url.path, pages[url.path]))
         elif url.path == "/item":
@@ -278,6 +295,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 log(e)
             self.send_response(204)
             self.end_headers()
+        elif url.path == "/start":
+            STARTED[:] = [time.monotonic()]
+            self.send_response(204)
+            self.end_headers()
+        elif url.path == "/boarding":
+            yes = bool(STARTED) and time.monotonic() - STARTED[0] >= BOARD_AFTER_S
+            data = b"yes" if yes else b"no"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
         elif url.path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
