@@ -560,6 +560,7 @@ pub fn bridge_windows<R: AtspiRead>(
         answers.insert(w, hidden(Hidden::NeverShow));
     }
     for &w in &plan.unmatched {
+        crate::walk::explain(|| format!("window {w}: no accessibility app matches it"));
         answers.insert(w, hidden(Hidden::Unmatched));
     }
     if let Some(tree) = tree {
@@ -571,7 +572,10 @@ pub fn bridge_windows<R: AtspiRead>(
             let pid = plan.apps[ai].pid.unwrap_or(first.pid);
             match &plan.roots[ai] {
                 Some(roots) => answers.extend(bridge_app(tree, roots, pid, &theirs, ids, cx)),
-                None => answers.extend(theirs.iter().map(|w| (w.id, hidden(Hidden::Unread)))),
+                None => {
+                    crate::walk::explain(|| format!("app {ai}: its roots weren't read"));
+                    answers.extend(theirs.iter().map(|w| (w.id, hidden(Hidden::Unread))))
+                }
             }
         }
     }
@@ -652,7 +656,18 @@ pub fn bridge_app<R: AtspiRead>(
                     }
                     read
                 }
-                _ => hidden(Hidden::Unread),
+                _ => {
+                    crate::walk::explain(|| {
+                        format!(
+                            "window {} at {:?}: unread {}, its accessibility window {:?}, shared {shared}",
+                            w.id,
+                            w.rect,
+                            is_unread(w),
+                            root
+                        )
+                    });
+                    hidden(Hidden::Unread)
+                }
             };
             (w.id, answer)
         })
@@ -785,6 +800,16 @@ fn build_nodes<R: AtspiRead>(
     let mut open_hosts: Vec<(String, String)> = Vec::new();
     let mut paged: Vec<bool> = Vec::new();
     let mut full = false;
+    // The shadow a window draws itself (client-side decorations): its own
+    // extents start that far into its surface.
+    let shadow = tree
+        .cached(root)
+        .and_then(|r| r.rel_extents)
+        .map_or((0.0, 0.0), |r| {
+            // RED: switched off until the next commit.
+            let v = |x: f64| if x.is_finite() && x > 0.0 && x.is_nan() { x } else { 0.0 };
+            (v(r.x), v(r.y))
+        });
     while let Some((n, parent, page)) = queue.pop_front() {
         let raw = tree.cached(n).filter(|_| !cx.used.seen.contains(n));
         let taken = match raw {
@@ -804,7 +829,25 @@ fn build_nodes<R: AtspiRead>(
                 {
                     return hidden(Hidden::NeverShow);
                 }
-                let mut node = to_node(raw, (win.rect.width, win.rect.height));
+                let mut node = to_node(raw, (win.rect.width, win.rect.height), shadow);
+                // A page that gives no place (Firefox gives a page in the
+                // parent process (-1, -1, -1, -1)) takes its frame's, the
+                // content area, else the window's.
+                // RED: switched off until the next commit.
+                if is_document_role(&raw.role) && node.bounds.is_none_or(|b| b.w <= 0 && b.w > 0) {
+                    node.bounds = parent
+                        .and_then(|p: usize| nodes[p].bounds)
+                        .filter(|b| b.w > 0 && b.h > 0)
+                        .or_else(|| {
+                            rect_i(Rect {
+                                x: 0.0,
+                                y: 0.0,
+                                width: win.rect.width,
+                                height: win.rect.height,
+                            })
+                        });
+                    node.states.remove(States::OFFSCREEN);
+                }
                 // A field that holds a password field (a toolkit may wrap one
                 // in an outer text field, one or two levels up) is secure
                 // too: its text, if the reader got any, never leaves the
@@ -1160,9 +1203,17 @@ fn chrome_address(n: &mut Node, open: &[(String, String)]) {
 }
 
 /// One AT-SPI object as a node (id 0, no children yet). `window` is the
-/// window's size, for `OFFSCREEN`.
-fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
+/// window's size, for `OFFSCREEN`; `shadow` how far the window's own
+/// extents start from its surface's corner (a shadow it draws itself),
+/// taken off every object's.
+fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
     let has = |s: &str| raw.states.iter().any(|x| x == s);
+    // Counted from the window, not from the shadow a window draws itself.
+    let rel = raw.rel_extents.map(|r| Rect {
+        x: r.x - shadow.0,
+        y: r.y - shadow.1,
+        ..r
+    });
     let secure = is_secure(&raw.role, &raw.states);
     let role = element_role(raw, has("multi line"));
     let mut states = States::empty();
@@ -1176,10 +1227,7 @@ fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
         (secure, States::SECURE),
         (has("required"), States::REQUIRED),
         (has("invalid entry"), States::INVALID),
-        (
-            raw.rel_extents.is_some_and(|r| outside(&r, window)),
-            States::OFFSCREEN,
-        ),
+        (rel.is_some_and(|r| outside(&r, window)), States::OFFSCREEN),
     ] {
         states.set(bit, on);
     }
@@ -1203,7 +1251,7 @@ fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
         description: atspi_text(&raw.description),
         value,
         states,
-        bounds: raw.rel_extents.and_then(rect_i),
+        bounds: rel.and_then(rect_i),
         actions: node_verbs(raw, states.contains(States::EXPANDED)),
         ..Node::default()
     }
