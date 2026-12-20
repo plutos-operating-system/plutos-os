@@ -7,6 +7,7 @@ pap-qt), or an app that speaks PAP itself.
 
 Spec: [docs/design/2026-12-15-plutos-agent-protocol.md](../../docs/design/2026-12-15-plutos-agent-protocol.md).
 Schema: [docs/design/pap/pap-v1.proto](../../docs/design/pap/pap-v1.proto).
+Overview and versioning rules: [docs/design/pap/README.md](../../docs/design/pap/README.md).
 Licence: Apache-2.0.
 
 ## Running it
@@ -119,8 +120,24 @@ while it is observed, unobserved and observed again, and never gives a used
 id to another node (spec, Node). An invoke the helper resolved just before a
 re-observe then still reaches the node it was meant for.
 
+## In CI
+
+The checker needs a compositor, so it runs in full runs only (pushes to
+`release/**` and `integration-*` branches): the `os-labwc` job in
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs every rig
+test, `pap_conformance` and `pap_qt` among them. On its own:
+
+```
+desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh pap_conformance pap_qt
+```
+
+after `os/pikko-labwc/build-run.sh --test-hooks` and the UI's test build
+(`desktop/docker/ui-run.sh npm run build:test`). The unit tests of the
+checks (`cargo test -p pap-conformance`) run in the `pap` job on every pull
+request that is not a draft.
+
+A conformance pack for web pages (`--web <url>`) is coming in Task 44g.
+
 ## Good first issues
 
-- A `--only NAME` flag to run one scenario while working on a provider.
-- A scenario for split diffs (`more = true`) applied as one change.
-- A scenario for `settle` (busy and idle) once a provider reports it.
+See [docs/design/pap/good-first-issues.md](../../docs/design/pap/good-first-issues.md#pap-conformance).
