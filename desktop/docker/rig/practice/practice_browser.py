@@ -232,6 +232,12 @@ class Tree:
                      lambda: (20, 120, 200, 80), page)
         inner.ifaces = [ACC, COMP, DOC]
         inner.doc_url = inner_url
+        # Something in it: an empty web area is web content nobody can read,
+        # and hides its window whole (the walker's rule).
+        statement = Node(bus, "/frame/page/inner/statement", self, "button", "Statement",
+                         ["enabled", "sensitive", "showing", "visible"],
+                         lambda: (30, 130, 100, 30), inner)
+        inner.kids = [statement]
         self.root.kids = [frame]
         frame.kids = [bar, page]
         page.kids = [compose, inner]
