@@ -419,9 +419,19 @@ if ok.get("answer"):
         shown = any(ok["answer"] in open(f, errors="replace").read()
                     for f in glob.glob(os.path.join(dump, "*.txt")))
         answer_ok = answer_ok and shown
-# The add-on's tree, not the bridge's, reached the model: its controls
-# carry their shape (pap-web, Task 44e), which the bridge never gives.
-addon_tree = any("shape:" in open(f, errors="replace").read() for f in glob.glob(os.path.join(dump, "*.txt")))
+# The add-on's tree, not the bridge's, reached the model: the page's node
+# holds the add-on's root, a generic node named as the page is (pap-web
+# names its root after the document's title); the bridge puts the page's
+# own parts there.
+import re
+def addon_seen(text):
+    lines = text.splitlines()
+    for a, b in zip(lines, lines[1:]):
+        m = re.search(r' web page "(.*)"', a)
+        if m and f' generic "{m.group(1)}"' in b:
+            return True
+    return False
+addon_tree = any(addon_seen(open(f, errors="replace").read()) for f in glob.glob(os.path.join(dump, "*.txt")))
 end_ok = ok.get("end") is None or phase == ok["end"]
 line = {"task": task, "mode": mode, "run": int(run), "phase": phase or "None",
         "success": phase in ends.split() and end_ok and not missing and not unwanted and answer_ok,
