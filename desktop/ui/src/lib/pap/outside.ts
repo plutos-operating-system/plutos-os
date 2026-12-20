@@ -49,7 +49,9 @@
 //                             mailto or tel: an action is refused
 //   method: get|post|dialog   a submit's method
 //   opens in: TARGET          where a link or a submit opens
-//   shape: submit|search      what the control does, whatever it says
+//   shape: submit|search|link|other
+//                             what the control does, whatever it says (on
+//                             every control)
 //   risk at least: RISK       the highest of the page's data-pap-risk and
 //                             the shape (a submit is send, except a plain
 //                             search): a floor, never a ceiling

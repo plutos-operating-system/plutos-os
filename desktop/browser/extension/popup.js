@@ -45,9 +45,16 @@ async function summarise() {
   button.setAttribute("aria-busy", "true");
   try {
     const tab = await activeTab();
+    // The page's visible text, read by a script put into the page only now,
+    // because the person pressed the button: the add-on keeps no script in
+    // any page.
     let page;
     try {
-      page = await browser.tabs.sendMessage(tab.id, { type: "page-text" });
+      const [run] = await browser.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: () => ({ title: document.title || "", text: document.body ? document.body.innerText || "" : "" }),
+      });
+      page = run && run.result;
     } catch (_) {
       show("This page can't be summarised.");
       return;

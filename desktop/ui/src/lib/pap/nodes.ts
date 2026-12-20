@@ -816,7 +816,9 @@ function outsideLabels(
     if (method) marks.push(MARKS.method(method));
     const target = targetOf(el);
     if (target) marks.push(MARKS.target(target));
-    if (shape === "submit" || shape === "search") marks.push(MARKS.shape(shape));
+    // Every control says what it does (44f judges a press by it): a
+    // button with no shape mark counts as send.
+    marks.push(MARKS.shape(shape));
     const floor = riskFloor(el, shape);
     if (floor !== "read") marks.push(MARKS.risk(floor));
   }
