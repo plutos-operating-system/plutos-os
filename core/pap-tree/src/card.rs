@@ -123,12 +123,16 @@ pub fn hide_card_numbers(text: &str) -> Cow<'_, str> {
     Cow::Owned(out.into_iter().collect())
 }
 
-/// Whether `text` holds a card number as a mirror hides it (13 to 19 `*`s
-/// in groups): text read back from a value, never to be written into a
-/// document or a page in place of the number (Task 44f).
-pub fn has_hidden_card(text: &str) -> bool {
+/// The runs in `text` shaped like a card number a mirror hid (13 to 19
+/// `*`s in groups), as written: what agentd remembers of the values it was
+/// shown, so text that writes one back is refused (Task 44f). Text with
+/// stars of its own is never refused unless a value shown held the same.
+pub fn hidden_card_spans(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
-    !card_spans(&chars, &|c| c == HIDDEN, &|_| true).is_empty()
+    card_spans(&chars, &|c| c == HIDDEN, &|_| true)
+        .into_iter()
+        .map(|(s, e)| chars[s..e].iter().collect())
+        .collect()
 }
 
 /// Whether `digits` pass the Luhn check, as every card number does.
@@ -161,9 +165,4 @@ mod tests {
         assert!(!luhn(&d("4111111111111112")));
         assert!(luhn(&d("४१११११११११११११११")));
     }
-}
-
-/// The hidden card numbers in `text` (fix round 2; none yet: tests first).
-pub fn hidden_card_spans(_text: &str) -> Vec<String> {
-    Vec::new()
 }

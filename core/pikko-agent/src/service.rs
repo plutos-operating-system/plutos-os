@@ -643,6 +643,14 @@ impl Service {
                         place: None,
                     };
                 }
+                // A phone's yes to a send, delete or spend on a web page is
+                // refused here too, whatever the relay saw (Task 44f).
+                if let Request::Approve { id } = &*request
+                    && let Some(computer) = &self.computer
+                    && let Some(no) = computer.refuses_remote_yes(*id)
+                {
+                    return no;
+                }
                 let name = crate::asker::clean_name(&from);
                 // Like the name, it only tells one phone from another.
                 let phone = phone.as_deref().and_then(crate::asker::clean_name);

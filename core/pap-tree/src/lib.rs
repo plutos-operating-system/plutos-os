@@ -27,7 +27,7 @@ mod roles;
 mod site;
 pub mod waitfor;
 
-pub use card::{has_hidden_card, hidden_card_spans, hide_card_numbers};
+pub use card::{hidden_card_spans, hide_card_numbers};
 pub use diff::{diff, fits_in_one_frame};
 pub use mirror::{Applied, MAX_HELD_BYTES, MAX_HELD_FRAMES, Mirror, MirrorError};
 pub use node::{

@@ -992,7 +992,7 @@ fn chrome_address(n: &mut Node, open: &[(String, String)]) {
 fn to_node(raw: &Raw, window: (f64, f64)) -> Node {
     let has = |s: &str| raw.states.iter().any(|x| x == s);
     let secure = is_secure(&raw.role, &raw.states);
-    let role = pap_role(&raw.role, has("multi line"));
+    let role = element_role(raw, has("multi line"));
     let mut states = States::empty();
     for (on, bit) in [
         (has("sensitive") || has("enabled"), States::ENABLED),
@@ -1178,6 +1178,31 @@ pub fn settable_value_role(role: &str) -> bool {
 /// An AT-SPI role name (as libatspi names it) as an AccessKit role. A
 /// `text` with the `multi line` state is a text area. Unlisted names are
 /// `Unknown`.
+/// An object's role as a node carries it: [`pap_role`], except that a page's
+/// `<button>`, and an `<input>` that isn't a field or a box, is a button
+/// whatever ARIA role the page gives it (Task 44f): the element, not the
+/// page's word, says whether a press may submit a form.
+pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
+    let role = pap_role(&raw.role, multi_line);
+    let field = matches!(
+        raw.role.as_str(),
+        "entry"
+            | "text"
+            | "password text"
+            | "spin button"
+            | "check box"
+            | "radio button"
+            | "slider"
+            | "combo box"
+            | "date editor"
+    );
+    match raw.tag.as_deref() {
+        Some("button") => Role::Button,
+        Some("input") if !field => Role::Button,
+        _ => role,
+    }
+}
+
 pub fn pap_role(atspi_role: &str, multi_line: bool) -> Role {
     use Role::*;
     match atspi_role {

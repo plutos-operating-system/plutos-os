@@ -1232,6 +1232,9 @@ pub struct Judging<'a> {
     /// What this session typed into pages as the person's own words: each
     /// word of the request is theirs as often as they wrote it.
     pub typed: &'a [String],
+    /// The card numbers a mirror hid in values this session was shown, as
+    /// shown (`****…`): text that writes one back is refused.
+    pub hidden: &'a [String],
 }
 
 static NOTHING_READ: BTreeSet<String> = BTreeSet::new();
@@ -1243,6 +1246,7 @@ impl Judging<'_> {
             goal: "",
             read: &NOTHING_READ,
             typed: &[],
+            hidden: &[],
         }
     }
 }
@@ -1262,9 +1266,20 @@ const MOVING_KEYS: &[&str] = &[
     "pageup",
     "pagedown",
 ];
-/// Keys that send what a page holds or put text into it: enter submits a
-/// form, space presses the focused control, cmd+v types the clipboard.
-const PAGE_SENDING_KEYS: &[&str] = &["enter", "space", "cmd+v"];
+
+/// Keys that only move around a page: everything else asks there.
+const PAGE_FREE_KEYS: &[&str] = &[
+    "tab",
+    "shift+tab",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+];
 
 /// What a question about typing into a page says: the text, the field and
 /// the site (Task 44f).
@@ -1393,16 +1408,74 @@ pub fn page_press(action: &ComputerAction, m: &Mirror, refs: &Refs) -> Option<Pa
     if matches!(action, ComputerAction::Click { .. }) {
         // Up from the spot, no higher than the page: the first node that
         // does anything is the one pressed.
-        return Some(
-            path.iter()
-                .rev()
-                .take_while(|n| n.site.is_none() && n.role != Role::Window)
-                .find(|n| !n.actions.is_empty())
-                .map_or(PagePress::Nothing, |n| PagePress::Node(n.id)),
-        );
+        let Some(n) = path
+            .iter()
+            .rev()
+            .take_while(|n| n.site.is_none() && n.role != Role::Window)
+            .find(|n| !n.actions.is_empty())
+        else {
+            return Some(PagePress::Nothing);
+        };
+        // A label presses the control it labels: that is what is judged.
+        if n.role == Role::Label {
+            return Some(labelled(m, n).map_or(PagePress::Nothing, PagePress::Node));
+        }
+        return Some(PagePress::Node(n.id));
     }
     let focus = path.last()?;
     (!takes_text(focus)).then_some(PagePress::Node(focus.id))
+}
+
+/// The question for a press of node `id` (at the end of `path`) on `site`:
+/// the named press's own words when it plans, else plain ones.
+fn press_preview(
+    id: u64,
+    path: &[&Node],
+    site: &str,
+    mirror: &Mirror,
+    refs: &Refs,
+    never_show: &NeverShow,
+) -> String {
+    let act = ComputerAction::Act {
+        node: format!("#{id}"),
+        action: "press".into(),
+        params: serde_json::json!({}),
+        wait_for: None,
+    };
+    plan_pap(&act, mirror, refs, never_show).map_or_else(
+        |_| {
+            let what = path.last().map_or_else(String::new, |n| quoted(n, refs));
+            format!("Press {what} on {}", shown_site(site))
+        },
+        |p| p.preview,
+    )
+}
+
+/// The control a label on a page presses when clicked (Task 44f): the
+/// node it labels (one whose `LabelledBy` names it), else the first control
+/// inside it. None when it labels nothing Plutos can find.
+fn labelled(m: &Mirror, label: &Node) -> Option<u64> {
+    let by = m.iter().find(|n| {
+        n.relations
+            .iter()
+            .any(|r| r.kind == pap_tree::RelationKind::LabelledBy && r.targets.contains(&label.id))
+    });
+    if let Some(n) = by {
+        return Some(n.id);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut stack: Vec<u64> = label.children.iter().rev().copied().collect();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(n) = m.node(id) else { continue };
+        if !n.actions.is_empty() {
+            return Some(id);
+        }
+        stack.extend(n.children.iter().rev().copied());
+    }
+    None
 }
 
 /// What a refusal says when text holds a card number a mirror hid.
@@ -1519,70 +1592,57 @@ pub fn judge_pap_with(
     if changes(action) && places.iter().any(|p| p.iter().any(closed)) {
         return reject(NO_ACT_SITE_WORDS);
     }
-    // A card number a mirror hid is never written back in its place.
-    if typed_text(action).is_some_and(|t| pap_tree::has_hidden_card(&t)) {
+    // A card number a mirror hid, as a value this session was shown held
+    // it, is never written back in its place.
+    if let Some(text) = typed_text(action)
+        && j.hidden.iter().any(|h| text.contains(h.as_str()))
+    {
         return reject(HIDDEN_CARD_WORDS);
     }
     let empty: Vec<&Node> = Vec::new();
     let first = places.first().unwrap_or(&empty);
     let mut why: Option<String> = None;
-    let press = page_press(action, mirror, refs);
-    if let Some(site) = site_of(first)
-        && let Some(press) = press
-    {
-        // A raw click, or typing, Enter or Space on a focus that takes no
-        // text, is a press of that node: judged as one (the session does it
-        // by name, with its card, when it is a send or more).
-        why = match press {
-            // Keys typed into a part of the page that presses nothing (its
-            // body, a list) are the page's shortcuts: they always ask.
-            PagePress::Node(id)
-                if matches!(action, ComputerAction::Type { .. })
-                    && mirror.node(id).is_some_and(|n| !n.actions.contains(&1)) =>
-            {
-                let what = first
-                    .last()
-                    .map_or_else(|| "the page".to_string(), |n| quoted(n, refs));
-                typed_text(action).map(|t| typing_preview(&t, &what, site))
-            }
-            PagePress::Node(id) => {
+    if let Some(site) = site_of(first) {
+        let what = first
+            .last()
+            .map_or_else(|| "what has focus".to_string(), |n| quoted(n, refs));
+        // A press of a send or more (by a click of any kind, or a key on a
+        // control): asked as that press. The session does it by name, with
+        // its card.
+        let send_press = match page_press(action, mirror, refs) {
+            Some(PagePress::Node(id)) => {
                 let path = path_to(mirror, id);
-                (node_risk("press", "", &path) >= Risk::Send).then(|| {
-                    let act = ComputerAction::Act {
-                        node: format!("#{id}"),
-                        action: "press".into(),
-                        params: serde_json::json!({}),
-                        wait_for: None,
-                    };
-                    plan_pap(&act, mirror, refs, never_show).map_or_else(
-                        |_| {
-                            let what = path.last().map_or_else(String::new, |n| quoted(n, refs));
-                            format!("Press {what} on {}", shown_site(site))
-                        },
-                        |p| p.preview,
-                    )
-                })
+                (node_risk("press", "", &path) >= Risk::Send)
+                    .then(|| press_preview(id, &path, site, mirror, refs, never_show))
             }
-            PagePress::Nothing => Some(format!(
+            Some(PagePress::Nothing) => Some(format!(
                 "{} on {}: I can't tell what is there",
                 what_it_does(action, first, refs),
                 shown_site(site)
             )),
+            None => None,
         };
-    } else if let Some(site) = site_of(first) {
-        let what = first
-            .last()
-            .map_or_else(|| "the field".to_string(), |n| quoted(n, refs));
-        if let Some(text) = typed_text(action)
-            && !from_request_counted(j.goal, j.typed, &text)
-        {
-            why = Some(typing_preview(&text, &what, site));
-        } else if let ComputerAction::Press { combo } = action
-            && let combo = combo.trim().to_lowercase()
-            && PAGE_SENDING_KEYS.contains(&combo.as_str())
-        {
-            why = Some(format!("Press {combo} in {what} on {}", shown_site(site)));
-        }
+        // Keys on an outside page, whatever has focus (Task 44f): only plain
+        // text into a proven text field may go without a question, when it
+        // is the person's own words. Every other key (Enter, Space, Delete,
+        // Backspace, a shortcut, a chord) asks; so does text typed anywhere
+        // but a text field. Moving around (Tab, the arrows) doesn't.
+        let field = first.last().is_some_and(|n| takes_text(n));
+        let keys = match action {
+            ComputerAction::Type { text } => (!field
+                || !from_request_counted(j.goal, j.typed, text))
+            .then(|| typing_preview(text, &what, site)),
+            ComputerAction::Press { combo } => {
+                let combo = combo.trim().to_lowercase();
+                (!PAGE_FREE_KEYS.contains(&combo.as_str()))
+                    .then(|| format!("Press {combo} in {what} on {}", shown_site(site)))
+            }
+            ComputerAction::Act { action: verb, .. } if verb == "set_value" => typed_text(action)
+                .filter(|t| !from_request_counted(j.goal, j.typed, t))
+                .map(|t| typing_preview(&t, &what, site)),
+            _ => None,
+        };
+        why = send_press.or(keys);
     }
     let marked = !j.read.is_empty()
         && changes(action)

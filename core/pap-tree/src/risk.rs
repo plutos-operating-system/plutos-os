@@ -703,7 +703,7 @@ pub fn has_words(text: &str) -> bool {
 ///   sees, is send: it asks first and shows its pixels. Typing has its own
 ///   rule (agentd's);
 /// - on a page, a press of a button whose shape no mark says (the bridge's
-///   route) is send; an expander's isn't.
+///   route) is send.
 ///
 /// agentd judges with it, and the helper checks again with it on the tree
 /// that was judged, so both read the same marks.
@@ -737,16 +737,15 @@ pub fn node_risk(verb: &str, label: &str, path: &[&Node]) -> Risk {
     }
     // A button pressed on a page whose shape nobody said (the accessibility
     // bridge's route, which has no marks): it may submit a form, so it is
-    // a send whatever it says. An expander, and every other role (links,
-    // boxes, tabs, menu items), keep their own reading; the add-on's route
-    // says the shape of every button (`shape: other` for a plain one).
-    let expander =
-        n.actions.iter().any(|a| matches!(a, 5 | 6)) || n.states.contains(crate::States::EXPANDED);
+    // a send whatever it says, `aria-expanded` or not (its expand and
+    // collapse aren't a press). Every other role (links, boxes, tabs, menu
+    // items) keeps its own reading; the bridge makes a `<button>` and a
+    // button `<input>` a button whatever role the page gives it, and the
+    // add-on's route says the shape of every button (`shape: other`).
     if on_page
         && verb == "press"
         && matches!(n.role, Role::Button | Role::DefaultButton)
         && marks.shape.is_none()
-        && !expander
     {
         risk = risk.max(Risk::Send);
     }

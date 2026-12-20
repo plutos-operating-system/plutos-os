@@ -64,7 +64,10 @@ pub struct Raw {
     /// Read only in a detailed read, only of a document (Task 44a). It
     /// never leaves the helper: only its site does.
     pub doc_url: Option<String>,
-    /// The element's own tag (fix round 2; not read yet: tests first).
+    /// The element's own tag (`Accessible.GetAttributes`' `tag`, which
+    /// Firefox and Chromium give a page's elements: `button`, `input`, `a`),
+    /// read in a detailed read and just before an action: what the page's
+    /// own ARIA role can't change (Task 44f).
     pub tag: Option<String>,
 }
 
@@ -475,7 +478,7 @@ impl FixtureAtspi {
                 .unwrap_or_default(),
             editable_text,
             doc_url: v.get("doc_url").and_then(Value::as_str).map(str::to_string),
-            tag: None,
+            tag: v.get("tag").and_then(Value::as_str).map(str::to_string),
         };
         let unanswered = v
             .get("unanswered")
@@ -603,6 +606,7 @@ impl AtspiRead for FixtureAtspi {
             raw.actions.clear();
             raw.editable_text = false;
             raw.doc_url = None;
+            raw.tag = None;
             self.secure.check(n, &mut raw);
             return Some(raw);
         }

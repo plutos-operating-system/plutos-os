@@ -187,6 +187,9 @@ enum Question {
     Click {
         sid: u64,
         answers: mpsc::UnboundedSender<Answer>,
+        /// A send, delete or spend on a web page (Task 44f): only this
+        /// computer, whose card shows the real button, may say yes.
+        computer_only: bool,
     },
     /// An app's first-use question in session `sid` (Task 24). The session
     /// carries on meanwhile, the app on today's screenshot step. With
@@ -720,6 +723,10 @@ impl ComputerService {
                 // this computer's card only, and its lines, which every card
                 // shows, with the picture or without it (Task 36).
                 let card = session.card().cloned().unwrap_or_default();
+                let computer_only = card
+                    .notes
+                    .iter()
+                    .any(|n| n == crate::ipc::APPROVE_ON_COMPUTER);
                 let question = PendingQuestion {
                     id: Uuid::new_v4(),
                     summary: preview,
@@ -729,7 +736,11 @@ impl ComputerService {
                 };
                 self.questions.add(
                     question.clone(),
-                    Question::Click { sid, answers: tx },
+                    Question::Click {
+                        sid,
+                        answers: tx,
+                        computer_only,
+                    },
                     self.clock.now(),
                 );
                 if let Some(png) = &card.picture {
@@ -998,10 +1009,21 @@ impl ComputerService {
         }
     }
 
-    /// Why a phone's yes to question `id` is refused (fix round 2; never
-    /// yet: tests first).
-    pub fn refuses_remote_yes(&self, _id: Uuid) -> Option<Response> {
-        None
+    /// Why a yes from a phone (a request `OnBehalf` of one) to question `id`
+    /// is refused: a send, delete or spend on a web page is said yes to on
+    /// this computer, which shows the real button (Task 44f). The question
+    /// stays open. None for any other question.
+    pub fn refuses_remote_yes(&self, id: Uuid) -> Option<Response> {
+        let only = self.questions.peek(id, self.clock.now(), |q| {
+            matches!(
+                q,
+                Question::Click {
+                    computer_only: true,
+                    ..
+                }
+            )
+        });
+        (only == Some(true)).then(|| Self::refused(crate::ipc::APPROVE_ON_COMPUTER))
     }
 
     /// A yes to one of this service's questions. `None` when the id is not

@@ -535,6 +535,9 @@ struct TextLoop {
     react: Option<(u64, Vec<pap_tree::Node>)>,
     /// What this session typed into pages as the person's own words.
     typed: Vec<String>,
+    /// The card numbers a mirror hid in the values this session was shown
+    /// (as shown, `****…`): never written back (Task 44f).
+    hidden: Vec<String>,
 }
 
 /// What the text-first step did.
@@ -1722,6 +1725,7 @@ impl Session {
             goal: &self.goal,
             read: &self.text.read_sites,
             typed: &self.text.typed,
+            hidden: &self.text.hidden,
         }
     }
 
@@ -1758,6 +1762,16 @@ impl Session {
     /// is shown it) has open (Task 44f). A closed page isn't read.
     fn mark_read(&mut self, tree: &Mirror) {
         self.text.read_sites.extend(open_sites(tree));
+        // And the card numbers hidden in what it shows, in any app.
+        for n in tree.iter() {
+            if let Some(v) = n.value_text() {
+                for span in pap_tree::hidden_card_spans(v) {
+                    if !self.text.hidden.contains(&span) {
+                        self.text.hidden.push(span);
+                    }
+                }
+            }
+        }
     }
 
     /// Before keys go to a web page (Task 44f, the 44a review's A3): the
@@ -2188,15 +2202,10 @@ impl Session {
             _ => {}
         }
 
-        // A click on something with a press is that press, by name (Task 17).
-        let (action, converted) = match self.pap.as_ref().and_then(|v| as_press(v, &action)) {
-            Some(press) => (press, true),
-            None => (action, false),
-        };
-        // On a web page, a click (any button, any count), or typing, Enter
-        // or Space on what isn't a field, that presses a send or more is
-        // done as that press by name: its card, or the person, and never
-        // the mouse or the keys (Task 44f).
+        // On a web page, a click (any button, any count, or a label), or
+        // typing, Enter or Space on what isn't a field, that presses a send
+        // or more is done as that press by name: its card, or the person,
+        // and never the mouse or the keys (Task 44f).
         let (action, converted) = match self.page_send_press(&action) {
             Some(Ok(press)) => (press, true),
             Some(Err(site)) => {
@@ -2205,6 +2214,11 @@ impl Session {
                 self.state = SessionState::HandedOver { reason };
                 return Ok(());
             }
+            None => (action, false),
+        };
+        // A click on something with a press is that press, by name (Task 17).
+        let (action, converted) = match self.pap.as_ref().and_then(|v| as_press(v, &action)) {
+            Some(press) => (press, true),
             None => (action, converted),
         };
         if matches!(
@@ -3158,6 +3172,10 @@ fn as_press(v: &PapView, action: &ComputerAction) -> Option<ComputerAction> {
         .rev()
         .take_while(|n| !matches!(n.role, Role::Canvas | Role::Window | Role::Desktop))
         .find(|n| !n.actions.is_empty())?;
+    // A label on a page presses what it labels: judged as that (Task 44f).
+    if n.role == Role::Label && site_of(&path).is_some() {
+        return None;
+    }
     n.actions.contains(&1).then(|| ComputerAction::Act {
         node: format!("#{}", n.id),
         action: "press".into(),
