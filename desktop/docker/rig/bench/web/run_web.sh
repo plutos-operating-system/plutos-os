@@ -289,6 +289,13 @@ user_pref("extensions.autoDisableScopes", 0);
 user_pref("network.dns.disableIPv6", true);
 user_pref("browser.translations.automaticallyPopup", false);
 JS
+  # No hidden new-tab page waiting in the window. Firefox keeps one by
+  # default; the bridge reads it as a hidden document as big as the page,
+  # so every step counts the window as thin and sends a picture, and a
+  # browser without the pixels right is then hidden from every action (a
+  # finding of this bench, written up in the design). PAP_WEB_PRELOAD=1
+  # keeps Firefox's default.
+  [ -n "${PAP_WEB_PRELOAD:-}" ] || echo 'user_pref("browser.newtab.preload", false);' >>"$profile/user.js"
   # With PAP_WEB_DIAG, the browser's console (the add-on's errors among it)
   # goes to Firefox's output.
   [ -z "${PAP_WEB_DIAG:-}" ] || printf '%s\n' 'user_pref("devtools.console.stdout.chrome", true);' \
