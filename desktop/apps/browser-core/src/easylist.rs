@@ -38,7 +38,8 @@ pub const ALL_BUT_PAGES: [&str; 11] = [
 
 /// `||`: the address's host is this name or ends with `.` and this name.
 const HOST_START: &str = "^[^:]+://+([^:/]+\\.)?";
-/// `^`: one character that can't be in a name or a word of the address.
+/// `^`: one character that can't be in a name or a word of the address (or,
+/// ending a pattern with a path, the end of the address).
 const SEPARATOR: &str = "[^a-zA-Z0-9_.%-]";
 
 /// A converted list.
@@ -303,7 +304,17 @@ fn url_filter(pattern: &str, has_site: bool) -> Option<String> {
         // Nothing of an address is left.
         return has_site.then(|| ".*".to_string());
     }
-    for c in rest.chars() {
+    // A `^` that ends a pattern with a path in it may also be the end of the
+    // address (`/fingerprint.js^` names `.../fingerprint.js` too). After a
+    // bare host name the address always goes on (`/`), so those keep the
+    // plain separator, which is lighter for WebKit to compile.
+    let path_end = !anchored_end && rest.ends_with('^') && rest.contains('/');
+    let body = if path_end {
+        &rest[..rest.len() - 1]
+    } else {
+        rest
+    };
+    for c in body.chars() {
         match c {
             '*' => out.push_str(".*"),
             '^' => out.push_str(SEPARATOR),
@@ -313,6 +324,9 @@ fn url_filter(pattern: &str, has_site: bool) -> Option<String> {
             }
             _ => out.push(c),
         }
+    }
+    if path_end {
+        out.push_str(&format!("({SEPARATOR}.*)?$"));
     }
     if anchored_end {
         out.push('$');
