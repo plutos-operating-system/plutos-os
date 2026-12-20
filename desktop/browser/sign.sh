@@ -20,10 +20,18 @@ if [ -z "${WEB_EXT_API_KEY:-}" ] || [ -z "${WEB_EXT_API_SECRET:-}" ]; then
   echo "UNSIGNED: WEB_EXT_API_KEY / WEB_EXT_API_SECRET are not set"
 fi
 
+# The page tools as they ship: their PAP scripts are built from TypeScript
+# (desktop/ui/dist-addon; `cd desktop/ui && npm ci && PIKKO_UI_ONLY=addon node build.mjs`).
+desktop/browser/stage-extension.sh "$WORK/extension" || {
+  echo "UNSIGNED: the page tools' scripts are not built"
+  exit 0
+}
+
 for pair in extension:pikko-browser theme:pikko-theme; do
   dir=${pair%%:*}
   name=${pair##*:}
   src=desktop/browser/$dir
+  [ "$dir" = extension ] && src=$WORK/extension
   dest=$OUT/$name.xpi
   signed=0
   if [ "$SIGN" = 1 ]; then

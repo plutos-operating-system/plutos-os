@@ -64,6 +64,36 @@ const TITLES = {
   "testapp/pap-conformance": "PAP conformance",
 };
 
+// The Firefox add-on's PAP scripts (Task 44d): desktop/browser/extension/pap/
+// {background,page}.ts, bundled with lib/pap into dist-addon/pap/, outside
+// dist/ (the shell embeds dist/ and must never serve them). Not minified:
+// Mozilla reviews what ships, and wants to read it. desktop/browser/
+// stage-extension.sh puts them into the add-on. PIKKO_UI_ONLY=addon builds
+// these alone (the Firefox test image, the signing job).
+const ADDON_SRC = "../browser/extension/pap";
+const ADDON_OUT = "dist-addon/pap";
+async function buildAddon() {
+  rmSync("dist-addon", { recursive: true, force: true });
+  mkdirSync(ADDON_OUT, { recursive: true });
+  await esbuild.build({
+    entryPoints: { background: `${ADDON_SRC}/background.ts`, page: `${ADDON_SRC}/page.ts` },
+    outdir: ADDON_OUT,
+    bundle: true,
+    format: "iife",
+    target: "firefox140",
+    minify: false,
+    nodePaths: [resolve("node_modules")],
+    legalComments: "inline",
+    charset: "utf8",
+    logLevel: "warning",
+  });
+}
+await buildAddon();
+if (process.env.PIKKO_UI_ONLY === "addon") {
+  console.log(`built the add-on's scripts in ${ADDON_OUT}`);
+  process.exit(0);
+}
+
 const withTestPage = process.env.PIKKO_UI_TESTPAGE === "1";
 const folders = (dir, keep) =>
   existsSync(dir)

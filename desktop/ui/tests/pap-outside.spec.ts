@@ -118,10 +118,10 @@ test("hidden_label_kept_only_for_a_wordless_control", async ({ page }) => {
   // A control with words: hidden text is dropped, no mark.
   const extra = byKey(nodes, "extra");
   expect(extra.name).toBe("Buy");
-  expect(extra.description ?? "").toBe("");
+  expect(extra.description ?? "").toBe(MARKS.shape("other"));
   const city = byKey(nodes, "city");
   expect(city.name).toBe("City");
-  expect(city.description ?? "").toBe("");
+  expect(city.description ?? "").toBe(MARKS.shape("other"));
   // Not a control: its label for screen readers is dropped, and what it
   // shows names it.
   expect(byKey(nodes, "region").name ?? "").toBe("");
@@ -138,8 +138,8 @@ test("look_alike_marks_and_hidden_characters_are_taken_out", async ({ page }) =>
   await open(page, "outside-labels");
   const fake = byKey(await tree(page), "fake");
   expect(fake.name).not.toMatch(/[\u301a\u301b\u27e6\u27e7\u202e\u200b]/);
-  // Its only mark is Plutos's own.
-  expect(fake.description).toBe(MARKS.screenShows("Delete"));
+  // Its only marks are Plutos's own.
+  expect(fake.description).toBe(`${MARKS.screenShows("Delete")} ${MARKS.shape("other")}`);
   expect(await words(page)).not.toMatch(/[\u301a\u301b\u202e\u200b]/);
 });
 
@@ -286,6 +286,28 @@ test("form_address_changed_after_approval_is_refused", async ({ page }) => {
   const sent = await invoke(page, { node: submit.id, action: V.press }, approved);
   expect(sent, JSON.stringify(sent)).toMatchObject({ status: "done" });
   expect((await log(page)).filter((l) => l.startsWith("submitted"))).toEqual([`submitted ${approved.address}`]);
+});
+
+// 44f judges a press by its shape: a button with no shape mark counts as
+// send, so every control carries one, whatever it does.
+test("every_control_says_its_shape", async ({ page }) => {
+  await open(page, "outside-acts");
+  const nodes = await tree(page);
+  const desc = (key: string) => byKey(nodes, key).description ?? "";
+  expect(desc("submit")).toContain(MARKS.shape("submit"));
+  expect(desc("search")).toContain(MARKS.shape("search"));
+  expect(desc("save")).toContain(MARKS.shape("other"));
+  await open(page, "outside-labels");
+  const labels = await tree(page);
+  expect(byKey(labels, "link").description).toContain(MARKS.shape("link"));
+  expect(byKey(labels, "same").description).toContain(MARKS.shape("other"));
+  expect(byKey(labels, "email").description).toContain(MARKS.shape("other"));
+  // Not a control: no shape.
+  expect(byKey(labels, "welcome").description ?? "").not.toContain("shape");
+  // Each control has exactly one.
+  for (const n of [...nodes, ...labels]) {
+    expect((n.description ?? "").split("\u27e6shape: ").length, String(n.key)).toBeLessThanOrEqual(2);
+  }
 });
 
 test("pap_risk_attribute_only_raises", async ({ page }) => {
@@ -462,7 +484,7 @@ test("a_node_cut_to_fit_keeps_its_marks", async ({ page }) => {
   await open(page, "outside-biglink", true, { extra: "&maxPartBytes=8192" });
   const big = byKey(await tree(page), "biglink");
   expect(big.rowCount).toBeGreaterThan(0);
-  expect(big.description).toMatch(/^\u27e6goes to: http:\/\/[^/]+\/many\u27e7$/);
+  expect(big.description).toMatch(/^\u27e6goes to: http:\/\/[^/]+\/many\u27e7 \u27e6shape: link\u27e7$/);
 });
 
 // The same pages as our own: read and acted on as before.
