@@ -619,19 +619,79 @@ async fn any_click_on_a_page_is_judged_as_a_press() {
     assert!(r.helper.performed().is_empty());
 }
 
+/// The page with, on the bridge's route (no marks): "Refresh" (13) and
+/// "Delete" (14) outside any form, a form (15) holding "Continue" (16),
+/// and a hidden form (17) holding "Next" (18).
+fn bridge_buttons(nodes: &mut Vec<Node>) {
+    nodes
+        .iter_mut()
+        .find(|n| n.id == 3)
+        .unwrap()
+        .children
+        .extend([13, 14, 15, 17]);
+    let button = |id: u64, name: &str, x: i32| Node {
+        bounds: rect(x, 60, 12, 6),
+        actions: vec![1],
+        ..node(id, Role::Button, name)
+    };
+    nodes.extend([
+        button(13, "Refresh", 2),
+        button(14, "Delete", 16),
+        Node {
+            bounds: rect(30, 58, 30, 10),
+            children: vec![16],
+            ..Node::new(15, Role::Form)
+        },
+        button(16, "Continue", 32),
+        Node {
+            states: States::HIDDEN,
+            bounds: rect(62, 58, 30, 10),
+            children: vec![18],
+            ..Node::new(17, Role::Form)
+        },
+        button(18, "Next", 64),
+    ]);
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_page_button_with_no_shape_asks_as_a_send() {
-    // The accessibility bridge's route: no marks, so "Continue" may submit.
-    let r = rig(&desk_with(6, |nodes| {
-        nodes.iter_mut().find(|n| n.id == 5).unwrap().description = String::new();
-    }));
+async fn a_submit_inside_a_form_asks_and_refresh_outside_acts() {
+    // ADR-0044. A button inside a form, with a harmless label: a send, asked
+    // with the site and the card.
+    let r = rig(&desk_with(6, bridge_buttons));
     let mut s = session("Find my invoices");
-    let st = step(&r, &mut s, ACT, press("#5")).await;
+    let st = step(&r, &mut s, ACT, press("#16")).await;
     assert_eq!(
         asked(&st),
-        "Press \"Compose\" on mail.example.com. This can't be undone."
+        "Press \"Continue\" on mail.example.com. This can't be undone."
     );
     assert!(card(&s).picture.is_some());
+    assert!(r.helper.invokes().is_empty());
+    // Refresh, outside any form: it just happens.
+    let r = rig(&desk_with(6, bridge_buttons));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#13")).await;
+    assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
+    assert_eq!(r.helper.invokes().len(), 1);
+    // "Delete", outside any form: asked by its word.
+    let r = rig(&desk_with(6, bridge_buttons));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#14")).await;
+    assert!(
+        asked(&st).starts_with("Press \"Delete\" on mail.example.com"),
+        "{st:?}"
+    );
+    // A button under a hidden form is still a send: to the person, naming
+    // the site, never a plain refusal.
+    let r = rig(&desk_with(6, bridge_buttons));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#18")).await;
+    assert_eq!(
+        st,
+        SessionState::HandedOver {
+            reason: site_hand_over_words(MAIL_SITE)
+        }
+    );
+    assert!(r.helper.invokes().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
