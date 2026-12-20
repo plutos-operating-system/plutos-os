@@ -78,6 +78,7 @@ use super::bridge::{
 };
 pub use super::browser::DocPlace;
 use super::ids::{FIRST_APP_VERB, IdAlloc, KEEP_READS, SourceKey, VerbAlloc};
+use super::ink::Ink;
 pub use super::sources::SourceRef;
 use super::sources::{
     NativeSource, PIXELS, SEE_TEXT, SHELL_KEY, SharedSources, Sources, shell_sources,
@@ -165,6 +166,12 @@ pub struct Desktop {
     /// Each screen's device scale, by output name, as the compositor said
     /// last (Task 44c). Empty: no browser document is placed.
     output_scales: HashMap<String, f64>,
+    /// Pictures of the screens for the next read only (Task 44g): an
+    /// outside page's words are read where they show. None: none are.
+    ink: Option<Ink>,
+    /// Where each browser window's open page was last read, in screen
+    /// points (Task 44g): what a picture for its words is cut to.
+    page_areas: HashMap<u32, Rect>,
 }
 
 /// Where a desktop app-verb index goes: the source, its own index, and the
@@ -290,7 +297,30 @@ impl Desktop {
             sites: None,
             doc_places: HashMap::new(),
             output_scales: HashMap::new(),
+            ink: None,
+            page_areas: HashMap::new(),
         }
+    }
+
+    /// Pictures of the screens, taken just before the next read, which uses
+    /// them once (Task 44g): an outside page's static words are read only
+    /// where they show as text. None reads none.
+    pub fn set_ink(&mut self, ink: Option<Ink>) {
+        self.ink = ink;
+    }
+
+    /// Whether a page's words may be read at all: the session gave some
+    /// site its text right (Task 44a, 44g).
+    pub fn sites_with_text(&self) -> bool {
+        self.sites
+            .as_ref()
+            .is_some_and(|m| m.values().any(|r| r & 2 != 0))
+    }
+
+    /// Where each browser window's open page was last read, in screen
+    /// points, by compositor window id (Task 44g).
+    pub fn page_areas(&self) -> &HashMap<u32, Rect> {
+        &self.page_areas
     }
 
     /// Where the document of source `serial` was last placed (Task 44c).
@@ -677,10 +707,23 @@ impl Desktop {
                 });
             }
             let sites = self.sites.clone();
+            // The pictures are this read's only (Task 44g), and what is
+            // drawn over each window: the windows in front, Plutos's own
+            // surfaces.
+            let ink = self.ink.take();
+            let over: HashMap<u32, Vec<Rect>> = on_screen
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    let front = on_screen[..i].iter().map(|o| o.rect);
+                    (w.id, front.chain(view.protected.iter().copied()).collect())
+                })
+                .collect();
             let mut cx = BridgeCtx::new(view.never_show, view.screens)
                 .with_caps(self.caps.clone())
                 .with_sites(sites.as_ref())
-                .with_docs(claims.docs.clone(), self.output_scales.clone());
+                .with_docs(claims.docs.clone(), self.output_scales.clone())
+                .with_ink(ink.as_ref(), over);
             let mut answers: HashMap<u32, BridgeRead> = if to_read.is_empty() {
                 HashMap::new()
             } else {
@@ -689,6 +732,7 @@ impl Desktop {
                     .collect()
             };
             self.bridge_roots.extend(cx.roots.drain());
+            self.page_areas = std::mem::take(&mut cx.page_areas);
             out.budget_spent = cx.budget.nodes_left == 0
                 || cx.budget.deadline.is_some_and(|d| Instant::now() >= d);
             let mut keys = OwnStrings::default();

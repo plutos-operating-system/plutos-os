@@ -3071,6 +3071,7 @@ name = "pap-tree"
 version = "0.4.1"
 dependencies = [
  "bitflags",
+ "fancy-regex",
  "pap-schema",
  "prost",
  "serde",
@@ -3406,6 +3407,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "xkbcommon",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

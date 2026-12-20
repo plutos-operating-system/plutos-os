@@ -72,6 +72,13 @@ pub struct Raw {
     /// Firefox's `text-input-type` attribute was there: an `<input>` that
     /// takes text, by the browser's word, not the page's (Task 44f).
     pub text_input: bool,
+    /// What a field says it is for, from `Accessible.GetAttributes`, read
+    /// with `tag`: Firefox's `text-input-type` ("password", "email"), the
+    /// page's placeholder (`placeholder-text`) and `autocomplete`. Only
+    /// for finding a secret field on an outside page; never sent.
+    pub input_type: Option<String>,
+    pub placeholder: Option<String>,
+    pub autocomplete: Option<String>,
     /// The page gave the element a role of its own (`xml-roles`, which
     /// Firefox and Chromium give whenever a page sets `role`): its role is
     /// the page's word, not the browser's.
@@ -80,6 +87,136 @@ pub struct Raw {
     /// in a detailed read: what a person sees on it, to compare with its
     /// name (Task 44f, ADR-0044). None when it has no Text interface.
     pub shown: Option<String>,
+}
+
+/// A word of a page's part as it is drawn (`AtspiRead::words_drawn`, Task
+/// 44g): its text, its box in the window (as `rel_extents`; None when the
+/// app didn't say), whether its text attributes hide it
+/// ([`hidden_by_attrs`]), and which piece of the part's text (between its
+/// child objects) it is in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawn {
+    pub text: String,
+    pub rect: Option<Rect>,
+    pub hidden: bool,
+    pub piece: usize,
+}
+
+/// At most this many words of one part are read as drawn.
+pub const MAX_DRAWN_WORDS: usize = 256;
+/// Text drawn smaller than this (in points) is never read.
+pub const MIN_FONT_POINTS: f64 = 5.0;
+/// Text whose colour stands out from its ground by less than this is
+/// never read. (The attributes give no opacity Firefox applies to a part;
+/// the picture's check catches that.)
+pub const MIN_ATTR_CONTRAST: f64 = 1.5;
+
+/// Whether a run of text is hidden by its text attributes
+/// (`Text.GetAttributeRun`, defaults included): `invisible`, a font smaller
+/// than [`MIN_FONT_POINTS`], a colour with no opacity, or one too close to
+/// its ground (`fg-color` against `bg-color`).
+pub fn hidden_by_attrs(attrs: &HashMap<String, String>) -> bool {
+    if attrs.get("invisible").is_some_and(|v| v.trim() == "true") {
+        return true;
+    }
+    if let Some(size) = attrs.get("font-size").and_then(|v| font_points(v))
+        && size < MIN_FONT_POINTS
+    {
+        return true;
+    }
+    let fg = attrs.get("fg-color").and_then(|v| colour(v));
+    if fg.is_some_and(|(_, a)| a <= 0.05) {
+        return true;
+    }
+    let bg = attrs.get("bg-color").and_then(|v| colour(v));
+    match (fg, bg) {
+        (Some((f, _)), Some((b, _))) => contrast(f, b) < MIN_ATTR_CONTRAST,
+        _ => false,
+    }
+}
+
+/// A font size as AT-SPI gives it ("12", "12pt", "16px"), in points.
+fn font_points(v: &str) -> Option<f64> {
+    let v = v.trim();
+    let num: String = v
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let n: f64 = num.parse().ok()?;
+    let n = if v.ends_with("px") { n * 0.75 } else { n };
+    n.is_finite().then_some(n)
+}
+
+/// A colour as AT-SPI gives it ("r,g,b", "rgb(r, g, b)", "rgba(r, g, b,
+/// a)"), with its opacity (1 unless said).
+fn colour(v: &str) -> Option<([u8; 3], f64)> {
+    let inner = v
+        .trim()
+        .trim_start_matches("rgba")
+        .trim_start_matches("rgb")
+        .trim_matches(|c| c == '(' || c == ')' || c == ' ');
+    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    let c = |s: &str| s.parse::<f64>().ok().map(|x| x.clamp(0.0, 255.0) as u8);
+    let alpha = match parts.get(3) {
+        Some(a) => a.parse::<f64>().ok()?,
+        None => 1.0,
+    };
+    Some(([c(parts[0])?, c(parts[1])?, c(parts[2])?], alpha))
+}
+
+/// The contrast of two colours (WCAG 2).
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let lum = |rgb: [u8; 3]| {
+        let lin = |c: u8| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
+    };
+    let (x, y) = (lum(a), lum(b));
+    let (hi, lo) = if x > y { (x, y) } else { (y, x) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// At most this many pieces of an object's own text are read.
+pub const MAX_TEXT_RUNS: usize = 16;
+/// At most this many characters of an object's own text are read.
+pub const MAX_OWN_TEXT_CHARS: i32 = 4_000;
+
+/// `text` cut into its pieces between child objects (U+FFFC): each piece's
+/// start and end in characters (code points, as AT-SPI counts), without
+/// the white space around it, and its text. Empty pieces are left out; at
+/// most [`MAX_TEXT_RUNS`].
+pub fn own_text_pieces(text: &str) -> Vec<(i32, i32, String)> {
+    fn flush(piece: &mut Vec<(i32, char)>, out: &mut Vec<(i32, i32, String)>) {
+        let first = piece.iter().position(|(_, c)| !c.is_whitespace());
+        let last = piece.iter().rposition(|(_, c)| !c.is_whitespace());
+        if let (Some(a), Some(b)) = (first, last) {
+            let text: String = piece[a..=b].iter().map(|(_, c)| *c).collect();
+            out.push((piece[a].0, piece[b].0 + 1, text));
+        }
+        piece.clear();
+    }
+    let mut out = Vec::new();
+    let mut piece: Vec<(i32, char)> = Vec::new();
+    for (i, c) in text.chars().enumerate() {
+        let Ok(at) = i32::try_from(i) else { break };
+        if c == '\u{fffc}' {
+            flush(&mut piece, &mut out);
+        } else {
+            piece.push((at, c));
+        }
+    }
+    flush(&mut piece, &mut out);
+    out.truncate(MAX_TEXT_RUNS);
+    out
 }
 
 /// AT-SPI roles of a document whose address is read (Task 44a).
@@ -141,6 +278,14 @@ impl SecureMemory {
         }
     }
 
+    /// Remembers `n` (as `raw` was read) as secure, whatever its role and
+    /// states say: the bridge found it secure by its words on an outside
+    /// page (Task 44g).
+    pub fn remember(&mut self, n: &NodeRef, raw: &Raw) {
+        self.refs.insert(n.clone());
+        self.keys.extend(SecureMemory::keys_of(n, raw));
+    }
+
     /// Adds the `secure` state to `raw` if `n` (or a field known by the
     /// same id or name) ever was, remembering nothing: the real reader reads
     /// many objects at once and remembers after (`check`).
@@ -196,6 +341,30 @@ pub fn reads_words(role: &str, name: &str, states: &[String]) -> bool {
     ) && name.trim().is_empty()
         && !is_secure(role, states)
         && !states.iter().any(|s| s == "editable")
+}
+
+/// Roles whose words are their own text, not their name: on a page, such
+/// a part's name on the bus is never sent (Task 44g).
+pub fn word_role(role: &str) -> bool {
+    matches!(
+        role,
+        "paragraph"
+            | "section"
+            | "heading"
+            | "static"
+            | "label"
+            | "caption"
+            | "block quote"
+            | "list item"
+            | "table cell"
+            | "table column header"
+            | "table row header"
+            | "column header"
+            | "row header"
+            | "description term"
+            | "description value"
+            | "definition"
+    )
 }
 
 /// A part's words from its text: without the marks where its children sit
@@ -368,6 +537,17 @@ pub trait AtspiRead {
     fn doc_url(&mut self, _n: &NodeRef, _wait: Duration) -> Result<Option<String>, CallMiss> {
         Err(CallMiss::Error)
     }
+    /// The bridge found `n` (read as `raw`) secure by its words (Task
+    /// 44g): from now on the reader treats it as a field that was a
+    /// password (`SecureMemory`), and never reads its text.
+    fn remember_secure(&mut self, _n: &NodeRef, _raw: &Raw) {}
+    /// A page part's words as they are drawn (Task 44g): its own text cut
+    /// at its children and where its text attributes change, each word
+    /// with its box, hidden where the attributes say so. Asked only of an
+    /// outside page's part that isn't secure, within `wait`.
+    fn words_drawn(&mut self, _n: &NodeRef, _wait: Duration) -> Result<Vec<Drawn>, CallMiss> {
+        Err(CallMiss::Error)
+    }
 }
 
 /// How a made-up object answers an action (`FixtureAtspi::answer`).
@@ -389,8 +569,11 @@ struct FixtureNode {
 /// "default":bool,"children":[NODE..]}`. A node with `"unanswered":true`
 /// answers nothing (as a hung app). Optional keys, given only to a detailed
 /// read: `"description"`, `"value"` (a string is the text, a number the
-/// current value), `"accessible_id"`, `"actions":[name..]` and, on a
-/// document, `"doc_url"` (its address, Task 44a). Nodes get bus
+/// current value), `"accessible_id"`, `"actions":[name..]`, on a
+/// document, `"doc_url"` (its address, Task 44a), and on a page's element
+/// `"tag"`, `"text_input"`, `"input_type"`, `"placeholder"`,
+/// `"autocomplete"` and `"drawn":[{"text","extents","attrs","piece"}..]`
+/// (its words as drawn, `words_drawn`, Task 44g). Nodes get bus
 /// `:fixture.<app index>` and the path `/0`, `/0/<child>`,
 /// `/0/<child>/<grandchild>`. A child `{"ref":{"app":i,"path":p}}` names
 /// node `p` of app `i` instead of a node of its own.
@@ -420,6 +603,8 @@ pub struct FixtureAtspi {
     /// "SetCurrentValue" and the number, "GrabFocus").
     pub acted: Vec<(&'static str, NodeRef, String)>,
     answers: HashMap<NodeRef, FixtureAnswer>,
+    /// Each node's words as drawn (`"drawn"`), for `words_drawn`.
+    drawn: HashMap<NodeRef, Vec<Drawn>>,
     /// Objects that say yes to `SetTextContents` and keep their text.
     keeps_text: HashSet<NodeRef>,
     secure: SecureMemory,
@@ -573,6 +758,18 @@ impl FixtureAtspi {
                 .get("text_input")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            input_type: v
+                .get("input_type")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            placeholder: v
+                .get("placeholder")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            autocomplete: v
+                .get("autocomplete")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             page_role: v.get("page_role").and_then(Value::as_bool).unwrap_or(false),
             shown: v.get("shown").and_then(Value::as_str).map(str::to_string),
         };
@@ -580,6 +777,37 @@ impl FixtureAtspi {
             .get("unanswered")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        if let Some(words) = v.get("drawn").and_then(Value::as_array) {
+            let drawn = words
+                .iter()
+                .map(|w| {
+                    let attrs: HashMap<String, String> = w
+                        .get("attrs")
+                        .and_then(Value::as_object)
+                        .map(|o| {
+                            o.iter()
+                                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Drawn {
+                        text: w
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        rect: w.get("extents").and_then(rect_of),
+                        hidden: hidden_by_attrs(&attrs),
+                        piece: w
+                            .get("piece")
+                            .and_then(Value::as_u64)
+                            .and_then(|p| usize::try_from(p).ok())
+                            .unwrap_or(0),
+                    }
+                })
+                .collect();
+            self.drawn.insert(at.clone(), drawn);
+        }
         self.order.push(at.clone());
         self.nodes
             .insert(at.clone(), FixtureNode { raw, unanswered });
@@ -721,6 +949,9 @@ impl AtspiRead for FixtureAtspi {
             raw.doc_url = None;
             raw.tag = None;
             raw.text_input = false;
+            raw.input_type = None;
+            raw.placeholder = None;
+            raw.autocomplete = None;
             raw.shown = None;
             raw.page_role = false;
             self.secure.check(n, &mut raw);
@@ -1000,5 +1231,21 @@ impl AtspiRead for FixtureAtspi {
         self.detail_calls
             .push(("Document.GetAttributes", n.clone()));
         Ok(f.raw.doc_url.clone())
+    }
+
+    fn remember_secure(&mut self, n: &NodeRef, raw: &Raw) {
+        self.secure.remember(n, raw);
+    }
+
+    fn words_drawn(&mut self, n: &NodeRef, _wait: Duration) -> Result<Vec<Drawn>, CallMiss> {
+        let f = self.nodes.get(n).ok_or(CallMiss::Error)?;
+        if f.unanswered {
+            return Err(CallMiss::Timeout);
+        }
+        if is_secure(&f.raw.role, &f.raw.states) || self.secure.refs.contains(n) {
+            return Err(CallMiss::Error);
+        }
+        self.detail_calls.push(("Text.GetAttributeRun", n.clone()));
+        Ok(self.drawn.get(n).cloned().unwrap_or_default())
     }
 }

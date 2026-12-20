@@ -34,8 +34,9 @@ use zbus::export::futures_core::Stream;
 use zbus::{Connection, Message, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 use super::{
-    AtspiApp, AtspiRead, CallMiss, Changes, Fresh, NodeRef, Raw, SecureMemory, is_document_role,
-    may_read_text, reads_words, words_of,
+    AtspiApp, AtspiRead, CallMiss, Changes, Drawn, Fresh, MAX_DRAWN_WORDS, MAX_OWN_TEXT_CHARS,
+    NodeRef, Raw, SecureMemory, hidden_by_attrs, is_document_role, may_read_text, own_text_pieces,
+    reads_words, words_of,
 };
 
 pub const CALL_TIMEOUT: Duration = Duration::from_millis(300);
@@ -424,6 +425,7 @@ mod serde_like {
     body!((&str, &str));
     body!((i32, i32));
     body!((i32, i32, u32));
+    body!((i32, bool));
     body!((i32, &str, i32));
     body!((i32,));
     body!((&str, &str, zbus::Variant<'_>));
@@ -490,10 +492,7 @@ async fn read_detail(
         tag_of(conn, n),
     );
     raw.description = optional(description)?.unwrap_or_default();
-    let (tag, text_input, page_role) = optional(tag)?.unwrap_or_default();
-    raw.tag = tag;
-    raw.text_input = text_input;
-    raw.page_role = page_role;
+    optional(tag)?.unwrap_or_default().fill(raw);
     raw.accessible_id = optional(accessible_id)?.filter(|s| !s.is_empty());
     let interfaces: Vec<String> = optional(interfaces)?
         .and_then(|m| m.body().deserialize().ok())
@@ -624,6 +623,31 @@ async fn read_detail(
     Some(())
 }
 
+/// What `Accessible.GetAttributes` says of a page's element.
+#[derive(Debug, Default)]
+struct Attrs {
+    tag: Option<String>,
+    text_input: bool,
+    input_type: Option<String>,
+    placeholder: Option<String>,
+    autocomplete: Option<String>,
+    page_role: bool,
+}
+
+impl Attrs {
+    fn fill(self, raw: &mut Raw) {
+        raw.tag = self.tag;
+        raw.text_input = self.text_input;
+        raw.input_type = self.input_type;
+        raw.placeholder = self.placeholder;
+        raw.autocomplete = self.autocomplete;
+        raw.page_role = self.page_role;
+    }
+}
+
+/// At most this many characters of an attribute are kept.
+const MAX_ATTR_CHARS: usize = 512;
+
 /// The object's action names. `Action.GetActions` should give each
 /// action's name, but Firefox answers `;;` for every field there (seen with
 /// Firefox 153 ESR: one action, `(";;", ";;", ";;")`, while `GetName(0)` is
@@ -655,9 +679,9 @@ async fn action_names(conn: &Connection, n: &NodeRef) -> Result<Vec<String>, Mis
 }
 
 /// An element's tag from `Accessible.GetAttributes` (`tag`), as a browser
-/// gives it for a page's elements (None when there is none); whether the
-/// browser says it takes text; and whether the page gave it a role.
-async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool, bool), Miss> {
+/// gives it for a page's elements (None when there is none), what its
+/// field says it is for, and whether the page gave it a role.
+async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<Attrs, Miss> {
     let m = call(
         conn,
         &n.bus,
@@ -672,12 +696,129 @@ async fn tag_of(conn: &Connection, n: &NodeRef) -> Result<(Option<String>, bool,
         .get("tag")
         .map(|t| t.trim().to_ascii_lowercase())
         .filter(|t| !t.is_empty());
+    let kept = |k: &str| {
+        attrs
+            .get(k)
+            .map(|v| v.chars().take(MAX_ATTR_CHARS).collect::<String>())
+            .filter(|v| !v.trim().is_empty())
+    };
     // Firefox's own word that an `<input>` takes text (its type: text,
     // email, search…), which no ARIA role sets.
-    let text_input = attrs.get("text-input-type").is_some_and(|t| !t.is_empty());
-    // The page's own `role` attribute (Firefox and Chromium both give it).
-    let page_role = attrs.get("xml-roles").is_some_and(|t| !t.trim().is_empty());
-    Ok((tag, text_input, page_role))
+    let input_type = kept("text-input-type");
+    Ok(Attrs {
+        tag,
+        text_input: input_type.is_some(),
+        input_type,
+        placeholder: kept("placeholder-text").or_else(|| kept("placeholder")),
+        autocomplete: kept("autocomplete"),
+        // The page's own `role` attribute (Firefox and Chromium both give it).
+        page_role: attrs.get("xml-roles").is_some_and(|t| !t.trim().is_empty()),
+    })
+}
+
+/// An object's words as they are drawn (`AtspiRead::words_drawn`): its own
+/// text, cut at its child objects into at most `MAX_TEXT_RUNS` pieces, each
+/// cut again where its text attributes change (`Text.GetAttributeRun`),
+/// hidden where they say so ([`hidden_by_attrs`]), and each word with its
+/// own box in the window (`Text.GetRangeExtents`): at most
+/// `MAX_DRAWN_WORDS` words; the rest aren't read.
+async fn words_drawn(conn: &Connection, n: &NodeRef) -> Result<Vec<Drawn>, Miss> {
+    let count = i32::try_from(property(conn, n, IFACE_TEXT, "CharacterCount").await?)
+        .map_err(|_| Miss::Error)?;
+    if count <= 0 {
+        return Ok(Vec::new());
+    }
+    let text: String = call(
+        conn,
+        &n.bus,
+        &n.path,
+        IFACE_TEXT,
+        "GetText",
+        &(0i32, count.min(MAX_OWN_TEXT_CHARS)),
+    )
+    .await?
+    .body()
+    .deserialize()
+    .map_err(|_| Miss::Error)?;
+    let chars: Vec<char> = text.chars().collect();
+    // (start, end, piece, hidden): each piece cut at its attribute runs.
+    let mut runs: Vec<(i32, i32, usize, bool)> = Vec::new();
+    for (piece, (start, end, _)) in own_text_pieces(&text).into_iter().enumerate() {
+        let mut at = start;
+        while at < end && runs.len() < MAX_DRAWN_WORDS {
+            let (attrs, _, run_end): (HashMap<String, String>, i32, i32) = call(
+                conn,
+                &n.bus,
+                &n.path,
+                IFACE_TEXT,
+                "GetAttributeRun",
+                &(at, true),
+            )
+            .await?
+            .body()
+            .deserialize()
+            .map_err(|_| Miss::Error)?;
+            let stop = run_end.clamp(at + 1, end);
+            runs.push((at, stop, piece, hidden_by_attrs(&attrs)));
+            at = stop;
+        }
+    }
+    // Each run's words: (start, end, piece, hidden).
+    let mut words: Vec<(i32, i32, usize, bool)> = Vec::new();
+    for (start, end, piece, hidden) in runs {
+        let mut word: Option<i32> = None;
+        for at in start..=end {
+            let blank = at == end
+                || usize::try_from(at)
+                    .ok()
+                    .and_then(|i| chars.get(i))
+                    .is_none_or(|c| c.is_whitespace());
+            match (word, blank) {
+                (None, false) => word = Some(at),
+                (Some(w), true) => {
+                    words.push((w, at, piece, hidden));
+                    word = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    words.truncate(MAX_DRAWN_WORDS);
+    let boxes = join_all(
+        words
+            .iter()
+            .map(|(start, end, _, _)| async move {
+                let m = call(
+                    conn,
+                    &n.bus,
+                    &n.path,
+                    IFACE_TEXT,
+                    "GetRangeExtents",
+                    &(*start, *end, COORD_WINDOW),
+                )
+                .await
+                .ok()?;
+                let (x, y, w, h) = m.body().deserialize::<(i32, i32, i32, i32)>().ok()?;
+                Some(Rect {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(w),
+                    height: f64::from(h),
+                })
+            })
+            .collect(),
+    )
+    .await;
+    Ok(words
+        .into_iter()
+        .zip(boxes)
+        .map(|((start, end, piece, hidden), rect)| Drawn {
+            text: chars[start as usize..end as usize].iter().collect(),
+            rect,
+            hidden,
+            piece,
+        })
+        .collect())
 }
 
 /// A document's address from `Document.GetAttributes`: Firefox names it
@@ -950,10 +1091,7 @@ async fn read_now(
     .unwrap_or_default();
     let has = |i: &str| interfaces.iter().any(|x| x == i);
     raw.editable_text = has(IFACE_EDITABLE);
-    let (tag, text_input, page_role) = tag_of(conn, n).await.unwrap_or_default();
-    raw.tag = tag;
-    raw.text_input = text_input;
-    raw.page_role = page_role;
+    tag_of(conn, n).await.unwrap_or_default().fill(&mut raw);
     if has(IFACE_ACTION) {
         raw.actions = action_names(conn, n).await?;
     }
@@ -1372,6 +1510,21 @@ impl AtspiRead for ZbusAtspi {
         self.rt
             .block_on(doc_attributes(&conn, n, wait))
             .map_err(CallMiss::from)
+    }
+
+    fn remember_secure(&mut self, n: &NodeRef, raw: &Raw) {
+        self.secure.remember(n, raw);
+    }
+
+    fn words_drawn(&mut self, n: &NodeRef, wait: Duration) -> Result<Vec<Drawn>, CallMiss> {
+        let conn = self.conn.clone();
+        match self
+            .rt
+            .block_on(tokio::time::timeout(wait, words_drawn(&conn, n)))
+        {
+            Ok(r) => r.map_err(CallMiss::from),
+            Err(_) => Err(CallMiss::Timeout),
+        }
     }
 
     fn insert_at(

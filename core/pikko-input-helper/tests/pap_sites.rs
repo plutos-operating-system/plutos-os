@@ -589,7 +589,9 @@ fn firefoxs_hidden_new_tab_page_is_left_out() {
 fn a_paragraphs_words_are_read_from_its_text() {
     // Firefox names a paragraph nothing: its words are in its text, with a
     // mark where a link inside it sits. They are its value, so the text
-    // right covers them as it covers a field's.
+    // right covers them as it covers a field's. On a page they are read
+    // only where a picture of the screen shows them (Task 44g,
+    // tests/pap_outside_bridge.rs): with none, as here, nothing is.
     let mut v: Value = serde_json::from_str(&browser(Some(ADDRESS), None)).unwrap();
     let mut link = el(
         "link",
@@ -619,12 +621,7 @@ fn a_paragraphs_words_are_read_from_its_text() {
         .iter()
         .find(|n| n.role == Role::Paragraph)
         .expect("the paragraph");
-    assert_eq!(
-        p.value,
-        Some(NodeValue::Text(
-            "The iron bridge opened in 1887. See .".into()
-        ))
-    );
+    assert_eq!(p.value, None, "no picture of the screen: no words");
     assert!(has_name(&nodes, "the old map"));
     let section = nodes
         .iter()

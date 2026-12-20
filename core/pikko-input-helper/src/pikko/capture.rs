@@ -280,8 +280,12 @@ fn read_frame(job: &Job) -> Outcome {
     buf.file
         .read_exact_at(&mut data, 0)
         .map_err(|_| Fail::Other("I couldn't read the screen copy.".into()))?;
-    frame_from_shm(&data, w, h, stride, px, job.y_invert)
-        .ok_or_else(|| Fail::Other("The screen copy was not what I expected.".into()))
+    let frame = frame_from_shm(&data, w, h, stride, px, job.y_invert)
+        .ok_or_else(|| Fail::Other("The screen copy was not what I expected.".into()));
+    // The copy's bytes as they came are wiped: only the picture made of
+    // them is kept, by whoever asked.
+    zeroize::Zeroize::zeroize(&mut data);
+    frame
 }
 
 fn gone_or(state: &State, job: &Job, words: &str) -> Fail {
@@ -700,6 +704,22 @@ impl PikkoHelper {
             .await
     }
 
+    /// One picture of the named screen as every picture the helper takes
+    /// is taken: with the shell's teaching marks hidden for it (Task 31; a
+    /// layer over the whole screen, which a mask would paint black), and
+    /// masked by the compositor to the apps in `mask`, if any.
+    pub(super) async fn copy_screen(
+        &self,
+        name: &str,
+        mask: Option<Vec<String>>,
+    ) -> Result<RgbaFrame, HelperError> {
+        let me = self;
+        without_teach(&*self.guard, now_ms, move || {
+            me.capture_output(name, mask.clone())
+        })
+        .await
+    }
+
     async fn window_list(&self) -> Result<Vec<CompWindow>, String> {
         let source = self.windows.clone();
         tokio::task::spawn_blocking(move || source.windows())
@@ -771,11 +791,7 @@ impl PikkoHelper {
             }
             // The shell's teaching marks are never in the picture (Task 31),
             // and the compositor masks every app the session may not show.
-            let (me, name): (&Self, &str) = (self, &out.name);
-            let frame = without_teach(&*self.guard, now_ms, move || {
-                me.capture_output(name, mask.clone())
-            })
-            .await?;
+            let frame = self.copy_screen(&out.name, mask).await?;
             let Some(before) = before else {
                 break (frame, None);
             };
