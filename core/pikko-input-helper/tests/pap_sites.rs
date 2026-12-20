@@ -1375,6 +1375,23 @@ async fn a_page_press_is_hit_tested_first() {
         ))
     );
     assert!(bus.tree.lock().unwrap().reader_mut().acted.is_empty());
+    // Firefox answers with the page alone at first: asked again, pressed.
+    let (bus, job) = setup(&|r: &mut FixtureAtspi| r.blind_hit_test(2));
+    let out = run(&bus, job, Risk::Change, Instant::now()).await.unwrap();
+    assert!(
+        matches!(out, Some(PapInvokeOutcome::Done { .. })),
+        "{out:?}"
+    );
+    // ... and never anything else: it couldn't be checked.
+    let (bus, job) = setup(&|r: &mut FixtureAtspi| r.blind_hit_test(u32::MAX));
+    let out = run(&bus, job, Risk::Change, Instant::now()).await.unwrap();
+    assert_eq!(
+        out,
+        Some(PapInvokeOutcome::Refused(
+            pap::invoke::CANT_CHECK_TOP.into()
+        ))
+    );
+    assert!(bus.tree.lock().unwrap().reader_mut().acted.is_empty());
     // The hit test fails: refused, for agentd to ask; after the yes, pressed.
     let (bus, job) = setup(&|r: &mut FixtureAtspi| r.fail_hit_test());
     let out = run(&bus, job.clone(), Risk::Change, Instant::now())

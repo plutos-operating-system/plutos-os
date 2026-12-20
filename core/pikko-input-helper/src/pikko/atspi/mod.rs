@@ -427,6 +427,9 @@ pub struct FixtureAtspi {
     missed: bool,
     /// `at_point` answers with an error (`fail_hit_test`).
     hit_fails: bool,
+    /// So many `at_point` calls answer with the node asked of
+    /// (`blind_hit_test`).
+    hit_blind: u32,
 }
 
 fn rect_of(v: &Value) -> Option<Rect> {
@@ -626,11 +629,18 @@ impl FixtureAtspi {
         }
     }
 
-    /// Makes a node stop answering.
     /// Every hit test (`at_point`) answers with an error from now on.
     pub fn fail_hit_test(&mut self) {
         self.hit_fails = true;
     }
+
+    /// The next `calls` hit tests answer with the object asked of, as
+    /// Firefox does before it has a page's boxes.
+    pub fn blind_hit_test(&mut self, calls: u32) {
+        self.hit_blind = calls;
+    }
+
+    /// Makes a node stop answering.
 
     pub fn hang(&mut self, n: &NodeRef) {
         if let Some(f) = self.nodes.get_mut(n) {
@@ -905,6 +915,10 @@ impl AtspiRead for FixtureAtspi {
     ) -> Result<Option<NodeRef>, CallMiss> {
         if self.hit_fails {
             return Err(CallMiss::Error);
+        }
+        if self.hit_blind > 0 {
+            self.hit_blind -= 1;
+            return Ok(Some(n.clone()));
         }
         let (px, py) = (f64::from(x), f64::from(y));
         let holds = |r: &Rect| px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;
