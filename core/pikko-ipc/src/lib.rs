@@ -691,8 +691,9 @@ pub struct PendingQuestion {
 /// does.
 pub const CHECK_ON_COMPUTER: &str = "Check the screen on your computer before you approve.";
 
-/// The last line of a question only this computer may say yes to (fix
-/// round 1; not used yet: tests first).
+/// The last line of a question about a send, delete or spend on a web page
+/// (Task 44f): only this computer, which shows the real button, can say yes
+/// to it. pikko-link refuses a phone's yes to a question with this line.
 pub const APPROVE_ON_COMPUTER: &str = "Approve this on your computer.";
 
 /// Where a screen session is.

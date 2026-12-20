@@ -1229,6 +1229,9 @@ pub struct Judging<'a> {
     /// The sites whose pages this session has read (its mark): after one,
     /// a change anywhere but on that same site asks first.
     pub read: &'a BTreeSet<String>,
+    /// What this session typed into pages as the person's own words: each
+    /// word of the request is theirs as often as they wrote it.
+    pub typed: &'a [String],
 }
 
 static NOTHING_READ: BTreeSet<String> = BTreeSet::new();
@@ -1239,6 +1242,7 @@ impl Judging<'_> {
         Judging {
             goal: "",
             read: &NOTHING_READ,
+            typed: &[],
         }
     }
 }
@@ -1283,27 +1287,127 @@ pub fn read_mark_words(read: &BTreeSet<String>) -> String {
 
 /// Whether `text` is word for word from what the person asked (`goal`):
 /// the same words in the same order, with any capitals and spacing, as
-/// whole words. A line break submits a form, so text holding one never is.
+/// whole words (never cut inside a syllable). A line break submits a form,
+/// so text holding one never is, and text with no words (spaces, which
+/// press a focused button) never is either.
 pub fn from_request(goal: &str, text: &str) -> bool {
-    if text.contains(['\n', '\r']) {
+    if text.contains(['\n', '\r']) || text.trim().is_empty() {
         return false;
     }
-    let norm = |s: &str| {
-        s.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    };
-    let (goal, text) = (norm(goal), norm(text));
-    if text.is_empty() {
-        return true;
-    }
+    let (goal, text) = (norm_words(goal), norm_words(text));
     goal.match_indices(&text).any(|(at, _)| {
         let before = goal[..at].chars().next_back();
         let after = goal[at + text.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        !before.is_some_and(pap_tree::in_word) && !after.is_some_and(pap_tree::in_word)
     })
 }
+
+/// [`from_request`], with the words typed so far as the person's own
+/// (`typed`, in this session) counted against the request: each word of it
+/// is theirs as often as they wrote it, not once a step.
+pub fn from_request_counted(goal: &str, typed: &[String], text: &str) -> bool {
+    if !from_request(goal, text) {
+        return false;
+    }
+    let mut left: Vec<String> = norm_words(goal).split(' ').map(str::to_string).collect();
+    let mut take = |w: &str| match left.iter().position(|x| x == w) {
+        Some(i) => {
+            left.swap_remove(i);
+            true
+        }
+        None => false,
+    };
+    for t in typed {
+        for w in norm_words(t).split(' ').filter(|w| !w.is_empty()) {
+            take(w);
+        }
+    }
+    norm_words(text)
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .all(&mut take)
+}
+
+/// `s` in small letters, its words apart by one space.
+fn norm_words(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Roles a person types text into.
+fn takes_text(n: &Node) -> bool {
+    matches!(
+        n.role,
+        Role::TextInput
+            | Role::MultilineTextInput
+            | Role::SearchInput
+            | Role::EmailInput
+            | Role::NumberInput
+            | Role::PasswordInput
+            | Role::PhoneNumberInput
+            | Role::UrlInput
+            | Role::DateInput
+            | Role::DateTimeInput
+            | Role::WeekInput
+            | Role::MonthInput
+            | Role::TimeInput
+            | Role::EditableComboBox
+            | Role::SpinButton
+    ) || (n.actions.contains(&3) && !matches!(n.role, Role::Button | Role::DefaultButton))
+}
+
+/// What a raw action on a page presses (Task 44f), judged as a press of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PagePress {
+    /// The node it presses: under a click (any button, any count), the
+    /// deepest node with actions; for typing, Enter or Space, a focus that
+    /// takes no text.
+    Node(u64),
+    /// A click on a page where no node that does anything is found.
+    Nothing,
+}
+
+/// The press a raw click, `Type`, Enter or Space on a web page comes to
+/// (Task 44f): None off a page, or typing into a field that takes text.
+pub fn page_press(action: &ComputerAction, m: &Mirror, refs: &Refs) -> Option<PagePress> {
+    let path: Vec<&Node> = match action {
+        ComputerAction::Click {
+            target: Target::Element(id),
+            ..
+        } => path_to(m, refs.resolve(&id.0)?),
+        ComputerAction::Click {
+            target: Target::Point(p),
+            ..
+        } => path_at(m, *p),
+        ComputerAction::Type { .. } => path_to(m, m.focus()?),
+        ComputerAction::Press { combo }
+            if matches!(combo.trim().to_lowercase().as_str(), "enter" | "space") =>
+        {
+            path_to(m, m.focus()?)
+        }
+        _ => return None,
+    };
+    site_of(&path)?;
+    if matches!(action, ComputerAction::Click { .. }) {
+        // Up from the spot, no higher than the page: the first node that
+        // does anything is the one pressed.
+        return Some(
+            path.iter()
+                .rev()
+                .take_while(|n| n.site.is_none() && n.role != Role::Window)
+                .find(|n| !n.actions.is_empty())
+                .map_or(PagePress::Nothing, |n| PagePress::Node(n.id)),
+        );
+    }
+    let focus = path.last()?;
+    (!takes_text(focus)).then_some(PagePress::Node(focus.id))
+}
+
+/// What a refusal says when text holds a card number a mirror hid.
+pub const HIDDEN_CARD_WORDS: &str =
+    "That text holds a card number I can't see, so I didn't write it.";
 
 /// The places on screen `action` acts on (paths in `m`, root first): the
 /// node a named action or a click names, the spot a click or drag lands,
@@ -1415,15 +1519,62 @@ pub fn judge_pap_with(
     if changes(action) && places.iter().any(|p| p.iter().any(closed)) {
         return reject(NO_ACT_SITE_WORDS);
     }
+    // A card number a mirror hid is never written back in its place.
+    if typed_text(action).is_some_and(|t| pap_tree::has_hidden_card(&t)) {
+        return reject(HIDDEN_CARD_WORDS);
+    }
     let empty: Vec<&Node> = Vec::new();
     let first = places.first().unwrap_or(&empty);
     let mut why: Option<String> = None;
-    if let Some(site) = site_of(first) {
+    let press = page_press(action, mirror, refs);
+    if let Some(site) = site_of(first)
+        && let Some(press) = press
+    {
+        // A raw click, or typing, Enter or Space on a focus that takes no
+        // text, is a press of that node: judged as one (the session does it
+        // by name, with its card, when it is a send or more).
+        why = match press {
+            // Keys typed into a part of the page that presses nothing (its
+            // body, a list) are the page's shortcuts: they always ask.
+            PagePress::Node(id)
+                if matches!(action, ComputerAction::Type { .. })
+                    && mirror.node(id).is_some_and(|n| !n.actions.contains(&1)) =>
+            {
+                let what = first
+                    .last()
+                    .map_or_else(|| "the page".to_string(), |n| quoted(n, refs));
+                typed_text(action).map(|t| typing_preview(&t, &what, site))
+            }
+            PagePress::Node(id) => {
+                let path = path_to(mirror, id);
+                (node_risk("press", "", &path) >= Risk::Send).then(|| {
+                    let act = ComputerAction::Act {
+                        node: format!("#{id}"),
+                        action: "press".into(),
+                        params: serde_json::json!({}),
+                        wait_for: None,
+                    };
+                    plan_pap(&act, mirror, refs, never_show).map_or_else(
+                        |_| {
+                            let what = path.last().map_or_else(String::new, |n| quoted(n, refs));
+                            format!("Press {what} on {}", shown_site(site))
+                        },
+                        |p| p.preview,
+                    )
+                })
+            }
+            PagePress::Nothing => Some(format!(
+                "{} on {}: I can't tell what is there",
+                what_it_does(action, first, refs),
+                shown_site(site)
+            )),
+        };
+    } else if let Some(site) = site_of(first) {
         let what = first
             .last()
             .map_or_else(|| "the field".to_string(), |n| quoted(n, refs));
         if let Some(text) = typed_text(action)
-            && !from_request(j.goal, &text)
+            && !from_request_counted(j.goal, j.typed, &text)
         {
             why = Some(typing_preview(&text, &what, site));
         } else if let ComputerAction::Press { combo } = action
@@ -1458,8 +1609,3 @@ pub fn judge_pap_with(
         None => v,
     }
 }
-
-/// What a refusal says when text holds a card number a mirror hid (fix
-/// round 1; not used yet: tests first).
-pub const HIDDEN_CARD_WORDS: &str =
-    "That text holds a card number I can't see, so I didn't write it.";

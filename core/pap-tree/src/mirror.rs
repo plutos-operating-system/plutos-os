@@ -884,6 +884,9 @@ impl Tree {
         if let Some(h) = hidden {
             t = h;
         }
+        // Hiding keeps the code points; digits of other scripts become one
+        // byte each, so the tree's bytes follow the value as it is kept.
+        let new_bytes = new_bytes.saturating_sub(new_len - t.len());
         n.value = Some(NodeValue::Text(t));
         self.bytes = new_bytes;
         Ok(())

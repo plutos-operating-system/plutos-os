@@ -27,14 +27,14 @@ use super::pap::{
 };
 use super::redact::{card_png, crop_redacted, is_notification_owner, ocr_png, redact};
 use super::rules::{
-    Judging, LIMITED_UNDO, NO_ACT_SITE_WORDS, NO_ACT_WORDS, NeverShow, PapPlan, RIGHTS_WORDS,
-    SEE_ONLY_WORDS, SETTINGS_WORDS, UNPROVEN_WORDS, Verdict, changes, input_refused, judge,
-    judge_pap_with, judge_text, namespace, path_at, path_to, plan_pap, read_mark_words, shown_site,
-    site_of,
+    Judging, LIMITED_UNDO, NO_ACT_SITE_WORDS, NO_ACT_WORDS, NeverShow, PagePress, PapPlan,
+    RIGHTS_WORDS, SEE_ONLY_WORDS, SETTINGS_WORDS, UNPROVEN_WORDS, Verdict, changes,
+    from_request_counted, input_refused, judge, judge_pap_with, judge_text, namespace, node_risk,
+    page_press, path_at, path_to, plan_pap, read_mark_words, shown_site, site_of,
 };
 use super::show_me;
-use crate::ipc::CHECK_ON_COMPUTER;
 use crate::ipc::pap_rights::Rights;
+use crate::ipc::{APPROVE_ON_COMPUTER, CHECK_ON_COMPUTER};
 use crate::model::{ModelError, Usage};
 use crate::tier::Policy;
 use pap_tree::{
@@ -319,7 +319,7 @@ pub fn site_hand_over_words(site: &str) -> String {
 }
 
 /// The mark of a session that pictured a browser before any tree was read
-/// (fix round 1; not used yet: tests first).
+/// (Task 44f): a page was read whose site nobody can tell.
 pub const UNPLACED_PAGE: &str = "a page whose site I couldn't tell";
 
 /// What the log says when a press on a web page changed nothing in it.
@@ -533,6 +533,8 @@ struct TextLoop {
     /// An action just done on a web page: the page's node and the page as
     /// it was, to tell at the next read whether it reacted.
     react: Option<(u64, Vec<pap_tree::Node>)>,
+    /// What this session typed into pages as the person's own words.
+    typed: Vec<String>,
 }
 
 /// What the text-first step did.
@@ -1002,6 +1004,14 @@ impl Session {
             .filter(|e| !self.in_blackout(e) && seen(e))
             .cloned()
             .collect();
+        // A browser in a picture before any tree was read: its page counts
+        // as read, whatever site it is (Task 44f).
+        if deps.pap.text_loop
+            && !self.text.have_tree
+            && elements.iter().any(|e| pap_tree::is_browser(&e.app_bundle))
+        {
+            self.text.read_sites.insert(UNPLACED_PAGE.to_string());
+        }
         for e in all_elements.iter_mut() {
             if !seen(e) {
                 e.secure = true;
@@ -1711,7 +1721,37 @@ impl Session {
         Judging {
             goal: &self.goal,
             read: &self.text.read_sites,
+            typed: &self.text.typed,
         }
+    }
+
+    /// A raw action on a web page that presses a send or more (Task 44f):
+    /// `Ok`, that press by name; `Err(site)`, a node with no press, which
+    /// goes to the person. None for anything else.
+    fn page_send_press(&self, action: &ComputerAction) -> Option<Result<ComputerAction, String>> {
+        let v = self.pap.as_ref()?;
+        let Some(PagePress::Node(id)) = page_press(action, &v.mirror, &v.refs) else {
+            return None;
+        };
+        let path = path_to(&v.mirror, id);
+        let site = site_of(&path)?.to_string();
+        if node_risk("press", "", &path) < Risk::Send {
+            return None;
+        }
+        let n = path.last()?;
+        if n.actions.contains(&1) {
+            return Some(Ok(ComputerAction::Act {
+                node: format!("#{id}"),
+                action: "press".into(),
+                params: Value::Object(Default::default()),
+                wait_for: None,
+            }));
+        }
+        // Keys into what presses nothing ask as typing (the rules).
+        if matches!(action, ComputerAction::Type { .. }) {
+            return None;
+        }
+        Some(Err(site))
     }
 
     /// Marks the session with the site of every page `tree` (as the model
@@ -2153,6 +2193,20 @@ impl Session {
             Some(press) => (press, true),
             None => (action, false),
         };
+        // On a web page, a click (any button, any count), or typing, Enter
+        // or Space on what isn't a field, that presses a send or more is
+        // done as that press by name: its card, or the person, and never
+        // the mouse or the keys (Task 44f).
+        let (action, converted) = match self.page_send_press(&action) {
+            Some(Ok(press)) => (press, true),
+            Some(Err(site)) => {
+                let reason = site_hand_over_words(&site);
+                self.log(reason.clone());
+                self.state = SessionState::HandedOver { reason };
+                return Ok(());
+            }
+            None => (action, converted),
+        };
         if matches!(
             action,
             ComputerAction::Act { .. }
@@ -2386,6 +2440,18 @@ impl Session {
             Ok(()) => {
                 self.acted = true;
                 self.fallback = self.pap.as_ref().and_then(|v| click_fallback(v, &action));
+                // Words typed into a page as the person's own count against
+                // the request from now on (Task 44f).
+                if let ComputerAction::Type { text } = &action
+                    && self.pap.as_ref().is_some_and(|v| {
+                        v.mirror
+                            .focus()
+                            .is_some_and(|f| site_of(&path_to(&v.mirror, f)).is_some())
+                    })
+                    && from_request_counted(&self.goal, &self.text.typed, text)
+                {
+                    self.text.typed.push(text.clone());
+                }
             }
             // The person's own key or mouse cut a long type or drag short: that
             // is a pause (a Stop that came with it still wins), not a failure.
@@ -2554,6 +2620,8 @@ impl Session {
                 let card = card.map(|mut c| {
                     if let Some(site) = &site_send {
                         c.notes.insert(0, site_card_words(site));
+                        // A phone can't say yes to it (Task 44f, ruling I4).
+                        c.notes.push(APPROVE_ON_COMPUTER.to_string());
                     }
                     c
                 });
@@ -2675,6 +2743,15 @@ impl Session {
             Ok(PapInvokeOutcome::Done { .. } | PapInvokeOutcome::FellBack(_))
         ) {
             self.text.react = page_before;
+            // Words put into a page as the person's own count against the
+            // request from now on (Task 44f).
+            if plan.site.is_some()
+                && plan.verb == "set_value"
+                && let Some(Value::String(text)) = plan.params.get("value")
+                && from_request_counted(&self.goal, &self.text.typed, text)
+            {
+                self.text.typed.push(text.clone());
+            }
         }
         // What it did goes in the history, under the app's own words.
         let did = match &answer {

@@ -48,8 +48,8 @@ use pikko_agent::computer::rules::{
 use serde_json::Value;
 
 use super::bridge::{
-    VERB_COLLAPSE, VERB_EXPAND, VERB_FOCUS, VERB_PRESS, VERB_SET_VALUE, action_index, is_checked,
-    label, pap_role, settable_value_role,
+    VERB_COLLAPSE, VERB_EXPAND, VERB_FOCUS, VERB_PRESS, VERB_SET_VALUE, action_index, atspi_text,
+    is_checked, pap_role, settable_value_role,
 };
 use super::desktop::{Desktop, identity};
 use super::invoke::{
@@ -146,7 +146,7 @@ pub fn act<R: AtspiRead>(r: &mut R, job: &BridgeJob, typing: &dyn Fn() -> bool) 
         Err(CallMiss::Timeout) => return BusDone::Unanswered,
     };
     let has = |s: &str| now.states.iter().any(|x| x == s);
-    if pap_role(&now.role, has("multi line")) != job.role || label(&now.name) != job.name {
+    if pap_role(&now.role, has("multi line")) != job.role || atspi_text(&now.name) != job.name {
         return BusDone::Changed;
     }
     // Still usable, on screen, and a toggle still the way it was judged.
