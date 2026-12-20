@@ -132,6 +132,16 @@ impl Node {
             self.value = None;
             self.text = None;
         }
+        // A card number is never kept, whatever holds it (Task 44f).
+        if let Some(NodeValue::Text(t)) = &mut self.value {
+            let hidden = match crate::hide_card_numbers(t) {
+                std::borrow::Cow::Owned(h) => Some(h),
+                std::borrow::Cow::Borrowed(_) => None,
+            };
+            if let Some(h) = hidden {
+                *t = h;
+            }
+        }
         if self.bounds == Some(RectI::default()) {
             self.bounds = None;
         }

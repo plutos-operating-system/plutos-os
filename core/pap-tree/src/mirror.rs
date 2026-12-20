@@ -875,6 +875,15 @@ impl Tree {
             _ => String::new(),
         };
         t.replace_range(a..b, &d.insert);
+        // An edit that completes a card number hides it, as a whole value
+        // does (`Node::normalize`).
+        let hidden = match crate::hide_card_numbers(&t) {
+            std::borrow::Cow::Owned(h) => Some(h),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        if let Some(h) = hidden {
+            t = h;
+        }
         n.value = Some(NodeValue::Text(t));
         self.bytes = new_bytes;
         Ok(())

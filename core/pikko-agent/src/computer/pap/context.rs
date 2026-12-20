@@ -26,8 +26,8 @@ pub enum Turn {
     /// What one step did (the step log's words), and the outline lines
     /// that changed after it (empty: nothing the model sees changed).
     Step { did: String, diff: String },
-    /// The sites whose pages the turns after it show (Task 44f; not yet
-    /// written).
+    /// The sites (as `pap_tree::Site` writes them) whose pages the turns
+    /// after it show, until the next (Task 44f): their fences name them.
     Sites(Vec<String>),
 }
 
@@ -35,6 +35,8 @@ pub enum Turn {
 #[derive(Debug, Clone)]
 pub struct TextContext {
     turns: Vec<Turn>,
+    /// The sites the last `Sites` turn named.
+    sites: Vec<String>,
     /// Steps since the last whole outline.
     since_fresh: u32,
     every: u32,
@@ -46,6 +48,7 @@ impl TextContext {
     pub fn new(fresh_outline_every: u32) -> TextContext {
         TextContext {
             turns: Vec::new(),
+            sites: Vec::new(),
             since_fresh: 0,
             every: fresh_outline_every.max(1),
         }
@@ -54,6 +57,17 @@ impl TextContext {
     /// Every turn so far, oldest first.
     pub fn turns(&self) -> &[Turn] {
         &self.turns
+    }
+
+    /// The sites whose pages the next turns show (in any order): a
+    /// `Sites` turn when they aren't the ones the last named. It is no step.
+    pub fn show_sites(&mut self, mut sites: Vec<String>) {
+        sites.sort();
+        sites.dedup();
+        if sites != self.sites {
+            self.sites = sites.clone();
+            self.turns.push(Turn::Sites(sites));
+        }
     }
 
     /// A step's turn.
@@ -99,11 +113,25 @@ impl TextContext {
 /// number, "Nothing changed."). What a step did is the step log's text,
 /// which holds node names and apps' own answers, so it is fenced with the
 /// lines that changed.
+///
+/// A fence around what shows a web page names its site (Task 44f): the
+/// sites of the last `Sites` turn before it, and for the history every
+/// site named before the last outline.
 pub fn turns_text(goal: &str, turns: &[Turn]) -> String {
     let last = turns
         .iter()
         .rposition(|t| matches!(t, Turn::Outline(_)))
         .unwrap_or(0);
+    let mut sites: Vec<String> = Vec::new();
+    let mut all_sites: Vec<String> = Vec::new();
+    for t in &turns[..last] {
+        if let Turn::Sites(s) = t {
+            sites = s.clone();
+            all_sites.extend(s.iter().cloned());
+        }
+    }
+    all_sites.sort();
+    all_sites.dedup();
     let history: Vec<String> = turns[..last]
         .iter()
         .filter_map(|t| match t {
@@ -117,33 +145,50 @@ pub fn turns_text(goal: &str, turns: &[Turn]) -> String {
         "(none yet)".to_string()
     } else {
         // Step texts hold on-screen names, so they are data too.
-        wrap_untrusted("step history", &history.join("\n"))
+        wrap_untrusted(
+            &fence_source("step history", &all_sites),
+            &history.join("\n"),
+        )
     };
     let mut out = format!("Goal: {goal}\n\nSteps so far:\n{steps}");
     let mut n = history.len();
     for t in &turns[last..] {
         match t {
-            Turn::Sites(_) => {}
+            Turn::Sites(s) => sites = s.clone(),
             Turn::Outline(o) => {
                 out.push_str("\n\nScreen (outline):\n");
-                out.push_str(&wrap_untrusted("screen outline", o));
+                out.push_str(&wrap_untrusted(&fence_source("screen outline", &sites), o));
             }
             Turn::Step { did, diff } => {
                 n += 1;
                 out.push_str(&format!("\n\nAfter step {n}:\n"));
                 let did = format!("Did: {}", one_line(did));
+                let source = fence_source("step result", &sites);
                 if diff.trim().is_empty() {
-                    out.push_str(&wrap_untrusted("step result", &did));
+                    out.push_str(&wrap_untrusted(&source, &did));
                     out.push_str("\nNothing changed.");
                 } else {
                     let result = format!("{did}\nChanged:\n{diff}");
-                    out.push_str(&wrap_untrusted("step result", &result));
+                    out.push_str(&wrap_untrusted(&source, &result));
                 }
             }
         }
     }
     out.push_str("\n\nChoose the next action.");
     out
+}
+
+/// A fence's name: `base`, and the web pages' sites it holds, as people
+/// read them (`mail.example.com`), so the model knows whose words they are.
+fn fence_source(base: &str, sites: &[String]) -> String {
+    if sites.is_empty() {
+        return base.to_string();
+    }
+    let shown: Vec<String> = sites
+        .iter()
+        .map(|s| crate::computer::rules::shown_site(s))
+        .collect();
+    format!("{base}, with web pages from {}", shown.join(", "))
 }
 
 /// A step's words as one line of at most 200 characters.

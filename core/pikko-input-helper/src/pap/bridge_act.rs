@@ -43,8 +43,7 @@ use pap_tree::{Mirror, Node, Risk, Role, Site};
 use pikko_agent::computer::HelperError;
 use pikko_agent::computer::pap::{CHANGED, PapInvoke, PapInvokeOutcome};
 use pikko_agent::computer::rules::{
-    CANT_DO_THAT, SEE_ONLY_WORDS, SETTINGS_APP, SETTINGS_WORDS, path_to, plutos_risk, risk_name,
-    standard_verb, window_app,
+    CANT_DO_THAT, SEE_ONLY_WORDS, SETTINGS_APP, SETTINGS_WORDS, path_to, standard_verb, window_app,
 };
 use serde_json::Value;
 
@@ -268,7 +267,8 @@ pub fn page_is_still<R: AtspiRead>(
 /// What a named action on a bridge node comes to before anything is done.
 #[derive(Debug)]
 pub struct BridgePlan {
-    /// Plutos's reading of the verb's words on the node.
+    /// Plutos's reading of the verb's words on the node, and of what it
+    /// marked on a page's node (`node_risk`).
     pub risk: Risk,
     /// A press: input may stand in for it when the app can't do it.
     pub press: bool,
@@ -378,7 +378,7 @@ pub fn plan(
             wait: Duration::from_millis(u64::from(inv.timeout_ms)),
         });
     Ok(BridgePlan {
-        risk: plutos_risk(verb, "", risk_name(&path)),
+        risk: pap_tree::node_risk(verb, "", &path),
         press: index == VERB_PRESS,
         name: was.name.clone(),
         job,
