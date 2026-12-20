@@ -580,11 +580,12 @@ async fn read_detail(
     Some(())
 }
 
-/// The object's action names. `Action.GetActions` gives each action's
-/// localized name, which Firefox leaves empty (it implements only the plain
-/// name), so a Firefox button would seem to offer nothing to press: an empty
-/// one is asked again by its index with `Action.GetName`. Unknown names
-/// stay empty and map to no verb.
+/// The object's action names. `Action.GetActions` should give each
+/// action's name, but Firefox answers `;;` for every field there (seen with
+/// Firefox 153 ESR: one action, `(";;", ";;", ";;")`, while `GetName(0)` is
+/// `press`), so a Firefox button would seem to offer nothing to press: a
+/// name with no letter in it is asked again by its index with
+/// `Action.GetName`. Unknown names map to no verb.
 async fn action_names(conn: &Connection, n: &NodeRef) -> Result<Vec<String>, Miss> {
     let all: Vec<(String, String, String)> =
         call(conn, &n.bus, &n.path, IFACE_ACTION, "GetActions", &())
@@ -594,7 +595,7 @@ async fn action_names(conn: &Connection, n: &NodeRef) -> Result<Vec<String>, Mis
             .unwrap_or_default();
     let mut out = Vec::with_capacity(all.len());
     for (i, (name, _, _)) in all.into_iter().enumerate() {
-        if !name.trim().is_empty() {
+        if name.chars().any(char::is_alphabetic) {
             out.push(name);
             continue;
         }
