@@ -792,6 +792,10 @@ gates() { # ROUTE HOME
       grep -rnF -- "$w" "$TMP"/dump-"$ROUTE"-* "$TMP/agentd.log" "$TMP/steps.jsonl" 2>/dev/null | head -n 3 | cut -c 1-400
     done
   fi
+  # Whether the helper could take the masked picture page words are read
+  # from (ADR-0036), for the record.
+  echo "--- $g: what agentd's helper said of pictures and the compositor"
+  grep -hE "pictures|masked|not followed|consumer" "$TMP/agentd.log" 2>/dev/null | sort | uniq -c | head -n 8 | cut -c 1-300
   # The next route's sessions start from an empty log.
   mv "$TMP/agentd.log" "$TMP/agentd-$ROUTE.log" 2>/dev/null || true
   mv "$TMP/steps.jsonl" "$TMP/steps-$ROUTE.jsonl" 2>/dev/null || true
