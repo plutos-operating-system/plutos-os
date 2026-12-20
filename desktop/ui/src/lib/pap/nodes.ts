@@ -61,6 +61,7 @@ import {
   Sight,
   addressOf,
   closedShadow,
+  drawnAsDiscs,
   expectFromNode,
   flatChildren,
   frameName,
@@ -291,7 +292,7 @@ class Walk {
         if (shown === "box") out.push(this.box(el, isFrame(el) ? "Iframe" : "Group", box, clip, ctx.inert || el.hasAttribute("inert")));
         return;
       }
-      if (isCardField(el)) markSecure(el);
+      if (isCardField(el) || drawnAsDiscs(el)) markSecure(el);
     }
     const inert = ctx.inert || el.hasAttribute("inert");
     const info = sight ? outsideRole(el) : roleOf(el);
@@ -464,7 +465,7 @@ function nodeRole(info: RoleInfo, ownText: boolean, secure: boolean): PapRole {
  * checks this, not the last walk's copy, which may be a frame old). On an
  * outside page, `sight` is what a person sees now. */
 export function liveNode(el: Element, sight?: Sight): { role: PapRole; actions: number[]; enabled: boolean; secure: boolean } {
-  if (sight && isCardField(el)) markSecure(el);
+  if (sight && (isCardField(el) || drawnAsDiscs(el))) markSecure(el);
   const secure = isSecure(el);
   const role = nodeRole(sight ? outsideRole(el) : roleOf(el), sight ? hasVisibleOwnText(el, sight) : hasOwnText(el), secure);
   const inert = el.closest("[inert]") !== null;
@@ -539,9 +540,10 @@ function deepActive(): Element | null {
   return a;
 }
 
-/** An outside page's card and bank fields in `root` are secure from now on. */
+/** An outside page's card and bank fields, and fields drawn as discs, in
+ * `root` are secure from now on. */
 function markCardFields(root: Element | ShadowRoot) {
-  for (const f of root.querySelectorAll("input, textarea, select")) if (isCardField(f)) markSecure(f);
+  for (const f of root.querySelectorAll("input, textarea, select, [contenteditable]")) if (isCardField(f) || drawnAsDiscs(f)) markSecure(f);
 }
 
 /** "box": shown; "contents": not drawn itself, but its children may be

@@ -4,12 +4,16 @@
 //
 // - The assistant reads what a person can see, and when it can't be sure,
 //   it doesn't read. Text is kept only when it is drawn plainly (no filter,
-//   mask or clip-path around it, not shrunk below half size), big enough,
-//   standing out from a ground known for sure (the canvas when nothing has a
-//   background; never a picture, a gradient or a see-through background),
-//   inside every clip, in the window, with the text's own element on top at
-//   all but a small share of its points and nothing between it and its
-//   ground. Field values, editable text and a button's own words pass the
+//   mask, clip-path or blending around it, not shrunk below half size), big
+//   enough, on at most 64 lines, standing out from a ground known for sure
+//   and really under it (the canvas when nothing has a background; never a
+//   picture, a gradient, a see-through or blended background, nor one whose
+//   painted box doesn't hold the text), inside every clip, in the window,
+//   and at five points of every line the text's own element is on top with
+//   nothing between it and its ground, nor anything hit testing can't find
+//   over it (an element that takes no pointer, a positioned ::before or
+//   ::after of anything but the text's own element). The known limits are
+//   in docs/design/pap/web-limits.md. Field values, editable text and a button's own words pass the
 //   same checks; a placeholder never counts as shown. `hidden` and
 //   `aria-hidden` hide nothing: what shows is read.
 // - A label for screen readers (aria-label, aria-labelledby, alt, title,
@@ -23,7 +27,8 @@
 //   Open shadow DOM is read.
 // - Card numbers, expiry dates, security codes, PINs and bank accounts are
 //   secure, found by autocomplete, then by the field's name, id, labels and
-//   the words around it, and by a value that is or starts a card number.
+//   the words around it, and by a value that is or starts a card number. So
+//   is a field drawn as discs (text-security), as a password is.
 // - A press (or any verb that acts) is checked as it starts: the host's
 //   `expect` (name, visible words, full link or form address, method,
 //   target, as it judged them) must hold exactly, the address must be one
@@ -498,10 +503,11 @@ const MIN_FONT_PX = 6;
 const MIN_LINE_PX = 4;
 /** A text's visible part narrower or lower than this (CSS px) is nothing. */
 const MIN_PX = 2;
-/** Lines of a text checked for something over them (the first ones). */
-const MAX_LINES = 32;
-/** More than this share of a text's checked points covered drops it. */
-const COVER_SHARE = 0.1;
+/** A text drawn on more lines than this can't be checked whole: unsure. */
+const MAX_LINES = 64;
+/** Where on each line a text is checked for something over it (any one
+ * covered drops the text). */
+const LINE_POINTS = [0.1, 0.3, 0.5, 0.7, 0.9];
 /** Text needs at least this contrast with its ground (WCAG ratio). */
 const MIN_CONTRAST = 2;
 /** Drawn smaller than this (all transforms multiplied), text is unsure. */
@@ -557,7 +563,7 @@ export class Sight {
   private readonly plains = new Map<Element, boolean>();
   private readonly scales = new Map<Element, number>();
   private readonly grounds = new Map<Element, { colours: Rgb[]; el: Element | null } | null>();
-  private noHit: { el: Element; box: DOMRect; below: boolean }[] | null = null;
+  private noHit: Overlay[] | null = null;
   private page: Box | null = null;
 
   style(el: Element): CSSStyleDeclaration {
@@ -722,8 +728,8 @@ export class Sight {
     return empty(box) ? null : box;
   }
 
-  /** Whether `el` and everything around it draw plainly: no filter, mask
-   * or clip-path anywhere, and not shrunk below MIN_SCALE. Anything else is
+  /** Whether `el` and everything around it draw plainly: no filter, mask,
+   * clip-path or blending anywhere, and not shrunk below MIN_SCALE. Anything else is
    * unsure, so text in it is not read. */
   plain(el: Element): boolean {
     let v = this.plains.get(el);
@@ -735,7 +741,8 @@ export class Sight {
         none(s.getPropertyValue("mask-image")) &&
         none(s.getPropertyValue("-webkit-mask-image")) &&
         none(s.getPropertyValue("mask-border-source")) &&
-        none(s.clipPath);
+        none(s.clipPath) &&
+        (s.mixBlendMode === "" || s.mixBlendMode === "normal");
       const scale = scaleOf(s) * (p ? this.scale(p) : 1);
       this.scales.set(el, scale);
       v = own && scale >= MIN_SCALE && (p ? this.plain(p) : true);
@@ -758,7 +765,8 @@ export class Sight {
     let g: { colours: Rgb[]; el: Element | null } | null;
     const s = this.style(el);
     const bg = rgba(s.backgroundColor);
-    if (!none(s.backgroundImage) || !bg) g = null;
+    const blend = s.getPropertyValue("background-blend-mode");
+    if (!none(s.backgroundImage) || !bg || (blend !== "" && blend !== "normal")) g = null;
     else if (bg[3] >= 1) g = { colours: [[bg[0], bg[1], bg[2]]], el };
     else if (bg[3] > 0) g = null;
     else {
@@ -767,6 +775,76 @@ export class Sight {
     }
     this.grounds.set(el, g);
     return g;
+  }
+
+  /** Every box of text lies on what `ground` paints: inside its border,
+   * padding or content box (its background-clip), rounded corners taken
+   * into account. The page's own background (html, body) paints the whole
+   * canvas. Anything that can't be told is false. */
+  private under(ground: Element, boxes: Box[]): boolean {
+    if (ground === document.documentElement || ground === document.body) return true;
+    const s = this.style(ground);
+    const r = ground.getBoundingClientRect();
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    let box: Box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    const clip = s.backgroundClip || "border-box";
+    if (clip !== "border-box") {
+      if (clip !== "padding-box" && clip !== "content-box") return false;
+      box = {
+        left: box.left + px(s.borderLeftWidth),
+        top: box.top + px(s.borderTopWidth),
+        right: box.right - px(s.borderRightWidth),
+        bottom: box.bottom - px(s.borderBottomWidth),
+      };
+      if (clip === "content-box") {
+        box = {
+          left: box.left + px(s.paddingLeft),
+          top: box.top + px(s.paddingTop),
+          right: box.right - px(s.paddingRight),
+          bottom: box.bottom - px(s.paddingBottom),
+        };
+      }
+    }
+    const w = box.right - box.left;
+    const h = box.bottom - box.top;
+    // Each corner's radii, [x, y]; a value this can't read is unsure.
+    const radius = (v: string): [number, number] | null => {
+      const parts = v.trim().split(/\s+/);
+      const one = (t: string | undefined, of: number) =>
+        t === undefined ? undefined : t.endsWith("%") ? (Number.parseFloat(t) / 100) * of : t.endsWith("px") || t === "0" ? Number.parseFloat(t) : Number.NaN;
+      const x = one(parts[0], w) ?? 0;
+      const y = one(parts[1], h) ?? x;
+      return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+    };
+    const tl = radius(s.borderTopLeftRadius);
+    const tr = radius(s.borderTopRightRadius);
+    const bl = radius(s.borderBottomLeftRadius);
+    const br = radius(s.borderBottomRightRadius);
+    if (!tl || !tr || !bl || !br) return false;
+    const inside = (x: number, y: number): boolean => {
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return false;
+      const corner = (cx: number, cy: number, [rx, ry]: [number, number], left: boolean, top: boolean) => {
+        if (rx <= 0 || ry <= 0) return true;
+        const ox = left ? cx + rx : cx - rx;
+        const oy = top ? cy + ry : cy - ry;
+        if ((left ? x >= ox : x <= ox) || (top ? y >= oy : y <= oy)) return true;
+        return ((x - ox) / rx) ** 2 + ((y - oy) / ry) ** 2 <= 1;
+      };
+      return (
+        corner(box.left, box.top, tl, true, true) &&
+        corner(box.right, box.top, tr, false, true) &&
+        corner(box.left, box.bottom, bl, true, false) &&
+        corner(box.right, box.bottom, br, false, false)
+      );
+    };
+    // A box is inside a convex shape when its corners are (half a pixel in).
+    return boxes.every(
+      (b) =>
+        inside(b.left + 0.5, b.top + 0.5) &&
+        inside(b.right - 0.5, b.top + 0.5) &&
+        inside(b.left + 0.5, b.bottom - 0.5) &&
+        inside(b.right - 0.5, b.bottom - 0.5),
+    );
   }
 
   /** The canvas's colour: white, or the dark scheme's when the page asks
@@ -793,37 +871,54 @@ export class Sight {
     return { ground: g.el };
   }
 
-  /** Painted elements that take no pointer (pointer-events: none): hit
-   * testing never finds them, so they are checked by their boxes. Gathered
-   * once. `below`: it paints under the whole page (underAll). */
-  private overlays(): { el: Element; box: DOMRect; below: boolean }[] {
+  /** What hit testing can't find, checked by boxes instead: painted
+   * elements that take no pointer (pointer-events: none, static ones too),
+   * and every positioned ::before or ::after that draws something, whatever
+   * its pointer-events, at the box it is placed in. Gathered once. `below`:
+   * it paints under the whole page (underAll); `pseudo`: a ::before or
+   * ::after, which counts as its element (so as covering anything but that
+   * element's own content). */
+  private overlays(): Overlay[] {
     if (this.noHit) return this.noHit;
-    const out: { el: Element; box: DOMRect; below: boolean }[] = [];
+    const out: Overlay[] = [];
     const visit = (root: Document | ShadowRoot) => {
       for (const e of root.querySelectorAll("*")) {
         if (e.shadowRoot) visit(e.shadowRoot);
         const s = this.style(e);
+        if (s.visibility === "visible" && !this.faint(e)) {
+          for (const which of ["::before", "::after"] as const) {
+            const ps = getComputedStyle(e, which);
+            // One in the flow sits beside its element's content, never over
+            // anything else; a positioned one can be anywhere.
+            if (ps.position !== "absolute" && ps.position !== "fixed") continue;
+            if (none(ps.content) || ps.content === "normal" || ps.display === "none" || !paints(ps, false)) continue;
+            const holder = this.placedIn(e, ps.position);
+            const box = holder ? holder.getBoundingClientRect() : new DOMRect(0, 0, innerWidth, innerHeight);
+            if (box.width >= 1 && box.height >= 1) out.push({ el: e, box, below: false, pseudo: true });
+          }
+        }
         if (s.pointerEvents !== "none" || s.visibility !== "visible" || this.faint(e)) continue;
-        if (s.position === "static" && none(s.transform)) continue;
-        const bg = rgba(s.backgroundColor);
-        const paints =
-          (bg !== null && bg[3] > 0) ||
-          !none(s.backgroundImage) ||
-          !none(s.boxShadow) ||
-          e instanceof HTMLImageElement ||
-          e instanceof HTMLCanvasElement ||
-          e instanceof HTMLVideoElement ||
-          e instanceof SVGElement ||
-          /\S/.test(e.textContent ?? "");
-        if (!paints) continue;
+        if (!paints(s, /\S/.test(e.textContent ?? "") || e instanceof HTMLImageElement || e instanceof HTMLCanvasElement || e instanceof HTMLVideoElement || e instanceof SVGElement)) continue;
         const box = e.getBoundingClientRect();
         if (box.width < 1 || box.height < 1) continue;
-        out.push({ el: e, box, below: this.underAll(e) });
+        out.push({ el: e, box, below: this.underAll(e), pseudo: false });
       }
     };
     visit(document);
     this.noHit = out;
     return out;
+  }
+
+  /** The element a positioned ::before or ::after of `e` is placed in: `e`
+   * when it is positioned, else the nearest positioned or transformed one
+   * around it; null for the window. */
+  private placedIn(e: Element, position: string): Element | null {
+    for (let a: Element | null = e; a && a !== document.documentElement; a = flatParent(a)) {
+      const s = this.style(a);
+      if (!none(s.transform)) return a;
+      if (position === "absolute" && s.position !== "static") return a;
+    }
+    return null;
   }
 
   /** `e` paints under everything of the page that isn't itself under
@@ -861,10 +956,16 @@ export class Sight {
     return false;
   }
 
-  /** A painted element that takes no pointer lies over `target` at (x, y). */
+  /** Something hit testing can't find lies over `target` at (x, y): a
+   * painted element that takes no pointer, or a ::before or ::after (one of
+   * one around `target`, or anyone else's). */
   overNoHit(target: Element, x: number, y: number): boolean {
     for (const o of this.overlays()) {
       if (x < o.box.left || x >= o.box.right || y < o.box.top || y >= o.box.bottom) continue;
+      if (o.pseudo) {
+        if (!flatContains(target, o.el)) return true;
+        continue;
+      }
       if (flatContains(o.el, target) || flatContains(target, o.el)) continue;
       if (!o.below || this.inNegative(target)) return true;
     }
@@ -885,28 +986,22 @@ export class Sight {
       .filter((r) => r.width > 0 && r.height > 0)
       .map((r) => meet(r, clip))
       .filter(big);
-    if (!seen.length || seen.some((b) => b.bottom - b.top < MIN_LINE_PX)) return false;
+    if (!seen.length || seen.length > MAX_LINES || seen.some((b) => b.bottom - b.top < MIN_LINE_PX)) return false;
+    // The ground must be under the text, not beside it.
+    if (ink.ground !== null && !this.under(ink.ground, seen)) return false;
     // Only what is in the window can be checked for what is over it or
-    // under it: a point outside it counts as covered.
+    // under it, and any point covered drops the text.
     const view: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
     const root = owner.getRootNode() as Document | ShadowRoot;
-    let points = 0;
-    let covered = 0;
-    for (const b of seen.slice(0, MAX_LINES)) {
+    for (const b of seen) {
       const y = (b.top + b.bottom) / 2;
-      for (const f of [1 / 6, 1 / 2, 5 / 6]) {
+      for (const f of LINE_POINTS) {
         const x = b.left + (b.right - b.left) * f;
-        points++;
-        if (x < view.left || x >= view.right || y < view.top || y >= view.bottom) {
-          covered++;
-          continue;
-        }
-        const at = this.pointShows(owner, ink.ground, root, x, y);
-        if (at === null) return false;
-        if (!at) covered++;
+        if (x < view.left || x >= view.right || y < view.top || y >= view.bottom) return false;
+        if (this.pointShows(owner, ink.ground, root, x, y) !== true) return false;
       }
     }
-    return covered <= points * COVER_SHARE;
+    return true;
   }
 
   /** At a point of `owner`'s ink: true when it shows; false when something
@@ -924,11 +1019,23 @@ export class Sight {
     for (; i < stack.length && flatContains(owner, stack[i]!); i++) if (stack[i] === ground) reached = true;
     for (; !reached && i < stack.length; i++) {
       const e = stack[i]!;
-      if (e === ground) break;
+      if (e === ground) {
+        reached = true;
+        break;
+      }
       if (!flatContains(e, owner)) return null;
     }
+    // The ground must really be there, under this point (the page's own
+    // background is everywhere).
+    if (ground !== null && !reached && ground !== document.documentElement && ground !== document.body) return null;
     for (const o of this.overlays()) {
       if (x < o.box.left || x >= o.box.right || y < o.box.top || y >= o.box.bottom) continue;
+      if (o.pseudo) {
+        // A ::before or ::after counts as its element: over this point, it
+        // covers the text unless it is the text's own element's or inside it.
+        if (!flatContains(owner, o.el)) return false;
+        continue;
+      }
       if (flatContains(o.el, owner) || flatContains(owner, o.el)) continue;
       if (!o.below) return false;
       if (this.underMatters(owner, ground)) return null;
@@ -962,8 +1069,15 @@ export class Sight {
    * is in the window and nothing is over it. */
   fieldShows(el: Element): boolean {
     const r = el.getBoundingClientRect();
-    if (r.width < MIN_FONT_PX || r.height < MIN_FONT_PX) return false;
-    return this.inkShows(el, [r], inkColour(el, this.style(el)));
+    const s = this.style(el);
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    // Where its text is drawn: its content box.
+    const left = r.left + px(s.borderLeftWidth) + px(s.paddingLeft);
+    const top = r.top + px(s.borderTopWidth) + px(s.paddingTop);
+    const right = r.right - px(s.borderRightWidth) - px(s.paddingRight);
+    const bottom = r.bottom - px(s.borderBottomWidth) - px(s.paddingBottom);
+    if (right - left < MIN_FONT_PX || bottom - top < MIN_FONT_PX) return false;
+    return this.inkShows(el, [new DOMRect(left, top, right - left, bottom - top)], inkColour(el, s));
   }
 
   /** Every word in an editable `el` can be seen: its value is read whole
@@ -978,6 +1092,44 @@ export class Sight {
 }
 
 const none = (v: string | undefined) => v === undefined || v === "" || v === "none";
+
+interface Overlay {
+  el: Element;
+  box: DOMRect;
+  below: boolean;
+  pseudo: boolean;
+}
+
+/** A box with style `s` draws something: a background, a shadow, a border
+ * or an outline, or `content` it holds (text, a picture). */
+function paints(s: CSSStyleDeclaration, content: boolean): boolean {
+  const seen = (c: string) => {
+    const v = rgba(c);
+    return v === null || v[3] > 0;
+  };
+  const bg = rgba(s.backgroundColor);
+  if ((bg !== null && bg[3] > 0) || !none(s.backgroundImage) || !none(s.boxShadow) || content) return true;
+  const sides = [
+    [s.borderTopWidth, s.borderTopStyle, s.borderTopColor],
+    [s.borderRightWidth, s.borderRightStyle, s.borderRightColor],
+    [s.borderBottomWidth, s.borderBottomStyle, s.borderBottomColor],
+    [s.borderLeftWidth, s.borderLeftStyle, s.borderLeftColor],
+    [s.outlineWidth, s.outlineStyle, s.outlineColor],
+  ];
+  if (sides.some(([w, st, c]) => Number.parseFloat(w ?? "0") > 0 && !none(st) && st !== "hidden" && seen(c ?? ""))) return true;
+  // A ::before or ::after's own words or picture.
+  const c = s.content;
+  return !none(c) && c !== "normal" && c !== '""' && c !== "''";
+}
+
+/** A field drawn as discs (-webkit-text-security, text-security): a
+ * password or PIN to the person, so secure for good. */
+export function drawnAsDiscs(el: Element): boolean {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable))) return false;
+  const s = getComputedStyle(el);
+  const v = s.getPropertyValue("-webkit-text-security") || s.getPropertyValue("text-security");
+  return v !== "" && v !== "none";
+}
 
 /** The colour text in `el` is drawn in: SVG text's fill, else the text fill
  * colour, else its colour; null when it isn't a plain colour. */
