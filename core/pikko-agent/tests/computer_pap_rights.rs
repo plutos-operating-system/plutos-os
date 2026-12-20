@@ -2380,11 +2380,10 @@ fn a_picture_never_shows_a_pages_address() {
     );
     // An app that is no browser loses nothing.
     let gated = gate(None).gate(&desk());
-    assert!(!gated.blackout.iter().any(|b| *b
-        == RectI {
-            x: 0,
-            y: 0,
-            w: 800,
-            h: 40
-        }));
+    assert!(!gated.blackout.contains(&RectI {
+        x: 0,
+        y: 0,
+        w: 800,
+        h: 40
+    }));
 }
