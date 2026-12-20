@@ -582,7 +582,10 @@ pub fn bridge_windows<R: AtspiRead>(
     plan.on_screen
         .iter()
         .map(|w| {
-            let a = answers.remove(&w.id).unwrap_or(hidden(Hidden::Unread));
+            let a = answers.remove(&w.id).unwrap_or_else(|| {
+                crate::walk::explain(|| format!("window {}: no app read it", w.id));
+                hidden(Hidden::Unread)
+            });
             (w.id, a)
         })
         .collect()
@@ -921,7 +924,10 @@ fn build_nodes<R: AtspiRead>(
             match parent {
                 Some(p) => kids_of[p].1 = true,
                 // Not even the window node fits: the response is full.
-                None => return hidden(Hidden::Unread),
+                None => {
+                    crate::walk::explain(|| format!("window {}: no room for its node", win.id));
+                    return hidden(Hidden::Unread);
+                }
             }
             continue;
         };
