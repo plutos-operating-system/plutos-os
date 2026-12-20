@@ -14,11 +14,12 @@ use pap_schema::{StringTable, encode_parts};
 use pap_tree::{Mirror, Node, NodeValue, RectI, Risk, Role, States};
 use pikko_agent::computer::pap::rights::PapRights;
 use pikko_agent::computer::pap::{PapSettings, turns_text};
-use pikko_agent::computer::rules::{NO_ACT_SITE_WORDS, read_mark_words};
+use pikko_agent::computer::rules::{HIDDEN_CARD_WORDS, NO_ACT_SITE_WORDS, read_mark_words};
 use pikko_agent::computer::session::{
-    FOCUS_MOVED, PAGE_DID_NOT_REACT, site_card_words, site_hand_over_words,
+    FOCUS_MOVED, PAGE_DID_NOT_REACT, UNPLACED_PAGE, site_card_words, site_hand_over_words,
 };
 use pikko_agent::computer::*;
+use pikko_agent::ipc::APPROVE_ON_COMPUTER;
 use serde_json::{Value, json};
 
 const FIREFOX: &str = "firefox";
@@ -71,6 +72,8 @@ fn desk_with(focus: u64, edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
             ..node(3, Role::RootWebArea, "Inbox")
         },
         Node {
+            // The add-on's route says a plain button's shape.
+            description: "⟦shape: other⟧".into(),
             bounds: rect(10, 20, 30, 10),
             actions: vec![1],
             ..node(5, Role::Button, "Compose")
@@ -88,7 +91,7 @@ fn desk_with(focus: u64, edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
             ..node(7, Role::Button, "Done")
         },
         Node {
-            description: "⟦risk at least: change⟧".into(),
+            description: "⟦risk at least: change⟧⟦shape: other⟧".into(),
             bounds: rect(60, 35, 30, 10),
             actions: vec![1],
             ..node(9, Role::Button, "Archive")
@@ -401,6 +404,11 @@ async fn send_on_a_site_asks_with_site_and_pixels() {
     assert!(card.picture.is_some(), "the real pixels");
     assert_eq!(card.notes[0], site_card_words(MAIL_SITE));
     assert_eq!(card.notes[0], "This is on mail.example.com.");
+    // A phone can't say yes to it: its card says where to.
+    assert_eq!(
+        card.notes.last().map(String::as_str),
+        Some(APPROVE_ON_COMPUTER)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -526,4 +534,214 @@ async fn typing_that_follows_focus_into_another_sites_frame_asks() {
         "{:?}",
         logs(&s)
     );
+}
+
+const CLICK: &str = "computer__pointer__click";
+const PRESS: &str = "computer__keyboard__press";
+
+/// The question's card, or a panic.
+fn card(s: &Session) -> ApprovalCard {
+    s.card().cloned().expect("a card")
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_a_space_on_a_focused_send_button_asks_with_pixels() {
+    // The focus is on "Done", which submits a form. A space, words of the
+    // request, or Enter or Space as keys: each presses it, so each asks as
+    // that press, with its pixels, and nothing is typed.
+    for (tool, args) in [
+        (TYPE, json!({ "text": " " })),
+        (TYPE, json!({ "text": "my invoices" })),
+        (PRESS, json!({ "combo": "space" })),
+        (PRESS, json!({ "combo": "enter" })),
+    ] {
+        let r = rig(&desk_with(7, |_| {}));
+        let mut s = session("Find my invoices");
+        let st = step(&r, &mut s, tool, args.clone()).await;
+        assert_eq!(
+            asked(&st),
+            "Press \"Done\" on mail.example.com. This can't be undone.",
+            "{args}"
+        );
+        assert!(card(&s).picture.is_some(), "{args}: the real pixels");
+        assert!(r.helper.performed().is_empty(), "{args}");
+        // The yes presses it by name, never with the keys.
+        let SessionState::WaitingApproval { id, .. } = st else {
+            unreachable!()
+        };
+        s.approve(id);
+        s.step(&r.deps).await;
+        assert!(r.helper.performed().is_empty(), "{args}");
+        assert_eq!(r.helper.invokes().len(), 1, "{args}");
+        assert_eq!(r.helper.invokes()[0].action, "press");
+    }
+    // Spaces typed into a field are never the person's own words.
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, TYPE, json!({ "text": "   " })).await;
+    assert!(asked(&st).starts_with("Type \""), "{st:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn any_click_on_a_page_is_judged_as_a_press() {
+    // A double-click and a right-click on "Done" (a send): asked as that
+    // press, with its pixels, and done by name.
+    for args in [
+        json!({ "element": "#7", "count": 2 }),
+        json!({ "element": "#7", "button": "right" }),
+    ] {
+        let r = rig(&desk());
+        let mut s = session("Find my invoices");
+        let st = step(&r, &mut s, CLICK, args.clone()).await;
+        assert_eq!(
+            asked(&st),
+            "Press \"Done\" on mail.example.com. This can't be undone.",
+            "{args}"
+        );
+        assert!(card(&s).picture.is_some());
+        assert!(r.helper.performed().is_empty());
+    }
+    // A double-click on a plain button: by the mouse, as before.
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, CLICK, json!({ "element": "#5", "count": 2 })).await;
+    assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
+    assert_eq!(r.helper.performed().len(), 1);
+    // A spot on the page where nothing does anything: it asks.
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, CLICK, json!({ "x": 95, "y": 72 })).await;
+    assert!(
+        asked(&st).ends_with("on mail.example.com: I can't tell what is there"),
+        "{st:?}"
+    );
+    assert!(r.helper.performed().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_button_with_no_shape_asks_as_a_send() {
+    // The accessibility bridge's route: no marks, so "Continue" may submit.
+    let r = rig(&desk_with(6, |nodes| {
+        nodes.iter_mut().find(|n| n.id == 5).unwrap().description = String::new();
+    }));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#5")).await;
+    assert_eq!(
+        asked(&st),
+        "Press \"Compose\" on mail.example.com. This can't be undone."
+    );
+    assert!(card(&s).picture.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn request_words_count_across_steps() {
+    let goal = "Search my mail for invoice 2041";
+    let r = rig(&desk());
+    let mut s = session(goal);
+    let st = step(&r, &mut s, ACT, set_value("#6", "invoice 2041")).await;
+    assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
+    // The same words again: the request has them once.
+    let st = step(&r, &mut s, ACT, set_value("#6", "invoice 2041")).await;
+    assert!(asked(&st).starts_with("Type \"invoice 2041\""), "{st:?}");
+    // And one by one.
+    let r = rig(&desk());
+    let mut s = session(goal);
+    step(&r, &mut s, TYPE, json!({ "text": "invoice" })).await;
+    assert_eq!(r.helper.performed().len(), 1, "{:?}", logs(&s));
+    let st = step(&r, &mut s, TYPE, json!({ "text": "invoice" })).await;
+    assert!(asked(&st).starts_with("Type \"invoice\""), "{st:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hidden_card_number_is_never_written_back() {
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    let st = step(
+        &r,
+        &mut s,
+        ACT,
+        set_value("#6", "Paid with **** **** **** ****"),
+    )
+    .await;
+    assert_eq!(st, SessionState::Running);
+    assert!(
+        logs(&s)
+            .last()
+            .is_some_and(|l| l.contains(HIDDEN_CARD_WORDS)),
+        "{:?}",
+        logs(&s)
+    );
+    assert!(r.helper.invokes().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_mark_stays_through_a_no_and_after_the_page_is_gone() {
+    let r = rig(&desk());
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, ACT, press("#31")).await;
+    let SessionState::WaitingApproval { id, .. } = st else {
+        panic!("{st:?}")
+    };
+    s.decline(id);
+    // Asked again after the no.
+    let st = step(&r, &mut s, ACT, press("#31")).await;
+    assert!(
+        asked(&st).contains("I read a web page in this task"),
+        "{st:?}"
+    );
+    let SessionState::WaitingApproval { id, .. } = st else {
+        unreachable!()
+    };
+    s.decline(id);
+    // The browser closed: still marked for the rest of the session.
+    r.helper.push_pap(snap(&notes_only(), 20));
+    let st = step(&r, &mut s, ACT, press("#31")).await;
+    assert!(asked(&st).contains("mail.example.com"), "{st:?}");
+    assert!(r.helper.invokes().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_browser_pictured_before_any_tree_marks_the_session() {
+    // The helper can't read trees: today's picture steps. A browser is on
+    // screen, so whatever its page is, a change elsewhere asks.
+    let helper = Arc::new(FakeHelper::new());
+    helper.set_screens(vec![Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 200.0,
+        height: 150.0,
+    }]);
+    let mut browser = search_field();
+    browser.id = ElementId("e1".into());
+    let mut note = search_field();
+    note.id = ElementId("e2".into());
+    note.name = "New note".into();
+    note.role = "AXButton".into();
+    note.app_bundle = NOTES.into();
+    note.window_title = "Notes".into();
+    note.frame = Rect {
+        x: 110.0,
+        y: 10.0,
+        width: 40.0,
+        height: 20.0,
+    };
+    helper.push_step(vec![browser, note.clone()], cap());
+    helper.set_element_at(Some(note));
+    let model = Arc::new(FakeVisionModel::new());
+    let mut deps = SessionDeps::new(helper.clone(), model.clone());
+    deps.clock = Arc::new(FakeClock::new());
+    deps.pap = PapSettings {
+        text_loop: true,
+        settle_ms: 0,
+        ..PapSettings::default()
+    };
+    deps.rights = Arc::new(Mutex::new(PapRights::from_text(
+        Some(SAVED),
+        NeverShow::default(),
+    )));
+    let mut s = session("Write a note");
+    model.push(CLICK, json!({ "element": "e2" }));
+    let st = s.step(&deps).await;
+    assert!(asked(&st).contains(UNPLACED_PAGE), "{st:?}");
+    assert!(helper.performed().is_empty());
 }

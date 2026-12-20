@@ -1458,3 +1458,8 @@ pub fn judge_pap_with(
         None => v,
     }
 }
+
+/// What a refusal says when text holds a card number a mirror hid (fix
+/// round 1; not used yet: tests first).
+pub const HIDDEN_CARD_WORDS: &str =
+    "That text holds a card number I can't see, so I didn't write it.";

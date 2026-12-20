@@ -4,8 +4,8 @@
 //! a card number never kept in any value.
 
 use pap_tree::{
-    Mirror, Node, NodeValue, Risk, Role, States, hide_card_numbers, node_risk, page_marks,
-    plutos_risk,
+    Mirror, Node, NodeValue, Risk, Role, States, has_hidden_card, hide_card_numbers, node_risk,
+    page_marks, plutos_risk,
 };
 
 const SITE: &str = "https://mail.example.com";
@@ -110,9 +110,9 @@ fn unreadable_label_asks() {
         let n = on_page(Some(SITE), Role::Button, name, "");
         assert_eq!(risk("press", &n), Risk::Send, "{name:?}");
     }
-    // Words in any script are words.
+    // Words in any script are words (a button the add-on says is plain).
     for name in ["Inbox", "இன்பாக்ஸ்", "Χ"] {
-        let n = on_page(Some(SITE), Role::Button, name, "");
+        let n = on_page(Some(SITE), Role::Button, name, "⟦shape: other⟧");
         assert!(risk("press", &n) < Risk::Send, "{name:?}");
     }
     // A name nobody sees on screen (a label for screen readers) asks too.
@@ -158,6 +158,10 @@ fn tamil_and_hindi_send_words_are_send() {
         let n = on_page(Some(SITE), Role::Button, label, "");
         assert_eq!(risk("press", &n), want, "{label} on a page");
     }
+    // "Post" in Tamil, and the stem of buy alone isn't "come" ("வாங்க").
+    assert_eq!(plutos_risk("press", "பதிவிடு", ""), Risk::Send);
+    assert_eq!(plutos_risk("press", "பதிவிடவும்", ""), Risk::Send);
+    assert_eq!(plutos_risk("press", "உள்ளே வாங்க", ""), Risk::Read);
     // Their ordinary words don't ask.
     for label in ["இன்பாக்ஸ்", "தேடு", "அமைப்புகள்", "खोजें", "सेटिंग्स", "इनबॉक्स"]
     {
@@ -204,4 +208,130 @@ fn card_number_in_any_value_is_dropped() {
         m.node(2).unwrap().value_text(),
         Some("Pay with **** **** **** ****")
     );
+}
+
+#[test]
+fn forged_screen_words_never_lower_the_unreadable_rule() {
+    // An icon-only send whose page says the screen shows "Next".
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "➤",
+        "⟦the screen shows: Next⟧⟦shape: other⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Send);
+    // A name in words, a picture on screen: either without words asks.
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Next",
+        "⟦the screen shows: ➤⟧⟦shape: other⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Send);
+}
+
+#[test]
+fn a_page_button_with_no_shape_is_send() {
+    // The accessibility bridge's route: no marks, so a button may submit.
+    for name in ["Continue", "Next", "Save draft"] {
+        let n = on_page(Some(SITE), Role::Button, name, "");
+        assert_eq!(risk("press", &n), Risk::Send, "{name}");
+        let n = on_page(Some(SITE), Role::DefaultButton, name, "");
+        assert_eq!(risk("press", &n), Risk::Send, "{name}");
+    }
+    // Other roles keep their reading, and so does an expander.
+    for role in [
+        Role::Link,
+        Role::CheckBox,
+        Role::RadioButton,
+        Role::Tab,
+        Role::MenuItem,
+    ] {
+        let n = on_page(Some(SITE), role, "Continue", "");
+        assert_eq!(risk("press", &n), Risk::Read, "{role:?}");
+    }
+    let mut n = on_page(Some(SITE), Role::Button, "More", "");
+    n[2].actions = vec![1, 5];
+    assert_eq!(risk("press", &n), Risk::Read);
+    // The add-on says the shape: a plain button is as before.
+    let n = on_page(Some(SITE), Role::Button, "Continue", "⟦shape: other⟧");
+    assert_eq!(risk("press", &n), Risk::Read);
+    // Off a page, and for focus or scrolling, nothing changes.
+    let n = on_page(None, Role::Button, "Continue", "");
+    assert_eq!(risk("press", &n), Risk::Read);
+    let n = on_page(Some(SITE), Role::Button, "Continue", "");
+    assert_eq!(risk("focus", &n), Risk::Read);
+    assert_eq!(risk("scroll_into_view", &n), Risk::Read);
+}
+
+#[test]
+fn card_numbers_in_other_digits_and_with_invisible_gaps_are_dropped() {
+    for (text, want) in [
+        // Devanagari, Tamil and full-width digits.
+        ("४१११ ११११ ११११ ११११", "**** **** **** ****"),
+        ("௪௧௧௧௧௧௧௧௧௧௧௧௧௧௧௧", "****************"),
+        ("４１１１１１１１１１１１１１１１", "****************"),
+        // Slashes and invisible characters between the groups.
+        ("4111/1111/1111/1111", "****/****/****/****"),
+        (
+            "4111\u{200b}1111\u{200b}1111\u{200b}1111",
+            "****\u{200b}****\u{200b}****\u{200b}****",
+        ),
+    ] {
+        assert_eq!(hide_card_numbers(text), want, "{text}");
+    }
+    // What a mirror hid is known again, so it is never written back.
+    assert!(has_hidden_card("Pay with **** **** **** ****"));
+    assert!(has_hidden_card("****************"));
+    assert!(!has_hidden_card("Rated ***** by 4 people"));
+    assert!(!has_hidden_card("**** 1234"));
+    // A value in another script's digits keeps its length for the caret.
+    let before = "कार्ड ४१११ ११११ ११११ ११११";
+    let nodes = vec![
+        Node {
+            children: vec![2],
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            value: Some(NodeValue::Text(before.into())),
+            ..Node::new(2, Role::TextInput)
+        },
+    ];
+    let m = Mirror::from_tree(0, 1, nodes, None);
+    let v = m.node(2).unwrap().value_text().unwrap();
+    assert_eq!(v, "कार्ड **** **** **** ****");
+    assert_eq!(v.chars().count(), before.chars().count());
+}
+
+#[test]
+fn the_browser_ways_link_and_form_marks_are_read() {
+    // Task 44c's form: the site only, and whether it leaves the page's site.
+    let m = page_marks("⟦goes to: https://mail.example.com⟧⟦link to this site⟧");
+    assert_eq!(m.goes_to.as_deref(), Some("https://mail.example.com"));
+    assert_eq!(m.leads, Some(("link".to_string(), false)));
+    assert_eq!(m.floor, Risk::Read);
+    let m = page_marks("⟦goes to: https://pay.example.net⟧⟦link to another site⟧");
+    assert_eq!(m.leads, Some(("link".to_string(), true)));
+    assert_eq!(m.floor, Risk::Read);
+    // A form that sends to another site sends there: at least a send.
+    let m = page_marks("⟦goes to: https://collect.example.net⟧⟦form to another site⟧");
+    assert_eq!(m.goes_to.as_deref(), Some("https://collect.example.net"));
+    assert_eq!(m.leads, Some(("form".to_string(), true)));
+    assert_eq!(m.floor, Risk::Send);
+    let n = on_page(
+        Some(SITE),
+        Role::Link,
+        "Read more",
+        "⟦goes to: https://collect.example.net⟧⟦form to another site⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Send);
+    // To this site: as its other marks say.
+    let m = page_marks("⟦goes to: https://mail.example.com⟧⟦form to this site⟧⟦shape: search⟧");
+    assert_eq!(m.leads, Some(("form".to_string(), false)));
+    assert_eq!(m.floor, Risk::Read);
+    // 44e's older form is read too.
+    let m = page_marks("⟦form sends to: https://mail.example.com/send⟧");
+    assert_eq!(m.goes_to.as_deref(), Some("https://mail.example.com/send"));
+    // Words that aren't the hint are nothing.
+    assert_eq!(page_marks("⟦link to nowhere⟧").leads, None);
 }

@@ -116,3 +116,9 @@ mod tests {
         assert!(!luhn(&d("4111111111111112")));
     }
 }
+
+/// Whether `text` holds a card number as a mirror hides it (fix round 1;
+/// switched off: tests first).
+pub fn has_hidden_card(_text: &str) -> bool {
+    false
+}

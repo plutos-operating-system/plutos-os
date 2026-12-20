@@ -578,6 +578,10 @@ pub struct PageMarks {
     /// "risk at least: RISK": the page's own word and the shape, a floor.
     /// A risk word Plutos doesn't know reads as send.
     pub floor: Risk,
+    /// Where a link or form goes (not read yet: tests first).
+    pub goes_to: Option<String>,
+    /// Link or form, and whether it leaves the site (not read yet).
+    pub leads: Option<(String, bool)>,
 }
 
 impl PageMarks {
@@ -597,6 +601,8 @@ pub fn page_marks(description: &str) -> PageMarks {
         not_shown: false,
         shape: None,
         floor: Risk::Read,
+        goes_to: None,
+        leads: None,
     };
     let mut rest = description;
     while let Some(at) = rest.find(MARK_OPEN) {

@@ -691,6 +691,10 @@ pub struct PendingQuestion {
 /// does.
 pub const CHECK_ON_COMPUTER: &str = "Check the screen on your computer before you approve.";
 
+/// The last line of a question only this computer may say yes to (fix
+/// round 1; not used yet: tests first).
+pub const APPROVE_ON_COMPUTER: &str = "Approve this on your computer.";
+
 /// Where a screen session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -318,6 +318,10 @@ pub fn site_hand_over_words(site: &str) -> String {
     )
 }
 
+/// The mark of a session that pictured a browser before any tree was read
+/// (fix round 1; not used yet: tests first).
+pub const UNPLACED_PAGE: &str = "a page whose site I couldn't tell";
+
 /// What the log says when a press on a web page changed nothing in it.
 pub const PAGE_DID_NOT_REACT: &str = "The page didn't react.";
 

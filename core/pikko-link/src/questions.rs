@@ -15,6 +15,7 @@ pub const TTL: Duration = Duration::from_secs(10 * 60);
 pub const ALREADY_ANSWERED: &str = "That question was already answered.";
 pub const TOO_LATE: &str = "That question ran out of time. Ask again if you still want it.";
 pub const NOT_SHOWN: &str = "That question isn't one I showed this phone.";
+pub use pikko_agent::ipc::APPROVE_ON_COMPUTER;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Closed {
@@ -48,6 +49,14 @@ impl Questions {
         if !self.closed.contains_key(&id) {
             self.open.entry(id).or_insert(now);
         }
+    }
+
+    /// The question's lines (not read yet: tests first).
+    pub fn details(&mut self, _id: Uuid, _details: &[String]) {}
+
+    /// Whether a phone may say yes to it (always, for now: tests first).
+    pub fn phone_may_approve(&self, _id: Uuid) -> Result<(), &'static str> {
+        Ok(())
     }
 
     /// agentd (or the computer) closed it.
