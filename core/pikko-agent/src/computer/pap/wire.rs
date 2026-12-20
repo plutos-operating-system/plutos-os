@@ -203,8 +203,9 @@ pub struct PapInvoke {
     pub wait_for: Option<String>,
     pub timeout_ms: u32,
     /// The person said yes to pressing a web page's button though nothing
-    /// could check what is on top of it ([`CANT_CHECK_TOP`]).
-    #[serde(default)]
+    /// could check what is on top of it ([`CANT_CHECK_TOP`]). Left off the
+    /// wire when false, so the pinned shape stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub press_unchecked: bool,
 }
 
