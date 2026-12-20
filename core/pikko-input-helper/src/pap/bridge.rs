@@ -311,11 +311,24 @@ pub struct BridgeCtx<'a> {
 /// A browser's document whose tree may be placed at a page (Task 44c): its
 /// browser's process, its full address (for matching only) and its
 /// source.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct DocOffer {
     pub owner: i32,
     pub url: String,
     pub src: SourceRef,
+    /// Its root's width in screen points, at the zoom the browser reports.
+    pub width: f64,
+}
+
+/// The slack between a document's width at its zoom and its page's, in
+/// points: a scroll bar's width, or 3% of the page.
+pub const FIT_SLACK: f64 = 16.0;
+
+/// Whether a document `width` points wide (its CSS width at its zoom) fits
+/// a page `page_w` points wide: within [`FIT_SLACK`] or 3%.
+pub fn fits(width: f64, page_w: i32) -> bool {
+    let page_w = f64::from(page_w);
+    width.is_finite() && (width - page_w).abs() <= FIT_SLACK.max(page_w * 0.03)
 }
 
 impl std::fmt::Debug for DocOffer {
@@ -363,17 +376,19 @@ impl<'a> BridgeCtx<'a> {
         BridgeCtx { docs, ..self }
     }
 
-    /// The one document to place at a page at `url` in a window of process
-    /// `pid`: exactly one of that browser's documents has that address, and
-    /// only one window of the app shows a page at it.
-    fn offer_for(&self, pid: i32, url: Option<&str>) -> Option<SourceRef> {
+    /// The one document to place at a page at `url`, `page_w` points wide,
+    /// in a window of process `pid`: exactly one of that browser's documents
+    /// has that address, only one window of the app shows a page at it, and
+    /// the document fits the page at its zoom ([`fits`]).
+    fn offer_for(&self, pid: i32, url: Option<&str>, page_w: Option<i32>) -> Option<SourceRef> {
         let url = url?;
+        let page_w = page_w?;
         if self.shown.get(url).copied() != Some(1) {
             return None;
         }
-        let mut fits = self.docs.iter().filter(|d| d.owner == pid && d.url == url);
-        match (fits.next(), fits.next()) {
-            (Some(one), None) => Some(one.src.clone()),
+        let mut same = self.docs.iter().filter(|d| d.owner == pid && d.url == url);
+        match (same.next(), same.next()) {
+            (Some(one), None) if fits(one.width, page_w) => Some(one.src.clone()),
             _ => None,
         }
     }
@@ -778,7 +793,9 @@ fn build_nodes<R: AtspiRead>(
                 let in_page = page.is_some() || doc.is_some();
                 // The add-on's tree of this very page goes here (Task 44c).
                 let offer = match &doc {
-                    Some(Doc::Open(_)) => cx.offer_for(win.pid, raw.doc_url.as_deref()),
+                    Some(Doc::Open(_)) => {
+                        cx.offer_for(win.pid, raw.doc_url.as_deref(), node.bounds.map(|b| b.w))
+                    }
                     _ => None,
                 };
                 let inside = match doc {

@@ -490,16 +490,18 @@ impl Desktop {
                 .iter()
                 .filter_map(|(&tag, s)| {
                     let d = s.document.as_ref()?;
-                    let known = d.points_per_css().is_some();
-                    (d.front && known && d.site.is_some() && !s.unread && !s.mirror.is_empty())
-                        .then(|| DocOffer {
-                            owner: d.owner,
-                            url: d.url.clone(),
-                            src: SourceRef {
-                                tag,
-                                serial: s.serial,
-                            },
-                        })
+                    // Its width on the screen, at the zoom the browser
+                    // reports: unknown, and it is never offered.
+                    let width = f64::from(s.mirror.root()?.bounds?.w) * d.points_per_css()?;
+                    (d.front && d.site.is_some() && !s.unread).then(|| DocOffer {
+                        owner: d.owner,
+                        url: d.url.clone(),
+                        src: SourceRef {
+                            tag,
+                            serial: s.serial,
+                        },
+                        width,
+                    })
                 })
                 .collect();
         }
@@ -1165,26 +1167,15 @@ struct DocView {
     zoom: f64,
 }
 
-/// The slack between a document's width at its zoom and its page's, in
-/// points: a scroll bar's width, or 3% of the page.
-const FIT_SLACK: f64 = 16.0;
-
-/// Whether document `s`, its CSS pixels at `zoom` points each, fits the
-/// page the bridge read at `page` (screen points): its root's width, so
-/// scaled, is the page's within [`FIT_SLACK`] or 3%. A root with no
-/// bounds, or a page with none, doesn't (fail closed: the bridge reads
-/// the page).
+/// Whether document `s`, its CSS pixels at `zoom` points each, still fits
+/// the page at `page` (screen points), as the bridge found when it stopped
+/// there (`bridge::fits`). A root with no bounds, or a page with none,
+/// doesn't, and nothing is placed.
 fn fits_at(s: &NativeSource, zoom: f64, page: Option<RectI>) -> bool {
-    // RED: switched off until the next commit.
-    if zoom > 0.0 {
-        return true;
-    }
     let (Some(root), Some(page)) = (s.mirror.root().and_then(|r| r.bounds), page) else {
         return false;
     };
-    let w = f64::from(root.w) * zoom;
-    let page_w = f64::from(page.w);
-    (w - page_w).abs() <= FIT_SLACK.max(page_w * 0.03)
+    super::bridge::fits(f64::from(root.w) * zoom, page.w)
 }
 
 /// `b` (CSS pixels) in screen points at `zoom`.

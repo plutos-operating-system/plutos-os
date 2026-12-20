@@ -143,9 +143,7 @@ impl DocInfo {
     /// be true. None: unknown, and the document is never placed.
     pub fn points_per_css(&self) -> Option<f64> {
         let sane = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
-        // RED: switched off until the next commit.
-        let _ = sane;
-        Some(1.0)
+        (sane(self.zoom, 0.3, 5.0) && sane(self.scale, 0.5, 4.0)).then_some(self.zoom)
     }
 }
 

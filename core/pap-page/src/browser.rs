@@ -141,9 +141,7 @@ pub fn decode_from_browser(raw: &[u8]) -> Result<FromBrowser, PageError> {
     match &msg {
         FromBrowser::Doc { url, .. } if url.len() > MAX_URL_BYTES => Err(bad("address too long")),
         FromBrowser::Frame { frame, .. } => {
-            // RED: switched off until the next commit.
-            let checked = frame.clone();
-            let _ = decode_frame;
+            let checked = decode_frame(sent.get("frame").unwrap_or(&Value::Null))?;
             if checked != *frame {
                 return Err(bad("not the canonical form"));
             }
@@ -167,8 +165,7 @@ pub fn decode_to_browser(raw: &[u8]) -> Result<ToBrowser, PageError> {
         ToBrowser::Observe { sites } if sites.len() > MAX_OBSERVED_SITES => {
             Err(bad("too many sites"))
         }
-        // RED: switched off until the next commit.
-        ToBrowser::Snapshot { doc } | ToBrowser::Invoke { doc, .. } => doc_ok(doc.max(&1).to_owned()).map(|()| msg),
+        ToBrowser::Snapshot { doc } | ToBrowser::Invoke { doc, .. } => doc_ok(*doc).map(|()| msg),
         _ => Ok(msg),
     }
 }
@@ -206,8 +203,9 @@ pub fn expect_from_node(name: &str, description: &str) -> InvokeExpect {
     let address = if has("address can't be checked") {
         UNCHECKABLE.to_string()
     } else {
-        // RED: switched off until the next commit.
-        get("goes to: ").unwrap_or_default()
+        get("goes to: ")
+            .or_else(|| get("form sends to: "))
+            .unwrap_or_default()
     };
     let shown = match screen {
         Some(s) => s,

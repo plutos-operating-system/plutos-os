@@ -864,10 +864,6 @@ const MARK_CLOSE: char = '\u{27e7}';
 /// Nothing else in the description changes (a page can't write a mark:
 /// its brackets are scrubbed from every string it sends).
 pub fn site_only(description: &str, page: Option<&Site>) -> String {
-    // RED: switched off until the next commit.
-    if page.is_some() || page.is_none() {
-        return description.to_string();
-    }
     let mut out = String::with_capacity(description.len());
     let mut rest = description;
     while let Some(at) = rest.find(MARK_OPEN) {
@@ -952,8 +948,7 @@ pub async fn document_gate(
     if site.as_str() != place.site {
         return no(SITE_CHANGED_WORDS);
     }
-    // RED: switched off until the next commit.
-    if !doc.front && doc.front {
+    if !doc.front {
         return no(NOT_FRONT_WORDS);
     }
     let app = match bus.gate(place.window).await? {
@@ -961,13 +956,13 @@ pub async fn document_gate(
         Gate::No(w) => return Ok(Err(PapInvokeOutcome::Refused(w))),
         Gate::Gone => return Ok(Err(PapInvokeOutcome::Gone)),
     };
-    if !bus.site_acts(site.as_str()) && site.as_str().is_empty() {
+    if !bus.site_acts(site.as_str()) {
         return no(NO_ACT_SITE_WORDS);
     }
     if !bus.rate().take(&app, Instant::now()) {
         return no(BUSY);
     }
-    if !bus.page_still(&place.page, site.as_str()).await? && site.as_str().is_empty() {
+    if !bus.page_still(&place.page, site.as_str()).await? {
         return no(SITE_CHANGED_WORDS);
     }
     Ok(Ok(()))
