@@ -77,7 +77,8 @@ const ASK_EVERY: Duration = Duration::from_secs(1);
 const CLOSE_WAIT: Duration = Duration::from_millis(500);
 
 /// What the browsers' documents may take of the helper's memory, about as
-/// their mirrors count it: one stream's together, and every stream's. Past
+/// their mirrors and encoders count it: one stream's together, and every
+/// stream's. Past
 /// either, a stream's document updated longest ago loses its tree (and is
 /// asked for a snapshot), one after another, until they fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -571,6 +572,7 @@ impl Docs {
             if s.document.as_ref().is_some_and(|i| i.site != site) {
                 s.reobserve();
                 d.enc = DocEncoder::default();
+                s.encoder = 0;
             }
             if let Some(info) = s.document.as_mut() {
                 info.window = window;
@@ -636,6 +638,7 @@ impl Docs {
                 super::wait::applied();
             }
             d.enc = DocEncoder::default();
+            s.encoder = 0;
             return;
         }
         let lost = match d.enc.encode(frame) {
@@ -657,6 +660,8 @@ impl Docs {
             },
             Err(_) => true,
         };
+        // The encoder's tables count in the page's memory too.
+        s.encoder = d.enc.memory();
         if lost && d.asked.is_none_or(|t| t.elapsed() >= ASK_EVERY) {
             d.asked = Some(Instant::now());
             let _ = self.out.try_send(ToBrowser::Snapshot { doc });
@@ -704,6 +709,7 @@ impl Docs {
             if !allowed(site.as_ref(), sites) && !s.mirror.is_empty() {
                 s.reobserve();
                 d.enc = DocEncoder::default();
+                s.encoder = 0;
             }
         }
         super::wait::applied();
@@ -744,11 +750,12 @@ fn keep_within(
         let Some((&doc, d)) = oldest else {
             return asks;
         };
-        if let Some(s) = sources.get_mut(d.tag) {
-            s.reobserve();
-        }
         let mid = d.enc.in_snapshot();
         d.enc.reset(mid);
+        if let Some(s) = sources.get_mut(d.tag) {
+            s.reobserve();
+            s.encoder = d.enc.memory();
+        }
         d.asked = Some(Instant::now());
         asks.push(doc);
         super::wait::applied();
@@ -881,6 +888,16 @@ impl DocEncoder {
             _ => 0,
         };
         self.secrecy.len() + pending
+    }
+
+    /// About how much memory it holds: its string tables (the tree's and a
+    /// snapshot's under way) and its secrecy.
+    pub fn memory(&self) -> usize {
+        let pending = match &self.phase {
+            Phase::InSnapshot { strings, .. } => strings.memory(),
+            _ => 0,
+        };
+        self.strings.memory() + pending + 32 * self.held()
     }
 
     /// Whether a snapshot's parts are coming.

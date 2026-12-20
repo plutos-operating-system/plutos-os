@@ -113,6 +113,9 @@ pub struct NativeSource {
     pub document: Option<DocInfo>,
     /// What each invoke to a document was judged as, until it is sent.
     expects: HashMap<u64, InvokeExpect>,
+    /// What a document's encoder holds for it (its string tables and
+    /// secrecy), counted in its memory (Task 44c).
+    pub encoder: usize,
 }
 
 /// A browser's document, as the add-on reports it (Task 44c). Its address
@@ -232,6 +235,7 @@ impl NativeSource {
             pending: HashMap::new(),
             unread: false,
             queued: 0,
+            encoder: 0,
             refusals: HashMap::new(),
             presses: super::wait::Presses::default(),
             asked: HashMap::new(),
@@ -387,7 +391,7 @@ impl NativeSource {
 
     /// About how much memory it takes.
     pub fn memory(&self) -> usize {
-        self.mirror.memory() + self.queued
+        self.mirror.memory() + self.queued + self.encoder
     }
 
     /// The compositor didn't pass invoke `id` on: its asker hears it as

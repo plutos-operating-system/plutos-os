@@ -1103,6 +1103,12 @@ async fn pages_are_held_to_a_memory_budget() {
     )
     .await;
     until("the first page", || name_of(&shared, ADDRESS, 2).is_some()).await;
+    // Its encoder's tables count in its memory, not its mirror alone.
+    let held = with_doc(&shared, ADDRESS, |s| {
+        (s.encoder, s.memory(), s.mirror.memory())
+    })
+    .unwrap();
+    assert!(held.0 > 0 && held.1 == held.2 + held.0, "{held:?}");
     send(&mut s, &doc(2, second)).await;
     send(
         &mut s,
