@@ -606,6 +606,15 @@ impl PapRights {
                                     Some(rects) => blackout.extend(rects),
                                     None => cant_hide = true,
                                 }
+                                // Nor the tabs not shown: their pages are not
+                                // in the tree (the helper leaves them out),
+                                // so nobody judged their sites or titles.
+                                match other_tabs(m, w)
+                                    .map(|r| if w.id == u64::MAX { r } else { Vec::new() })
+                                {
+                                    Some(rects) => blackout.extend(rects),
+                                    None => cant_hide = true,
+                                }
                             }
                         }
                     }
@@ -718,6 +727,29 @@ fn address_strip(m: &Mirror, w: &Node) -> Option<Vec<RectI>> {
         h: bottom - win.y,
         ..win
     }])
+}
+
+/// Where browser window `w`'s tabs other than the one shown are (outside
+/// its pages): a picture must not show their titles. None when one of them
+/// has no place.
+fn other_tabs(m: &Mirror, w: &Node) -> Option<Vec<RectI>> {
+    let mut out: Vec<RectI> = Vec::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut stack: Vec<u64> = w.children.clone();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(n) = m.node(id) else { continue };
+        if is_document(n) {
+            continue;
+        }
+        if n.role == Role::Tab && !n.states.contains(States::SELECTED) {
+            out.push(n.bounds?);
+        }
+        stack.extend(n.children.iter().copied());
+    }
+    Some(out)
 }
 
 /// `m` with each window as its app's rights let it be seen (`windows`, by
