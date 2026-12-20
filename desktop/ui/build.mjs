@@ -39,6 +39,7 @@ const TITLES = {
   testpage: "Plutos test page",
   wallpaper: "Wallpaper",
   // The apps' (dist/apps/<name>).
+  browser: "Plutos Browser",
   calculator: "Calculator",
   camera: "Camera",
   clock: "Clock",
@@ -58,6 +59,8 @@ const TITLES = {
   convert: "Make Plutos your desktop",
   hwcheck: "Hardware check",
   "viewer/pdf": "PDF viewer",
+  browser: "Plutos Browser",
+  "browser/popover": "Browser menu",
   "testapp/pap-conformance": "PAP conformance",
 };
 
@@ -94,10 +97,11 @@ const extraEntries = (name) =>
   name === "madeapp" ? { capability: "src/apps/madeapp/capability.ts" } : {};
 
 // A page of an app that has more than one (the Viewer's PDF page, dist/apps/viewer/pdf,
-// served with its own policy: Task 23).
+// served with its own policy: Task 23; the browser's popover, dist/apps/browser/popover, the
+// small chrome view its menus open in: Task 45d).
 // The test app's PAP conformance target (dist/apps/testapp/pap-conformance,
 // Task 26) is one too, in test builds only.
-const subpages = ["viewer/pdf", ...(withTestPage ? ["testapp/pap-conformance"] : [])].filter((p) =>
+const subpages = ["viewer/pdf", "browser/popover", ...(withTestPage ? ["testapp/pap-conformance"] : [])].filter((p) =>
   existsSync(`src/apps/${p}/index.tsx`),
 );
 

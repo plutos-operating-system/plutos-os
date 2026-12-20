@@ -1079,3 +1079,35 @@ async fn a_press_on_a_page_needs_its_site_and_the_same_site_still() {
     );
     assert!(gone.tree.lock().unwrap().reader_mut().acted.is_empty());
 }
+
+#[test]
+fn plutos_browser_is_a_browser_its_page_area_refused() {
+    // Plutos Browser's page lives in WebKit's own process: its window shows
+    // no page, so only its own controls may be used (KB ADR-0041).
+    let windows = [CompWindow {
+        app_id: "org.pikkoos.Browser".into(),
+        ..firefox_window()
+    }];
+    let window_of = |id: u64| (id == 2).then_some(5u32);
+    let own = |_: i32| Some("org.pikkoos.Browser".to_string());
+    let verdict = |at: Option<Point>, focus: u64| {
+        site_refusal(
+            &windows,
+            at,
+            &[&sent_without_page(focus)],
+            &window_of,
+            Some(&sites(&[])),
+            &own,
+        )
+    };
+    assert_eq!(
+        verdict(Some(Point { x: 300.0, y: 200.0 }), 5),
+        SiteVerdict::Refuse(UNKNOWN_SITE_WORDS)
+    );
+    assert_eq!(verdict(None, 7), SiteVerdict::Refuse(UNKNOWN_SITE_WORDS));
+    assert_eq!(
+        verdict(Some(Point { x: 105.0, y: 55.0 }), 5),
+        SiteVerdict::Fine
+    );
+    assert_eq!(verdict(None, 5), SiteVerdict::Fine);
+}

@@ -100,6 +100,9 @@ pub enum GrantUntil {
 /// crate keeps the two the same).
 pub const BUILTIN_APPS: &[&str] = &[
     "org.pikkoos.AppStore",
+    // Plutos Browser's ordinary windows. Its private and fill windows have app
+    // ids of their own, which are never shown.
+    "org.pikkoos.Browser",
     "org.pikkoos.Calculator",
     "org.pikkoos.Camera",
     "org.pikkoos.Clock",

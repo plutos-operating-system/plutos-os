@@ -11,6 +11,13 @@ cd "$HERE/../../.." || exit 1
 
 export RIG_LABWC=/src/os/pikko-labwc/out/test/usr/bin/labwc
 export RIG_TRUSTED=1
+# The rig has no npm: what embeds the UI (the shell, Plutos Browser) takes the
+# prebuilt desktop/ui/dist (desktop/docker/ui-run.sh npm run build:test). Set
+# for every test, so a crate built by one test with it is not rebuilt without
+# it by the next.
+if ! command -v npm >/dev/null 2>&1 && [ -d desktop/ui/dist ]; then
+  export PIKKO_UI_DIST="${PIKKO_UI_DIST:-$PWD/desktop/ui/dist}"
+fi
 
 names=("$@")
 if [ "${#names[@]}" -eq 0 ]; then

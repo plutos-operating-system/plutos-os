@@ -1512,6 +1512,14 @@ impl perform::Surface for Live<'_> {
     async fn run(&self, act: Act, screens: Vec<Rect>) -> Result<(), HelperError> {
         self.0.run_act(act, screens).await
     }
+    async fn focused_window(&self) -> Result<Option<(String, String)>, HelperError> {
+        let list = windows_now(self.0.windows.clone()).await?;
+        Ok(list
+            .into_iter()
+            .filter(|w| w.focused() && !w.minimised())
+            .min_by_key(|w| w.stacking)
+            .map(|w| (w.app_id, w.title)))
+    }
     async fn pap_ref(
         &self,
         state: &elements::GuardState,
