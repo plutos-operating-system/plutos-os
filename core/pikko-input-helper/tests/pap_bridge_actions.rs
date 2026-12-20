@@ -1246,3 +1246,31 @@ async fn a_button_element_is_a_button_whatever_role_it_claims() {
     assert_eq!(out, done());
     env.pointer_never_moved();
 }
+
+/// An `<input>` is a field only by the browser's own word (the editable-text
+/// interface, or Firefox's `text-input-type`), never by the role the page
+/// claims; with neither it is a button, which may submit (Task 44f).
+#[tokio::test]
+async fn an_input_is_a_field_only_by_the_browsers_word() {
+    let w = World::mail();
+    // A submit claiming to be a checkbox: a button.
+    w.edit(SEND, false, |raw| {
+        raw.role = "check box".into();
+        raw.tag = Some("input".into());
+    });
+    // A text input, by Firefox's attribute: as its role says.
+    w.edit(SAVE, false, |raw| {
+        raw.role = "entry".into();
+        raw.tag = Some("input".into());
+        raw.text_input = true;
+    });
+    // One with the editable-text interface: as its role says.
+    w.edit(TO, false, |raw| {
+        raw.tag = Some("input".into());
+        raw.editable_text = true;
+    });
+    let seen = w.read();
+    assert_eq!(named(&seen, "Send").role, Role::Button);
+    assert_eq!(named(&seen, "Save draft").role, Role::TextInput);
+    assert_eq!(named(&seen, "To").role, Role::TextInput);
+}

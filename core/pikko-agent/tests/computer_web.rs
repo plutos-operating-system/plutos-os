@@ -734,12 +734,45 @@ async fn every_key_on_a_page_asks_but_moving_around() {
         assert_eq!(asked(&st), want, "{args}");
         assert!(r.helper.performed().is_empty(), "{args}");
     }
-    // Moving around asks nothing.
-    let r = rig(&desk_with(10, |_| {}));
+    // Tab asks nothing anywhere; the caret keys only in a text field or on
+    // the page itself (they move the caret, or scroll).
+    for (focus, combo) in [
+        (10, "tab"),
+        (6, "left"),
+        (6, "end"),
+        (3, "pagedown"),
+        (3, "down"),
+    ] {
+        let r = rig(&desk_with(focus, |_| {}));
+        let mut s = session("Find my invoices");
+        let st = step(&r, &mut s, PRESS, json!({ "combo": combo })).await;
+        assert_eq!(st, SessionState::Running, "{combo}: {:?}", logs(&s));
+        assert_eq!(r.helper.performed().len(), 1, "{combo}");
+    }
+    // On any other control they change its value (a select, a radio, a
+    // slider) or reach the page's shortcuts: they ask.
+    for combo in ["down", "right", "home", "pageup"] {
+        let r = rig(&desk_with(10, |_| {}));
+        let mut s = session("Find my invoices");
+        let st = step(&r, &mut s, PRESS, json!({ "combo": combo })).await;
+        assert_eq!(
+            asked(&st),
+            format!("Press {combo} in \"Thread from Sam\" on mail.example.com")
+        );
+    }
+    // After a page was read, the same holds in another app: the arrows on
+    // Notes' button ask, Tab doesn't.
+    let r = rig(&desk_with(31, |_| {}));
+    let mut s = session("Find my invoices");
+    let st = step(&r, &mut s, PRESS, json!({ "combo": "down" })).await;
+    assert!(
+        asked(&st).contains("I read a web page in this task"),
+        "{st:?}"
+    );
+    let r = rig(&desk_with(31, |_| {}));
     let mut s = session("Find my invoices");
     let st = step(&r, &mut s, PRESS, json!({ "combo": "tab" })).await;
     assert_eq!(st, SessionState::Running, "{:?}", logs(&s));
-    assert_eq!(r.helper.performed().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -750,7 +783,18 @@ async fn a_click_on_a_label_is_a_press_of_what_it_labels() {
             .find(|n| n.id == 3)
             .unwrap()
             .children
-            .extend([11, 12]);
+            .extend([4, 11, 12]);
+        // The page also names the label from a harmless box, first: the
+        // riskiest control the label labels is what counts.
+        nodes.push(Node {
+            relations: vec![pap_tree::Relation {
+                kind: pap_tree::RelationKind::LabelledBy,
+                targets: vec![11],
+            }],
+            bounds: rect(2, 5, 6, 4),
+            actions: vec![1],
+            ..node(4, Role::CheckBox, "Remember me")
+        });
         // "Agree and send" labels "Done", the form's submit.
         nodes.iter_mut().find(|n| n.id == 7).unwrap().relations = vec![pap_tree::Relation {
             kind: pap_tree::RelationKind::LabelledBy,

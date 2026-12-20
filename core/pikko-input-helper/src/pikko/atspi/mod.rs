@@ -69,6 +69,9 @@ pub struct Raw {
     /// read in a detailed read and just before an action: what the page's
     /// own ARIA role can't change (Task 44f).
     pub tag: Option<String>,
+    /// Firefox's `text-input-type` was there (round 3; not read yet: tests
+    /// first).
+    pub text_input: bool,
 }
 
 /// AT-SPI roles of a document whose address is read (Task 44a).
@@ -479,6 +482,7 @@ impl FixtureAtspi {
             editable_text,
             doc_url: v.get("doc_url").and_then(Value::as_str).map(str::to_string),
             tag: v.get("tag").and_then(Value::as_str).map(str::to_string),
+            text_input: false,
         };
         let unanswered = v
             .get("unanswered")
