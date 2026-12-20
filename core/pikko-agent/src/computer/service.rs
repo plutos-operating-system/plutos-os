@@ -30,7 +30,7 @@ use super::pap::{
 };
 use super::redact::{redact, redact_image, to_snapshot_jpeg};
 use super::remote::{ChildLauncher, RemoteHelper, trusted_launcher};
-use super::rules::{NeverShow, path_to, plutos_risk, risk_name, tab_key, undo_verb};
+use super::rules::{NeverShow, node_risk, path_to, tab_key, undo_verb};
 use super::session::{
     CANT_HIDE, Clock, Session, SessionDeps, SessionState, StepLog, outline, start_preview,
 };
@@ -1639,7 +1639,7 @@ fn undo_places(m: &Mirror, to: &ScreenToken) -> Option<Vec<UndoPlace>> {
                 places.push(UndoPlace {
                     node: id,
                     index: a.index,
-                    risk: a.risk.max(plutos_risk(&a.id, &a.label, risk_name(&path))),
+                    risk: a.risk.max(node_risk(&a.id, &a.label, &path)),
                     tab: tab_key(&path).map(str::to_string),
                 });
             }
