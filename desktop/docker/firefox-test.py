@@ -504,6 +504,11 @@ def pap_tests(bidi, ext, runtime):
     check(told == {"seen": [], "globals": [], "state": "undefined", "attrs": ["style"]},
           "page_is_never_told_it_is_observed: no change, event or name in the page", told)
 
+    try:
+        private_window(bidi, ext, helper, da)
+    except Exception as e:  # noqa: BLE001 - any error is a failed check
+        check(False, "private_window_is_never_seen: a private window could be opened", repr(e))
+
     # Only the front tab is read.
     mark = helper.mark()
     url_b = f"{SITE}/b?two"
@@ -575,6 +580,43 @@ def pap_tests(bidi, ext, runtime):
           "no_script_in_any_page_while_unobserved: the provider stops when the helper goes", doc_a4)
 
 
+def private_window(bidi, ext, helper, da):
+    """private_window_is_never_seen: a private window opened beside the others,
+    on the site the helper reads. Firefox's own code opens it (the remote
+    agent's chrome scope, which --remote-allow-system-access allows)."""
+    url_p = f"{SITE}/a?private"
+    mark = helper.mark()
+    chrome = bidi.call("browsingContext.getTree", **{"moz:scope": "chrome"})["contexts"][0]["context"]
+
+    def in_chrome(expr):
+        r = bidi.call("script.evaluate", expression=expr, target={"context": chrome}, awaitPromise=True)
+        if r.get("type") == "exception":
+            raise RuntimeError(r["exceptionDetails"].get("text"))
+        return r["result"].get("value")
+
+    in_chrome(f"openTrustedLinkIn({json.dumps(url_p)}, 'window', {{ private: true }}), 'opened'")
+    shown = None
+    for _ in range(40):
+        shown = next((c for c in bidi.call("browsingContext.getTree")["contexts"] if c.get("url") == url_p), None)
+        if shown is not None and bidi.evaluate(shown["context"], "document.readyState") == "complete":
+            break
+        time.sleep(0.5)
+    private = in_chrome(
+        "JSON.stringify([...Services.wm.getEnumerator('navigator:browser')]"
+        ".filter((w) => PrivateBrowsingUtils.isWindowPrivate(w)).map((w) => w.gBrowser.currentURI.spec))")
+    helper.pump(4)
+    listed = ext.js("browser.tabs.query({}).then((ts) => ts.map((t) => t.url))")
+    # The page read meanwhile (its window lost the focus) may send frames;
+    # nothing else may come.
+    other = [m for m in helper.got[mark:] if m.get("type") == "doc" or m.get("doc") != da]
+    check(shown is not None and json.loads(private) == [url_p] and url_p not in listed and not other,
+          "private_window_is_never_seen: a page of the site read, in a private window, is never shown to the add-on,"
+          " told or read", {"loaded": shown is not None, "private": private, "add-on sees": listed,
+                            "helper got": other[:3]})
+    in_chrome("[...Services.wm.getEnumerator('navigator:browser')]"
+              ".filter((w) => PrivateBrowsingUtils.isWindowPrivate(w)).forEach((w) => w.close()), 'closed'")
+
+
 def private_test():
     """Firefox in private windows only: the add-on never sees a page."""
     profile = tempfile.mkdtemp(prefix="pikko-ff-private-")
@@ -595,7 +637,7 @@ def private_test():
             time.sleep(4)
         shown = bidi.evaluate(ctx, "document.title")
         check(shown == "Plutos test site" and srv_helper.got == [],
-              "private_window_is_never_seen: a page in a private window is never told or read",
+              "a Firefox in private windows only reads no page",
               (shown, srv_helper.got[:3]))
         bidi.call("session.end")
     finally:
@@ -690,7 +732,7 @@ def main():
     try:
         private_test()
     except Exception as e:  # noqa: BLE001
-        check(False, "private_window_is_never_seen: the private-only Firefox ran", repr(e))
+        check(False, "a Firefox in private windows only ran", repr(e))
     for s in sites:
         s.shutdown()
 
