@@ -1274,3 +1274,15 @@ async fn an_input_is_a_field_only_by_the_browsers_word() {
     assert_eq!(named(&seen, "Save draft").role, Role::TextInput);
     assert_eq!(named(&seen, "To").role, Role::TextInput);
 }
+
+/// Firefox puts a stray U+FEFF after a character outside the BMP in a
+/// field's text: the value Plutos holds is what the field holds.
+#[test]
+fn a_value_holds_no_stray_byte_order_mark() {
+    let w = World::mail();
+    w.edit(TO, false, |raw| {
+        raw.value = Some("Héllo 😀\u{feff} wörld".into());
+    });
+    let seen = w.read();
+    assert_eq!(named(&seen, "To").value_text(), Some("Héllo 😀 wörld"));
+}
