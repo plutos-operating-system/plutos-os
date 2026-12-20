@@ -169,9 +169,7 @@ impl PapSettings {
             (None, None) => {}
         }
         // Only a plain `true` turns the add-on's route on.
-        // SWITCHED OFF (tests first): the key is not read.
-        let _ = flag("browser_addon");
-        s.browser_addon = false;
+        s.browser_addon = flag("browser_addon") == Some(true);
         if let Some(v) = int(pap, "fresh_outline_every", 1..=40) {
             s.fresh_outline_every = v;
         }

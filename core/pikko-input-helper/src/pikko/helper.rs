@@ -635,7 +635,14 @@ impl PikkoHelper {
     }
 
     async fn open_browser_door_in(&self, runtime: Option<&std::path::Path>) {
-        // SWITCHED OFF (tests first): the setting is not looked at.
+        if !self
+            .pap_config
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .browser_addon
+        {
+            return;
+        }
         if self
             .pap_sites
             .lock()
@@ -1088,7 +1095,7 @@ impl InputHelper for PikkoHelper {
         *self.pap_config.lock().unwrap_or_else(|e| e.into_inner()) = c;
         // The add-on's route off (ADR-0043): its way in closes, socket and
         // pages with it.
-        if !addon && false {
+        if !addon {
             let door = self.browser_door.lock().await.take();
             if let Some(d) = door {
                 d.close().await;

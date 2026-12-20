@@ -7,7 +7,10 @@
     "gecko": {
       "id": "browser@pikkoos.org",
       "strict_min_version": "140.0",
-      "data_collection_permissions": { "required": ["websiteContent", "websiteActivity", "browsingActivity"] }
+      "data_collection_permissions": {
+        "required": ["websiteContent"],
+        "optional": ["websiteActivity", "browsingActivity"]
+      }
     }
   },
   "incognito": "not_allowed",

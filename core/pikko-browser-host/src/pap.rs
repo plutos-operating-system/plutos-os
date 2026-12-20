@@ -477,8 +477,10 @@ pub fn serve(
         // opens no socket then, and one that is there anyway is never
         // connected to. Looked at again after a wait, or when the socket's
         // folder changes (a helper that turned it on opens its socket).
-        // SWITCHED OFF (tests first).
-        let _ = route_on;
+        if !route_on() {
+            back_off = next(back_off);
+            continue;
+        }
         if !socket_is_ours(socket) {
             back_off = next(back_off);
             continue;

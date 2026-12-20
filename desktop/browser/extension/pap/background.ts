@@ -213,8 +213,7 @@ async function consider(tab: Tab) {
     // The person hasn't let the add-on send what reading a page sends
     // (the optional data in the manifest): nothing is put in, and the popup
     // offers to ask them.
-    // SWITCHED OFF (tests first).
-    if (!(await consented()) && false) {
+    if (!(await consented())) {
       wantsConsent = true;
       injecting.delete(id);
       return;
