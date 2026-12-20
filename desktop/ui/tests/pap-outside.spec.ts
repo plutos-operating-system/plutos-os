@@ -357,6 +357,48 @@ test("values_pass_the_same_filter", async ({ page }) => {
   }
 });
 
+test("text_drawn_as_discs_is_secure", async ({ page }) => {
+  await open(page, "outside-cards");
+  const discs = byKey(await tree(page), "discs");
+  expect(discs.states! & STATE.SECURE).toBeTruthy();
+  expect(discs.value).toBeUndefined();
+  expect(await words(page)).not.toContain("SECRET-DISC");
+  const r = await invoke(page, { node: discs.id, action: V.set_value, params: { value: "x" } }, judged(discs));
+  expect(r.status).toBe("refused");
+});
+
+test("ground_must_be_under_the_text", async ({ page }) => {
+  await open(page, "outside-ground2", true, { ground: "transparent" });
+  const nodes = await tree(page);
+  // Its own element's ::after is its own: still read.
+  expect(byKey(nodes, "ownafter").name).toBe("Own after words");
+  const all = await words(page);
+  expect(all).not.toContain("SECRET-OFFGROUND");
+  expect(all).not.toContain("SECRET-CLIPGROUND");
+});
+
+test("blending_is_unsure", async ({ page }) => {
+  await open(page, "outside-ground2", true, { ground: "transparent" });
+  await tree(page);
+  expect(await words(page)).not.toContain("SECRET-BLEND");
+});
+
+test("any_covered_point_or_too_many_lines_drops_the_text", async ({ page }) => {
+  await open(page, "outside-ground2", true, { ground: "transparent" });
+  await tree(page);
+  const all = await words(page);
+  expect(all).not.toContain("SECRET-ONECOVER");
+  expect(all).not.toContain("SECRET-CAP");
+});
+
+test("what_hit_testing_cannot_find_still_covers", async ({ page }) => {
+  await open(page, "outside-ground2", true, { ground: "transparent" });
+  await tree(page);
+  const all = await words(page);
+  expect(all).not.toContain("SECRET-PEAFTER");
+  expect(all).not.toContain("SECRET-BORDER");
+});
+
 test("symbol_change_after_approval_is_refused", async ({ page }) => {
   await open(page, "outside-acts");
   const pay = byKey(await tree(page), "pay5");

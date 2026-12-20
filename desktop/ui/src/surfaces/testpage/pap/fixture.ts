@@ -291,6 +291,8 @@ const fixtures: Record<string, (host: HTMLElement) => void> = {
     field({ "data-pap-key": "luhn", "aria-label": "Reference" }, "4242 4242 4242 4242");
     field({ "data-pap-key": "city", "aria-label": "City" }, "Chennai");
     field({ "data-pap-key": "pw", type: "password", "aria-label": "Password" }, "hunter2-secret");
+    // A password to the person: drawn as discs.
+    field({ "data-pap-key": "discs", "aria-label": "Code" }, "SECRET-DISC").style.setProperty("-webkit-text-security", "disc");
   },
   // Controls to press: one covered, forms, and the page's risk words.
   "outside-acts"(host) {
@@ -428,6 +430,59 @@ const fixtures: Record<string, (host: HTMLElement) => void> = {
     edit.append(styled(el("span", {}, "SECRET-EDIT"), { color: "#ffffff" }));
     host.append(edit);
     host.append(p("SECRET-BELOW", { marginTop: "2000px" }));
+  },
+  // More of what a person can't see on a page with no background: a ground
+  // not under its text, blending, one covered point, too many lines, and
+  // covers hit testing can't find.
+  "outside-ground2"(host) {
+    host.style.background = "transparent";
+    document.getElementById("root")?.style.setProperty("display", "none");
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      [
+        ".pap-pe-wrap{pointer-events:none;position:relative}",
+        ".pap-pe-wrap::after{content:'';position:absolute;inset:0;background:#fff}",
+        ".pap-pe-wrap p{pointer-events:auto}",
+        ".pap-own-after{position:relative}",
+        ".pap-own-after::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;background:#000}",
+      ].join(""),
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    const p = (text: string, style: Partial<CSSStyleDeclaration> = {}, attrs: Record<string, string> = {}) =>
+      styled(el("p", attrs, text), { margin: "4px 0", ...style });
+    const div = (style: Partial<CSSStyleDeclaration>, ...kids: HTMLElement[]) => {
+      const d = styled(el("div", {}), style);
+      d.append(...kids);
+      return d;
+    };
+    host.append(p("Own after words", {}, { "data-pap-key": "ownafter", class: "pap-own-after" }));
+    // A white ground that isn't under its text: the text sits on black.
+    const off = styled(el("span", {}, "SECRET-OFFGROUND"), { position: "absolute", top: "40px", left: "0" });
+    host.append(div({ background: "#000000", height: "70px" }, div({ background: "#ffffff", position: "relative", height: "20px" }, off)));
+    // A white ground painted only in its content box; the text sits in its
+    // padding, on black.
+    host.append(
+      div(
+        { background: "#000000", padding: "4px 0" },
+        div({ background: "#ffffff", backgroundClip: "content-box", paddingLeft: "200px" }, p("SECRET-CLIPGROUND", { textIndent: "-200px" })),
+      ),
+    );
+    host.append(p("SECRET-BLEND", { mixBlendMode: "difference" }));
+    // One small cover over one line of ten.
+    const many = p(`SECRET-ONECOVER ${"word ".repeat(60)}`, { width: "200px" });
+    host.append(div({ position: "relative" }, many, styled(el("div", {}), { position: "absolute", top: "70px", left: "60px", width: "80px", height: "40px", background: "#ffffff" })));
+    // Over 64 lines, every one in the window.
+    host.append(p(`SECRET-CAP ${"ab ".repeat(80)}`, { position: "absolute", top: "0", right: "40px", width: "14px", fontSize: "7px", lineHeight: "9px", margin: "0" }));
+    const pe = div({}, p("SECRET-PEAFTER"));
+    pe.className = "pap-pe-wrap";
+    host.append(pe);
+    host.append(
+      div(
+        { position: "relative" },
+        p("SECRET-BORDER"),
+        styled(el("div", {}), { position: "absolute", top: "0", left: "0", width: "300px", height: "0", borderTop: "30px solid #ffffff", pointerEvents: "none" }),
+      ),
+    );
   },
   // A link with more parts than one frame holds: cut, it keeps its marks.
   "outside-biglink"(host) {
