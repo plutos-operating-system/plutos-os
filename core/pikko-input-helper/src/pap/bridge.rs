@@ -1238,9 +1238,15 @@ fn to_node(raw: &Raw, window: (f64, f64), shadow: (f64, f64)) -> Node {
     let value = if secure {
         None
     } else {
+        // Firefox puts a stray U+FEFF after a character outside the BMP
+        // ("😀"): it is no part of what the field holds.
         raw.value
             .as_deref()
-            .map(|t| NodeValue::Text(cut(t, pap_tree::MAX_VALUE_BYTES).to_string()))
+            .map(|t| {
+                NodeValue::Text(
+                    cut(&t.replace('\u{feff}', ""), pap_tree::MAX_VALUE_BYTES).to_string(),
+                )
+            })
             .or(raw.current_value.map(NodeValue::Number))
     };
     Node {
