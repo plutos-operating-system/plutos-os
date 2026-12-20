@@ -797,6 +797,27 @@ gates() { # ROUTE HOME
   # from (ADR-0036), for the record.
   echo "--- $g: what agentd's helper said of pictures and the compositor"
   grep -hE "pictures|masked|not followed|consumer" "$TMP/agentd.log" 2>/dev/null | sort | uniq -c | head -n 8 | cut -c 1-300
+  # And what an ordinary screenshot of the same screen holds (the pictures
+  # the model was shown): Firefox's content, or one colour too.
+  echo "--- $g: the screenshots the model was shown: colours in Firefox's window"
+  python3 -I - "$TMP/dump-$ROUTE-probe" "$TMP/top.jsonl" "$FFPID" <<'PY' || true
+import glob, json, sys
+from PIL import Image
+folder, top, pid = sys.argv[1], sys.argv[2], int(sys.argv[3])
+win = None
+for line in open(top):
+    try:
+        w = json.loads(line)
+    except ValueError:
+        continue
+    if w.get("pid") == pid:
+        win = (w["x"], w["y"], w["x"] + w["width"], w["y"] + w["height"])
+for f in sorted(glob.glob(f"{folder}/*.png"))[:3]:
+    im = Image.open(f).convert("RGB")
+    part = im.crop(win) if win else im
+    colours = part.getcolors(1 << 20)
+    print(f"  {f.rsplit('/', 1)[-1]}: {im.size}, window {win}: {len(colours) if colours else 'over a million'} colours")
+PY
   # The next route's sessions start from an empty log.
   mv "$TMP/agentd.log" "$TMP/agentd-$ROUTE.log" 2>/dev/null || true
   mv "$TMP/steps.jsonl" "$TMP/steps-$ROUTE.jsonl" 2>/dev/null || true
