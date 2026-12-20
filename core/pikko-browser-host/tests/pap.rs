@@ -97,27 +97,49 @@ fn write_helper(s: &mut impl Write, v: &Value) {
     s.write_all(&b).unwrap();
 }
 
+/// The host, settled for a moment, then idle for `secs`: at most one CPU
+/// tick and three wake-ups over it, every thread together.
+fn idle(child: &Child, secs: u64, what: &str) {
+    std::thread::sleep(Duration::from_millis(300));
+    let before = usage(child.id());
+    std::thread::sleep(Duration::from_secs(secs));
+    let after = usage(child.id());
+    assert!(
+        after.0 - before.0 <= 1,
+        "CPU ticks {what}: {before:?} -> {after:?}"
+    );
+    assert!(
+        after.1 - before.1 <= 3,
+        "wake-ups {what}: {before:?} -> {after:?}"
+    );
+}
+
+/// Where the helper's socket goes, its folder made as the helper makes it
+/// (only this person's).
+fn socket_folder(runtime: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let socket = runtime.join("pikko/pap/browser.sock");
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    for dir in [runtime.join("pikko"), runtime.join("pikko/pap")] {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    socket
+}
+
 #[test]
 fn host_idle_uses_no_cpu() {
     let runtime = runtime_dir("idle");
     let (mut child, mut input, out) = start(&runtime);
     // Settled, nobody reading: the host must sleep, not look.
-    std::thread::sleep(Duration::from_millis(500));
-    let before = usage(child.id());
-    std::thread::sleep(Duration::from_secs(2));
-    let after = usage(child.id());
-    assert!(
-        after.0 - before.0 <= 1,
-        "CPU ticks while idle: {before:?} -> {after:?}"
-    );
-    assert!(
-        after.1 - before.1 <= 3,
-        "wake-ups while idle: {before:?} -> {after:?}"
-    );
+    idle(&child, 2, "while nobody reads");
+    // Another program makes a file where the host watches: it looks once,
+    // and sleeps again.
+    std::fs::write(runtime.join("something-else"), b"x").unwrap();
+    std::fs::write(runtime.join("something-more"), b"x").unwrap();
+    idle(&child, 1, "after an unrelated file");
 
     // The helper starts reading: the host connects at once.
-    let socket = runtime.join("pikko/pap/browser.sock");
-    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let socket = socket_folder(&runtime);
     let listener = UnixListener::bind(&socket).unwrap();
     let began = Instant::now();
     let (mut helper, _) = listener.accept().unwrap();
@@ -148,14 +170,9 @@ fn host_idle_uses_no_cpu() {
         json!({"type": "stop"})
     );
     // And it waits again without using the CPU.
-    std::thread::sleep(Duration::from_millis(300));
-    let before = usage(child.id());
-    std::thread::sleep(Duration::from_secs(1));
-    let after = usage(child.id());
-    assert!(
-        after.1 - before.1 <= 3,
-        "wake-ups while idle again: {before:?} -> {after:?}"
-    );
+    idle(&child, 1, "after the helper went");
+    std::fs::write(runtime.join("pikko/pap/unrelated"), b"x").unwrap();
+    idle(&child, 1, "after another unrelated file");
 
     // The browser closes its port: the host ends.
     drop(input);
@@ -183,4 +200,54 @@ fn an_oversized_message_from_the_browser_ends_the_host() {
         assert!(Instant::now() < by, "the host kept going");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn a_host_turned_away_waits_longer_each_time() {
+    let runtime = runtime_dir("refused");
+    let (child, _input, _out) = start(&runtime);
+    let socket = socket_folder(&runtime);
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    // A helper that turns every host away at once.
+    let began = Instant::now();
+    let mut times = Vec::new();
+    while began.elapsed() < Duration::from_millis(3200) {
+        match listener.accept() {
+            Ok((s, _)) => {
+                times.push(began.elapsed());
+                drop(s);
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    // At once, then after 0.5 s, 1 s and 2 s more: never in a loop.
+    assert!(
+        (2..=4).contains(&times.len()),
+        "connections in 3.2 s: {times:?}"
+    );
+    for w in times.windows(2) {
+        assert!(w[1] - w[0] >= Duration::from_millis(400), "{times:?}");
+    }
+    idle(&child, 1, "while turned away");
+}
+
+#[test]
+fn a_socket_others_may_use_is_never_connected_to() {
+    use std::os::unix::fs::PermissionsExt;
+    let runtime = runtime_dir("open");
+    let (_child, _input, _out) = start(&runtime);
+    let socket = socket_folder(&runtime);
+    std::fs::set_permissions(
+        socket.parent().unwrap(),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        listener.accept().is_err(),
+        "connected to a socket others may use"
+    );
 }

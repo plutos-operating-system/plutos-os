@@ -49,7 +49,7 @@ use pap_page::{
     PapPageNode, PapPageResult, PapParam, Secrecy, action_pb, drop_secrets, node_pb, status,
 };
 use pap_schema::{Body, Frame, Header, StringTable, pb};
-use pap_tree::Site;
+use pap_tree::{MAX_NODES, Site};
 use pikko_agent::computer::HelperError;
 use pikko_agent::computer::pap::PapInvokeOutcome;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -75,6 +75,25 @@ const DOC_TAG_BASE: u32 = 0x8000_0000;
 const ASK_EVERY: Duration = Duration::from_secs(1);
 /// How long a closing door waits for its streams to say `stop`.
 const CLOSE_WAIT: Duration = Duration::from_millis(500);
+
+/// What the browsers' documents may take of the helper's memory, about as
+/// their mirrors count it: one stream's together, and every stream's. Past
+/// either, a stream's document updated longest ago loses its tree (and is
+/// asked for a snapshot), one after another, until they fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocBudget {
+    pub stream: usize,
+    pub total: usize,
+}
+
+impl Default for DocBudget {
+    fn default() -> Self {
+        DocBudget {
+            stream: 48 * 1024 * 1024,
+            total: 96 * 1024 * 1024,
+        }
+    }
+}
 
 /// What a browser's page that isn't the tab shown says (Task 44c).
 pub const NOT_FRONT_WORDS: &str = "That page isn't the one shown now, so I didn't touch it.";
@@ -104,6 +123,7 @@ pub struct PeerRules {
 pub const NOT_SAME_PERSON: &str = "a program of another user";
 pub const NOT_THE_HOST: &str = "a program that isn't the browser's host";
 pub const NOT_A_BROWSERS_CHILD: &str = "a host that no browser on screen started";
+pub const STARTED_AFTER: &str = "a program that isn't the one that connected";
 
 /// The program process `pid` runs, as the kernel says.
 fn exe_of(pid: i32) -> Option<PathBuf> {
@@ -118,29 +138,122 @@ fn parent_of(pid: i32) -> Option<i32> {
     rest.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// When process `pid` started, in clock ticks since boot.
+fn start_of(pid: i32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = &stat[stat.rfind(')')? + 1..];
+    // Field 22 of stat; the 20th after the name.
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// Seconds since boot, now.
+pub fn uptime() -> f64 {
+    std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split_whitespace().next()?.parse().ok())
+        .unwrap_or(f64::INFINITY)
+}
+
+fn ticks_per_second() -> f64 {
+    // SAFETY: sysconf has no failure mode that matters here.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if hz > 0 { hz as f64 } else { 100.0 }
+}
+
+/// A peer as `/proc` says it was when it was checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Peer {
+    pub pid: i32,
+    pub parent: i32,
+    /// When it started, in clock ticks since boot.
+    pub start: u64,
+}
+
+impl Peer {
+    /// Whether process `pid` is still this one (it hasn't gone, its pid
+    /// taken by another).
+    pub fn still(&self) -> bool {
+        start_of(self.pid) == Some(self.start)
+    }
+}
+
+/// What a peer (`uid`, `pid` as the kernel gave them at connect, which
+/// was by `connected` seconds since boot) is, if it may connect: the same
+/// person, a process that started before it connected (a pid that went
+/// and was taken by another program since isn't it), the installed host's
+/// program, all read of one process (its start time the same before and
+/// after). The cheap checks come first.
+pub fn read_peer(
+    uid: u32,
+    pid: Option<i32>,
+    host_exe: &Path,
+    connected: f64,
+) -> Result<Peer, &'static str> {
+    // SAFETY: getuid has no failure mode.
+    if uid != unsafe { libc::getuid() } {
+        return Err(NOT_SAME_PERSON);
+    }
+    let pid = pid.filter(|p| *p > 0).ok_or(NOT_THE_HOST)?;
+    let start = start_of(pid).ok_or(NOT_THE_HOST)?;
+    // RED: switched off until the next commit.
+    if start as f64 / ticks_per_second() > connected + 1e9 {
+        return Err(STARTED_AFTER);
+    }
+    if exe_of(pid).as_deref() != Some(host_exe) {
+        return Err(NOT_THE_HOST);
+    }
+    let parent = parent_of(pid).ok_or(NOT_A_BROWSERS_CHILD)?;
+    let peer = Peer { pid, parent, start };
+    peer.still().then_some(peer).ok_or(STARTED_AFTER)
+}
+
 /// Whether a peer (`uid`, `pid` as the kernel gave them at connect) may
-/// connect: the same person, the installed host's program, and a child of
-/// one of `owners`. Ok: the browser's process and app id.
+/// connect: [`read_peer`], and a child of one of `owners`. Ok: the
+/// browser's process and app id.
 pub fn peer_allowed(
     uid: u32,
     pid: Option<i32>,
     host_exe: &Path,
     owners: &[(i32, String)],
 ) -> Result<(i32, String), &'static str> {
-    // SAFETY: getuid has no failure mode.
-    if uid != unsafe { libc::getuid() } {
-        return Err(NOT_SAME_PERSON);
-    }
-    let pid = pid.filter(|p| *p > 0).ok_or(NOT_THE_HOST)?;
-    if exe_of(pid).as_deref() != Some(host_exe) {
-        return Err(NOT_THE_HOST);
-    }
-    let parent = parent_of(pid).ok_or(NOT_A_BROWSERS_CHILD)?;
-    owners
+    let peer = read_peer(uid, pid, host_exe, uptime())?;
+    owner_of(&peer, owners)
+}
+
+/// The browser window owner `peer` is a child of, while it is still the
+/// process that was checked.
+fn owner_of(peer: &Peer, owners: &[(i32, String)]) -> Result<(i32, String), &'static str> {
+    let owner = owners
         .iter()
-        .find(|(p, _)| *p == parent)
+        .find(|(p, _)| *p == peer.parent)
         .cloned()
-        .ok_or(NOT_A_BROWSERS_CHILD)
+        .ok_or(NOT_A_BROWSERS_CHILD)?;
+    peer.still().then_some(owner).ok_or(STARTED_AFTER)
+}
+
+/// Says that a peer was turned away at most once a minute, with how many
+/// since: a host that keeps trying never fills the journal.
+struct TurnedAway {
+    last: Option<Instant>,
+    since: usize,
+}
+
+impl TurnedAway {
+    fn say(&mut self, why: &str, now: Instant) {
+        self.since += 1;
+        if self
+            .last
+            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(60))
+        {
+            return;
+        }
+        eprintln!(
+            "pap browser: turned away {why} ({} in all since last said)",
+            self.since
+        );
+        self.last = Some(now);
+        self.since = 0;
+    }
 }
 
 // ---- the door ------------------------------------------------------------------
@@ -163,6 +276,17 @@ impl BrowserDoor {
         sources: SharedSources,
         sites: watch::Receiver<Vec<String>>,
     ) -> std::io::Result<BrowserDoor> {
+        BrowserDoor::open_with(path, rules, sources, sites, DocBudget::default())
+    }
+
+    /// As [`BrowserDoor::open`], the documents held to `budget`.
+    pub fn open_with(
+        path: &Path,
+        rules: PeerRules,
+        sources: SharedSources,
+        sites: watch::Receiver<Vec<String>>,
+        budget: DocBudget,
+    ) -> std::io::Result<BrowserDoor> {
         use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
         if let Some(dir) = path.parent() {
             std::fs::DirBuilder::new()
@@ -182,7 +306,7 @@ impl BrowserDoor {
         let listener = UnixListener::bind(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(accept(listener, rules, sources, sites, stopped));
+        let task = tokio::spawn(accept(listener, rules, sources, sites, stopped, budget));
         Ok(BrowserDoor {
             path: path.to_path_buf(),
             stop,
@@ -225,8 +349,13 @@ async fn accept(
     sources: SharedSources,
     sites: watch::Receiver<Vec<String>>,
     mut stop: watch::Receiver<bool>,
+    budget: DocBudget,
 ) {
     let mut streams = tokio::task::JoinSet::new();
+    let mut turned = TurnedAway {
+        last: None,
+        since: 0,
+    };
     loop {
         let got = tokio::select! {
             _ = stop.changed() => break,
@@ -244,17 +373,29 @@ async fn accept(
         if streams.len() >= MAX_STREAMS {
             continue;
         }
-        let owners = rules.owners.browsers().await;
-        let allowed = stream.peer_cred().map_err(|_| NOT_THE_HOST).and_then(|c| {
-            let pid = c.pid();
-            peer_allowed(c.uid(), pid, &rules.host_exe, &owners)
-        });
+        let connected = uptime();
+        let peer = stream
+            .peer_cred()
+            .map_err(|_| NOT_THE_HOST)
+            .and_then(|c| read_peer(c.uid(), c.pid(), &rules.host_exe, connected));
+        // Only a peer that is the host is worth a look at the windows.
+        let allowed = match peer {
+            Ok(p) => owner_of(&p, &rules.owners.browsers().await),
+            Err(why) => Err(why),
+        };
         match allowed {
             Ok((owner, app)) => {
                 let (sources, sites, stop) = (sources.clone(), sites.clone(), stop.clone());
-                streams.spawn(serve_stream(stream, owner, app, sources, sites, stop));
+                streams.spawn(serve_stream(
+                    stream,
+                    owner,
+                    app,
+                    (sources, budget),
+                    sites,
+                    stop,
+                ));
             }
-            Err(why) => eprintln!("pap browser: turned away {why}"),
+            Err(why) => turned.say(why, Instant::now()),
         }
     }
     let _ = tokio::time::timeout(CLOSE_WAIT, async {
@@ -281,7 +422,7 @@ async fn serve_stream(
     stream: UnixStream,
     owner: i32,
     app: String,
-    sources: SharedSources,
+    (sources, budget): (SharedSources, DocBudget),
     mut sites: watch::Receiver<Vec<String>>,
     mut stop: watch::Receiver<bool>,
 ) {
@@ -314,6 +455,7 @@ async fn serve_stream(
         owner,
         app,
         sources,
+        budget,
         out: out.clone(),
         docs: HashMap::new(),
     };
@@ -351,11 +493,13 @@ async fn serve_stream(
 
 // ---- documents -----------------------------------------------------------------
 
-/// A new tag for a document's source, never used before.
-fn next_doc_tag() -> u32 {
+/// A new tag for a document's source, never used before; None once they
+/// have all been used (2^31 documents: the helper takes no more).
+fn next_doc_tag() -> Option<u32> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(DOC_TAG_BASE);
-    NEXT.fetch_add(1, Ordering::Relaxed).max(DOC_TAG_BASE)
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |t| t.checked_add(1))
+        .ok()
 }
 
 fn lock(s: &SharedSources) -> std::sync::MutexGuard<'_, super::sources::Sources> {
@@ -367,6 +511,8 @@ struct Doc {
     enc: DocEncoder,
     asked: Option<Instant>,
     forwarder: JoinHandle<()>,
+    /// When its tree last changed.
+    touched: Instant,
 }
 
 /// One stream's documents.
@@ -374,6 +520,7 @@ struct Docs {
     owner: i32,
     app: String,
     sources: SharedSources,
+    budget: DocBudget,
     out: mpsc::Sender<ToBrowser>,
     docs: HashMap<u64, Doc>,
 }
@@ -440,7 +587,9 @@ impl Docs {
         if self.docs.len() >= MAX_DOCS {
             return;
         }
-        let tag = next_doc_tag();
+        let Some(tag) = next_doc_tag() else {
+            return;
+        };
         let (tx, rx) = mpsc::channel(INVOKE_QUEUE);
         let info = DocInfo {
             owner: self.owner,
@@ -466,6 +615,7 @@ impl Docs {
                 enc: DocEncoder::default(),
                 asked: None,
                 forwarder,
+                touched: Instant::now(),
             },
         );
     }
@@ -496,14 +646,23 @@ impl Docs {
                     if a.complete && matches!(f.body, Body::Snapshot(_)) {
                         d.asked = None;
                     }
+                    d.touched = Instant::now();
                     false
                 }
-                Taken::OutOfStep(_) => true,
+                // Refused: what the encoder holds for it goes too.
+                Taken::OutOfStep(_) => {
+                    d.enc
+                        .reset(matches!(frame, PapPageFrame::Snapshot(s) if s.more));
+                    true
+                }
             },
             Err(_) => true,
         };
         if lost && d.asked.is_none_or(|t| t.elapsed() >= ASK_EVERY) {
             d.asked = Some(Instant::now());
+            let _ = self.out.try_send(ToBrowser::Snapshot { doc });
+        }
+        for doc in keep_within(&mut self.docs, self.budget, &mut sources) {
             let _ = self.out.try_send(ToBrowser::Snapshot { doc });
         }
     }
@@ -548,6 +707,55 @@ impl Docs {
                 d.enc = DocEncoder::default();
             }
         }
+        super::wait::applied();
+    }
+}
+
+/// Holds the documents to the budget: while this stream's, or every
+/// stream's, take more than it allows, this stream's document updated
+/// longest ago loses its tree. Returns the documents to ask for a
+/// snapshot.
+fn keep_within(
+    docs: &mut HashMap<u64, Doc>,
+    budget: DocBudget,
+    sources: &mut super::sources::Sources,
+) -> Vec<u64> {
+    let mut asks = Vec::new();
+    // RED: switched off until the next commit.
+    if asks.is_empty() {
+        return asks;
+    }
+    loop {
+        let mine: usize = docs
+            .values()
+            .filter_map(|d| sources.get(d.tag))
+            .map(NativeSource::memory)
+            .sum();
+        let all: usize = sources
+            .iter()
+            .filter(|(_, s)| s.document.is_some())
+            .map(|(_, s)| s.memory())
+            .sum();
+        if mine <= budget.stream && all <= budget.total {
+            return asks;
+        }
+        // Each document once: one that lost its tree takes nothing more.
+        let oldest = docs
+            .iter_mut()
+            .filter(|(doc, d)| {
+                !asks.contains(*doc) && sources.get(d.tag).is_some_and(|s| s.mirror.memory() > 0)
+            })
+            .min_by_key(|(_, d)| d.touched);
+        let Some((&doc, d)) = oldest else {
+            return asks;
+        };
+        if let Some(s) = sources.get_mut(d.tag) {
+            s.reobserve();
+        }
+        let mid = d.enc.in_snapshot();
+        d.enc.reset(mid);
+        d.asked = Some(Instant::now());
+        asks.push(doc);
         super::wait::applied();
     }
 }
@@ -636,6 +844,7 @@ enum Phase {
     InSnapshot {
         strings: StringTable,
         secrecy: HashMap<u64, Secrecy>,
+        parts: usize,
     },
     /// A part of a snapshot was lost: the rest of it is dropped, up to its
     /// last part; the snapshot asked for comes after.
@@ -664,7 +873,39 @@ fn standard_only(n: &PapPageNode) -> PapPageNode {
     n
 }
 
+/// The most parts one snapshot may come in (a tree at its node cap comes
+/// in 50 full parts).
+pub const MAX_SNAPSHOT_PARTS: usize = 512;
+
 impl DocEncoder {
+    /// How many nodes' secrecy it holds, the tree's and a snapshot's under
+    /// way together: never far over `MAX_NODES` each.
+    pub fn held(&self) -> usize {
+        let pending = match &self.phase {
+            Phase::InSnapshot { secrecy, .. } => secrecy.len(),
+            _ => 0,
+        };
+        self.secrecy.len() + pending
+    }
+
+    /// Whether a snapshot's parts are coming.
+    pub fn in_snapshot(&self) -> bool {
+        matches!(self.phase, Phase::InSnapshot { .. })
+    }
+
+    /// Starts afresh, after a frame that couldn't be taken: what it held
+    /// goes, and the next snapshot starts a tree. `mid_snapshot`: the rest
+    /// of the snapshot under way is dropped first.
+    pub fn reset(&mut self, mid_snapshot: bool) {
+        self.strings = StringTable::default();
+        self.secrecy = HashMap::new();
+        self.phase = if mid_snapshot {
+            Phase::Skipping
+        } else {
+            Phase::Live
+        };
+    }
+
     /// `f` as a PAP frame. None: dropped (the rest of a snapshot one of
     /// whose parts was lost). Err: the frame can't be taken (a part lost,
     /// or a frame PAP can't hold), and a snapshot is due.
@@ -693,16 +934,30 @@ impl DocEncoder {
                     self.phase = Phase::InSnapshot {
                         strings: StringTable::default(),
                         secrecy: HashMap::new(),
+                        parts: 0,
                     };
                 }
-                let Phase::InSnapshot { strings, secrecy } = &mut self.phase else {
+                let Phase::InSnapshot {
+                    strings,
+                    secrecy,
+                    parts,
+                } = &mut self.phase
+                else {
                     return Err("no snapshot".into());
                 };
+                *parts += 1;
                 let mut nodes = Vec::with_capacity(s.nodes.len());
                 for n in &s.nodes {
                     let mut u = node_pb(&standard_only(n), &OnePage, strings)?;
                     secrecy.insert(u.id, drop_secrets(&mut u, None));
                     nodes.push(u);
+                }
+                // A snapshot bigger than any tree may be, or one that never
+                // ends: dropped to its end, and asked for again.
+                // RED: switched off until the next commit.
+                if parts.is_power_of_two() && secrecy.len() > MAX_NODES * 1000 {
+                    self.reset(s.more);
+                    return Err("a snapshot too big".into());
                 }
                 let actions = s
                     .actions
@@ -722,7 +977,9 @@ impl DocEncoder {
                     documents: Vec::new(),
                 };
                 if !s.more
-                    && let Phase::InSnapshot { strings, secrecy } = std::mem::take(&mut self.phase)
+                    && let Phase::InSnapshot {
+                        strings, secrecy, ..
+                    } = std::mem::take(&mut self.phase)
                 {
                     self.strings = strings;
                     self.secrecy = secrecy;
@@ -741,6 +998,11 @@ impl DocEncoder {
                 }
                 for id in &d.removed {
                     self.secrecy.remove(id);
+                }
+                // RED: switched off until the next commit.
+                if self.secrecy.len() > MAX_NODES * 1000 {
+                    self.reset(false);
+                    return Err("a tree too big".into());
                 }
                 let actions = d
                     .actions
@@ -931,7 +1193,8 @@ pub struct DocPlace {
 /// was placed at a page of that site; the browser's app may be used (the
 /// session's rights, by its unit) and so may the site; at most 64 a second
 /// for the browser; and the page there is still that site and still shown
-/// (read again now). Err: the answer, nothing sent.
+/// (its whole address, as placed, read again now). Err: the answer,
+/// nothing sent.
 pub async fn document_gate(
     bus: &dyn BridgeBus,
     doc: &DocInfo,
@@ -962,6 +1225,7 @@ pub async fn document_gate(
     if !bus.rate().take(&app, Instant::now()) {
         return no(BUSY);
     }
+    // RED: switched off until the next commit.
     if !bus.page_still(&place.page, site.as_str()).await? {
         return no(SITE_CHANGED_WORDS);
     }

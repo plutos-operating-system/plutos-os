@@ -1403,10 +1403,20 @@ impl Native<'_, '_> {
             None => None,
         };
         let actions = map_actions(src, shell, verb_map);
+        // Inside a browser's page, nothing is a window, a page or a pane
+        // of its own: a page can't pass a part of itself off as one.
+        let role = match (&self.document, src.role) {
+            (
+                Some(_),
+                Role::Window | Role::Desktop | Role::RootWebArea | Role::Document | Role::Pane,
+            ) if src.id == 0 => Role::GenericContainer,
+            // RED: switched off until the next commit.
+            (_, r) => r,
+        };
         let mut n = Node {
             id: 0,
             key: src.key.as_deref().map(label).filter(|k| !helpers_key(k)),
-            role: src.role,
+            role,
             role_raw: src.role_raw.as_deref().map(label).filter(|k| !k.is_empty()),
             name: label(&src.name),
             description: match &self.document {

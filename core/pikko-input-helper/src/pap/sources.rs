@@ -511,6 +511,9 @@ impl Sources {
             let mut total = 0;
             let mut apps: HashMap<&str, (usize, usize, u32)> = HashMap::new();
             for (&tag, s) in &self.map {
+                // A browser's documents have a budget of their own
+                // (`browser::DocBudget`), and no ring to stop.
+                // RED: switched off until the next commit.
                 if s.unread {
                     continue;
                 }

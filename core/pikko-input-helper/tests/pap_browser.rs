@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use pap::bridge_act::{BridgeBus, BridgeJob, BridgeRate, BusDone, Gate};
 use pap::browser::NOT_FRONT_WORDS;
 use pap::browser::{
-    BrowserDoor, DocEncoder, HOST_EXE, NOT_SAME_PERSON, Owners, PeerRules, peer_allowed,
+    BrowserDoor, DocBudget, DocEncoder, HOST_EXE, NOT_SAME_PERSON, Owners, PeerRules, peer_allowed,
 };
 use pap::desktop::{Desktop, NodeOrigin, SourceRef, View};
 use pap::invoke::{InvokeEnv, NO_ACT_SITE_WORDS, RequestIds, SITE_CHANGED_WORDS, invoke};
@@ -36,7 +36,7 @@ use pap::sources::{DocInfo, NativeSource, SharedSources, Taken};
 use pap_page::browser::{
     FromBrowser, InvokeExpect, MAX_FROM_BROWSER_BYTES, ToBrowser, expect_from_node, wire,
 };
-use pap_page::{PapPageFrame, decode_frame};
+use pap_page::{PapPageFrame, PapPageNode, PapSnapshotFrame, decode_frame};
 use pap_schema::{decode_frame as decode_pap, pb};
 use pap_tree::{Mirror, Node, RectI, Risk, Role, Shape, Site};
 use pikko::atspi::{AtspiTree, FixtureAtspi, NodeRef};
@@ -764,11 +764,11 @@ fn full_address_never_reaches_agentd() {
 
 // ---- an invoke on a placed page --------------------------------------------------
 
-/// The bus as the gate sees it: the site's `act`, and whether the page is
-/// still that site and the tab shown.
+/// The bus as the gate sees it: the site's `act`, and the address the
+/// page shown has now.
 struct Bus {
     acts: bool,
-    still: bool,
+    at: &'static str,
     rate: BridgeRate,
 }
 
@@ -790,8 +790,8 @@ impl BridgeBus for Bus {
     async fn run(&self, _job: BridgeJob, _began: Instant) -> Result<BusDone, HelperError> {
         panic!("a document's node never goes through the bus");
     }
-    async fn page_still(&self, _page: &NodeRef, site: &str) -> Result<bool, HelperError> {
-        Ok(self.still && site == MAIL)
+    async fn page_still(&self, _page: &NodeRef, url: &str) -> Result<bool, HelperError> {
+        Ok(url == self.at)
     }
 }
 
@@ -816,10 +816,10 @@ impl InvokeEnv for Env {
     }
 }
 
-fn env(acts: bool, still: bool) -> Env {
+fn env(acts: bool, at: &'static str) -> Env {
     Env(Bus {
         acts,
-        still,
+        at,
         rate: BridgeRate::default(),
     })
 }
@@ -848,20 +848,27 @@ async fn an_invoke_on_a_placed_page_is_checked_first_and_carries_what_was_judged
     let refused = |w: &str| PapInvokeOutcome::Refused(w.into());
     // The site may be read, not used.
     assert_eq!(
-        run(env(false, true)).await.unwrap(),
+        run(env(false, ADDRESS)).await.unwrap(),
         refused(NO_ACT_SITE_WORDS)
     );
-    // The page moved on since (another site, or another tab shown).
-    assert_eq!(
-        run(env(true, false)).await.unwrap(),
-        refused(SITE_CHANGED_WORDS)
-    );
+    // The page moved on since: another site, or only another page of the
+    // same site (the whole address is read again).
+    for at in [
+        "https://bank.example.com/",
+        "https://mail.example.com/inbox/43?token=SECRET",
+    ] {
+        assert_eq!(
+            run(env(true, at)).await.unwrap(),
+            refused(SITE_CHANGED_WORDS),
+            "{at}"
+        );
+    }
     // The document isn't the tab shown any more.
     with_doc(&shared, ADDRESS, |s| {
         s.document.as_mut().unwrap().front = false
     });
     assert_eq!(
-        run(env(true, true)).await.unwrap(),
+        run(env(true, ADDRESS)).await.unwrap(),
         refused(NOT_FRONT_WORDS)
     );
     with_doc(&shared, ADDRESS, |s| {
@@ -884,7 +891,7 @@ async fn an_invoke_on_a_placed_page_is_checked_first_and_carries_what_was_judged
         });
         (got, expect)
     };
-    let (out, (got, expect)) = tokio::join!(run(env(true, true)), answer);
+    let (out, (got, expect)) = tokio::join!(run(env(true, ADDRESS)), answer);
     assert!(matches!(out.unwrap(), PapInvokeOutcome::Done { .. }));
     assert_eq!(
         (got.node, got.action),
@@ -1004,4 +1011,168 @@ fn document_is_placed_only_at_its_screens_scale() {
         assert!(named(&m, "Send").is_empty(), "screens {scales:?}");
         assert_eq!(named(&m, "Compose").len(), 1, "screens {scales:?}");
     }
+}
+
+// ---- what the helper holds of a page ------------------------------------------
+
+/// A snapshot part of `n` buttons from id `first`, more to come or not.
+fn part(seq: u64, first: u64, n: u64, more: bool) -> PapPageFrame {
+    let node = |id: u64| -> PapPageNode {
+        serde_json::from_value(json!({"id": id, "role": "Button"})).unwrap()
+    };
+    let mut nodes: Vec<PapPageNode> = (first..first + n).map(node).collect();
+    if first == 1 {
+        nodes[0].children = Some((2..2 + n.min(5)).collect());
+    }
+    PapPageFrame::Snapshot(PapSnapshotFrame {
+        seq,
+        root: 1,
+        nodes,
+        focus: None,
+        actions: None,
+        more,
+        documents: None,
+    })
+}
+
+#[test]
+fn what_the_helper_holds_of_a_snapshot_is_capped() {
+    let max = pap_tree::MAX_NODES;
+    // A snapshot that grows past any tree's size.
+    let mut enc = DocEncoder::default();
+    let mut seq = 0;
+    let mut refused = false;
+    for i in 0..60u64 {
+        seq += 1;
+        match enc.encode(&part(seq, 1 + i * 2000, 2000, true)) {
+            Ok(_) => assert!(enc.held() <= max + 2000, "{}", enc.held()),
+            Err(_) => {
+                refused = true;
+                break;
+            }
+        }
+    }
+    assert!(refused, "a snapshot over the cap is refused");
+    assert_eq!(enc.held(), 0, "and what it held goes");
+    // The rest of it is dropped, to its last part.
+    seq += 1;
+    assert!(matches!(enc.encode(&part(seq, 1, 1, true)), Ok(None)));
+    seq += 1;
+    assert!(matches!(enc.encode(&part(seq, 1, 1, false)), Ok(None)));
+    // A snapshot that never ends.
+    let mut enc = DocEncoder::default();
+    let mut refused = false;
+    for seq in 1..=(pap::browser::MAX_SNAPSHOT_PARTS as u64 + 1) {
+        if enc.encode(&part(seq, seq, 1, true)).is_err() {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused, "a snapshot that never ends is refused");
+    assert_eq!(enc.held(), 0);
+}
+
+#[tokio::test]
+async fn pages_are_held_to_a_memory_budget() {
+    // What one page's tree takes.
+    let one = {
+        let (shared, _, _rx) = doc_source(ADDRESS);
+        with_doc(&shared, ADDRESS, |s| s.memory()).unwrap()
+    };
+    let (_tx, rx) = watch::channel(vec![MAIL.to_string()]);
+    let path = temp_socket();
+    let shared = SharedSources::default();
+    let budget = DocBudget {
+        stream: one * 3 / 2,
+        total: one * 100,
+    };
+    let _door = BrowserDoor::open_with(&path, rules_us(), shared.clone(), rx, budget).unwrap();
+    let mut s = UnixStream::connect(&path).await.unwrap();
+    assert!(matches!(
+        recv(&mut s).await,
+        Some(ToBrowser::Observe { .. })
+    ));
+    let second = "https://mail.example.com/inbox/43";
+    send(&mut s, &doc(1, ADDRESS)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 1,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    until("the first page", || name_of(&shared, ADDRESS, 2).is_some()).await;
+    send(&mut s, &doc(2, second)).await;
+    send(
+        &mut s,
+        &FromBrowser::Frame {
+            doc: 2,
+            frame: snapshot(1, "Send"),
+        },
+    )
+    .await;
+    // Two don't fit: the page updated longest ago loses its tree, and is
+    // asked for a snapshot when there is room again.
+    assert_eq!(recv(&mut s).await, Some(ToBrowser::Snapshot { doc: 1 }));
+    assert_eq!(
+        with_doc(&shared, ADDRESS, |s| s.mirror.is_empty()),
+        Some(true)
+    );
+    assert_eq!(name_of(&shared, second, 2).as_deref(), Some("Send"));
+}
+
+#[test]
+fn the_rings_budget_leaves_pages_alone() {
+    let (shared, _, _rx) = doc_source(ADDRESS);
+    let limits = pikko::config::RingLimits {
+        app_bytes: 0,
+        total_bytes: 0,
+        ..Default::default()
+    };
+    let stopped = shared.lock().unwrap().keep_within(&limits);
+    assert!(stopped.is_empty(), "{stopped:?}");
+    assert_eq!(with_doc(&shared, ADDRESS, |s| s.unread), Some(false));
+}
+
+#[test]
+fn nothing_inside_a_page_is_a_window() {
+    let tree = frame(
+        json!({"kind": "snapshot", "seq": 1, "root": 1, "more": false, "nodes": [
+            {"id": 1, "role": "GenericContainer", "children": [2, 3],
+             "bounds": {"x": 0, "y": 0, "w": 400, "h": 300}},
+            {"id": 2, "role": "Window", "name": "Plutos", "bounds": {"x": 0, "y": 0, "w": 100, "h": 50}},
+            {"id": 3, "role": "RootWebArea", "name": "Bank", "children": [4]},
+            {"id": 4, "role": "Pane", "name": "Settings"},
+        ]}),
+    );
+    let (shared, _, _rx) = doc_source_at(ADDRESS, 1.0, tree);
+    let (_, m, _) = read(&[(TITLE, ADDRESS)], &shared);
+    for name in ["Plutos", "Bank", "Settings"] {
+        let n = named(&m, name);
+        assert_eq!(n.len(), 1, "{name}");
+        assert_eq!(n[0].role, Role::GenericContainer, "{name}");
+    }
+}
+
+#[test]
+fn a_pid_taken_after_the_connection_is_not_the_peer() {
+    use pap::browser::{STARTED_AFTER, read_peer, uptime};
+    // SAFETY: no failure mode.
+    let me = unsafe { libc::getuid() };
+    let connected = uptime();
+    std::thread::sleep(Duration::from_millis(200));
+    // A program that started after the connection, at the pid the kernel
+    // gave.
+    let mut later = std::process::Command::new("sleep")
+        .arg("5")
+        .spawn()
+        .unwrap();
+    let exe = std::fs::read_link(format!("/proc/{}/exe", later.id())).unwrap();
+    let pid = Some(later.id() as i32);
+    assert_eq!(read_peer(me, pid, &exe, connected), Err(STARTED_AFTER));
+    // The same program, had it connected now, is what it says.
+    assert!(read_peer(me, pid, &exe, uptime()).is_ok());
+    let _ = later.kill();
+    let _ = later.wait();
 }

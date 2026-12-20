@@ -410,7 +410,8 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
             }
             // The window's name is the compositor's title; any other node's
             // is the app's, and must be what was judged.
-            let is_window = own == m.root_id();
+            // A browser's document is no window: its root's name counts.
+            let is_window = own == m.root_id() && s.document.is_none();
             if !is_window && label(&n.name) != was.name {
                 return refused(CHANGED);
             }

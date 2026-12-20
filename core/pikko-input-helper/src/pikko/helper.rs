@@ -1424,9 +1424,9 @@ impl BridgeBus for LiveEnv<'_> {
     fn rate(&self) -> &BridgeRate {
         &self.0.bridge_rate
     }
-    async fn page_still(&self, page: &NodeRef, site: &str) -> Result<bool, HelperError> {
+    async fn page_still(&self, page: &NodeRef, url: &str) -> Result<bool, HelperError> {
         let atspi = self.0.atspi.clone();
-        let (page, site) = (page.clone(), site.to_string());
+        let (page, url) = (page.clone(), url.to_string());
         Ok(tokio::task::spawn_blocking(move || {
             let mut slot = atspi.lock().unwrap_or_else(|e| e.into_inner());
             if slot.is_none() {
@@ -1435,10 +1435,10 @@ impl BridgeBus for LiveEnv<'_> {
                     .map(|r| AtspiTree::new(r, Vec::new()));
             }
             slot.as_mut().is_some_and(|tree| {
-                bridge_act::page_is_still(
+                bridge_act::page_is_at(
                     tree.reader_mut(),
                     &page,
-                    &site,
+                    &url,
                     std::time::Duration::from_millis(300),
                 ) == Ok(true)
             })

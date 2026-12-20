@@ -42,7 +42,7 @@ pub const MAX_OBSERVED_SITES: usize = 1024;
 /// on it: the page does the action only if the element still shows exactly
 /// this when the action starts (`desktop/ui/src/lib/pap/outside.ts`,
 /// `InvokeExpect`). A press without one is refused there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InvokeExpect {
     /// The node's name.
@@ -56,6 +56,19 @@ pub struct InvokeExpect {
     pub method: String,
     /// Where a link or a submit opens, else "".
     pub target: String,
+}
+
+/// A link's full address never shows in a log line: only how long it is.
+impl std::fmt::Debug for InvokeExpect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InvokeExpect")
+            .field("name", &self.name)
+            .field("shown", &self.shown)
+            .field("address_bytes", &self.address.len())
+            .field("method", &self.method)
+            .field("target", &self.target)
+            .finish()
+    }
 }
 
 /// Helper -> browser.

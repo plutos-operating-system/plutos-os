@@ -1,3 +1,4 @@
+// RED: today's host (6b347042) until the next commit.
 //! `pap` mode (Task 44c): the add-on's pages, as PAP trees, to the helper.
 //!
 //! The add-on opens a second native port for it and says `{"type":"pap"}`

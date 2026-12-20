@@ -265,6 +265,28 @@ pub fn page_is_still<R: AtspiRead>(
     }
 }
 
+/// Whether page `doc` is still at exactly `url` and still the tab shown
+/// (Task 44c): as [`page_is_still`], by the whole address the browser's
+/// document was placed by, not its site alone.
+pub fn page_is_at<R: AtspiRead>(
+    r: &mut R,
+    doc: &NodeRef,
+    url: &str,
+    wait: Duration,
+) -> Result<bool, CallMiss> {
+    let began = std::time::Instant::now();
+    match r.doc_url(doc, wait) {
+        Ok(now) if now.as_deref() == Some(url) => {}
+        Ok(_) | Err(CallMiss::Error) => return Ok(false),
+        Err(CallMiss::Timeout) => return Err(CallMiss::Timeout),
+    }
+    match r.now(doc, wait.saturating_sub(began.elapsed())) {
+        Ok(now) => Ok(now.states.iter().any(|s| s == "showing")),
+        Err(CallMiss::Error) => Ok(false),
+        Err(CallMiss::Timeout) => Err(CallMiss::Timeout),
+    }
+}
+
 /// What a named action on a bridge node comes to before anything is done.
 #[derive(Debug)]
 pub struct BridgePlan {
@@ -472,12 +494,12 @@ pub trait BridgeBus: Send + Sync {
     /// Does `job` on the accessibility bus ([`act`]); the action began at
     /// `began` (for the person's input).
     async fn run(&self, job: BridgeJob, began: Instant) -> Result<BusDone, HelperError>;
-    /// Whether the page the bridge read as `page` is still on `site` and
-    /// the tab shown ([`page_is_still`], read again now), before an invoke
-    /// goes to the browser's document placed there (Task 44c). A bus that
-    /// can't tell says no.
-    async fn page_still(&self, page: &NodeRef, site: &str) -> Result<bool, HelperError> {
-        let _ = (page, site);
+    /// Whether the page the bridge read as `page` is still at exactly
+    /// `url` and the tab shown ([`page_is_at`], read again now), before an
+    /// invoke goes to the browser's document placed there (Task 44c). A bus
+    /// that can't tell says no.
+    async fn page_still(&self, page: &NodeRef, url: &str) -> Result<bool, HelperError> {
+        let _ = (page, url);
         Ok(false)
     }
 }
