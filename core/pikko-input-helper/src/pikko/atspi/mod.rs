@@ -641,7 +641,6 @@ impl FixtureAtspi {
     }
 
     /// Makes a node stop answering.
-
     pub fn hang(&mut self, n: &NodeRef) {
         if let Some(f) = self.nodes.get_mut(n) {
             f.unanswered = true;
