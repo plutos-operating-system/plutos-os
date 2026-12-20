@@ -195,8 +195,7 @@ pub fn read_peer(
     }
     let pid = pid.filter(|p| *p > 0).ok_or(NOT_THE_HOST)?;
     let start = start_of(pid).ok_or(NOT_THE_HOST)?;
-    // RED: switched off until the next commit.
-    if start as f64 / ticks_per_second() > connected + 1e9 {
+    if start as f64 / ticks_per_second() > connected + 0.05 {
         return Err(STARTED_AFTER);
     }
     if exe_of(pid).as_deref() != Some(host_exe) {
@@ -721,10 +720,6 @@ fn keep_within(
     sources: &mut super::sources::Sources,
 ) -> Vec<u64> {
     let mut asks = Vec::new();
-    // RED: switched off until the next commit.
-    if asks.is_empty() {
-        return asks;
-    }
     loop {
         let mine: usize = docs
             .values()
@@ -954,8 +949,7 @@ impl DocEncoder {
                 }
                 // A snapshot bigger than any tree may be, or one that never
                 // ends: dropped to its end, and asked for again.
-                // RED: switched off until the next commit.
-                if parts.is_power_of_two() && secrecy.len() > MAX_NODES * 1000 {
+                if secrecy.len() > MAX_NODES || *parts > MAX_SNAPSHOT_PARTS {
                     self.reset(s.more);
                     return Err("a snapshot too big".into());
                 }
@@ -999,8 +993,7 @@ impl DocEncoder {
                 for id in &d.removed {
                     self.secrecy.remove(id);
                 }
-                // RED: switched off until the next commit.
-                if self.secrecy.len() > MAX_NODES * 1000 {
+                if self.secrecy.len() > MAX_NODES {
                     self.reset(false);
                     return Err("a tree too big".into());
                 }
@@ -1225,8 +1218,7 @@ pub async fn document_gate(
     if !bus.rate().take(&app, Instant::now()) {
         return no(BUSY);
     }
-    // RED: switched off until the next commit.
-    if !bus.page_still(&place.page, site.as_str()).await? {
+    if !bus.page_still(&place.page, &doc.url).await? {
         return no(SITE_CHANGED_WORDS);
     }
     Ok(Ok(()))

@@ -513,8 +513,7 @@ impl Sources {
             for (&tag, s) in &self.map {
                 // A browser's documents have a budget of their own
                 // (`browser::DocBudget`), and no ring to stop.
-                // RED: switched off until the next commit.
-                if s.unread {
+                if s.unread || s.document.is_some() {
                     continue;
                 }
                 let bytes = s.memory();

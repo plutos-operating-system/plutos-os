@@ -1409,8 +1409,7 @@ impl Native<'_, '_> {
             (
                 Some(_),
                 Role::Window | Role::Desktop | Role::RootWebArea | Role::Document | Role::Pane,
-            ) if src.id == 0 => Role::GenericContainer,
-            // RED: switched off until the next commit.
+            ) => Role::GenericContainer,
             (_, r) => r,
         };
         let mut n = Node {

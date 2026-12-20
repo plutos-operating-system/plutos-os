@@ -1,4 +1,3 @@
-// RED: today's host (6b347042) until the next commit.
 //! `pap` mode (Task 44c): the add-on's pages, as PAP trees, to the helper.
 //!
 //! The add-on opens a second native port for it and says `{"type":"pap"}`
@@ -92,9 +91,10 @@ impl Write for Fd {
     }
 }
 
-/// Waits until one of `fds` can be read (or has hung up). Returns which.
-/// It sleeps in the kernel: no timeout, no wake-ups of its own.
-fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
+/// Waits until one of `fds` can be read (or has hung up), or `timeout_ms`
+/// passes (-1: never). Returns which. It sleeps in the kernel: no wake-ups
+/// of its own.
+fn wait_readable(fds: &[RawFd], timeout_ms: i32) -> io::Result<Vec<bool>> {
     let mut polls: Vec<libc::pollfd> = fds
         .iter()
         .map(|&fd| libc::pollfd {
@@ -105,7 +105,7 @@ fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
         .collect();
     loop {
         // SAFETY: `polls` is a valid array of `polls.len()` pollfds.
-        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, -1) };
+        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, timeout_ms) };
         if n >= 0 {
             break;
         }
@@ -120,10 +120,13 @@ fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
         .collect())
 }
 
-/// An inotify instance with at most one watch.
+/// An inotify instance with one watch, kept while it watches the same
+/// folder: adding it again, or taking it away, would queue `IN_IGNORED`
+/// and wake the waiter for nothing, again and again.
 struct Watch {
     fd: File,
-    wd: Option<i32>,
+    /// The folder watched and its watch, while the watch lasts.
+    on: Option<(PathBuf, i32)>,
 }
 
 impl Watch {
@@ -136,14 +139,21 @@ impl Watch {
         // SAFETY: a fresh fd nobody else owns.
         Ok(Watch {
             fd: unsafe { File::from_raw_fd(fd) },
-            wd: None,
+            on: None,
         })
     }
 
-    /// Watches `dir` alone for anything that may bring the socket: a file
-    /// made or moved in, the folder itself gone or moved.
+    /// Watches `dir` for anything that may bring the socket: a file made
+    /// or moved in, the folder itself gone or moved. Nothing changes while
+    /// it already watches `dir`.
     fn watch(&mut self, dir: &Path) -> io::Result<()> {
-        self.unwatch();
+        if self.on.as_ref().is_some_and(|(d, _)| d == dir) {
+            return Ok(());
+        }
+        if let Some((_, wd)) = self.on.take() {
+            // SAFETY: a watch of this instance (it may be gone already).
+            unsafe { libc::inotify_rm_watch(self.fd.as_raw_fd(), wd) };
+        }
         let c = CString::new(dir.as_os_str().as_bytes()).map_err(io::Error::other)?;
         let mask = libc::IN_CREATE
             | libc::IN_MOVED_TO
@@ -155,22 +165,49 @@ impl Watch {
         if wd < 0 {
             return Err(io::Error::last_os_error());
         }
-        self.wd = Some(wd);
+        self.on = Some((dir.to_path_buf(), wd));
         Ok(())
     }
 
-    fn unwatch(&mut self) {
-        if let Some(wd) = self.wd.take() {
-            // SAFETY: a watch of this instance (it may be gone already).
-            unsafe { libc::inotify_rm_watch(self.fd.as_raw_fd(), wd) };
-        }
-    }
-
-    /// Reads every event waiting (what they say doesn't matter: the folder
-    /// is looked at again).
-    fn drain(&mut self) {
+    /// Reads every event waiting. A watch the kernel ended (its folder gone
+    /// or moved: `IN_IGNORED`, `IN_DELETE_SELF`, `IN_MOVE_SELF`) is
+    /// forgotten, to be made again on the folder that is there now. Returns
+    /// whether anything but the end of an old watch happened.
+    fn drain(&mut self) -> bool {
+        let mut any = false;
         let mut buf = [0u8; 4096];
-        while matches!((&self.fd).read(&mut buf), Ok(n) if n > 0) {}
+        loop {
+            let n = match (&self.fd).read(&mut buf) {
+                Ok(n) if n > 0 => n,
+                _ => return any,
+            };
+            let mut at = 0;
+            while at + 16 <= n {
+                let field = |i: usize| {
+                    u32::from_ne_bytes([
+                        buf[at + i],
+                        buf[at + i + 1],
+                        buf[at + i + 2],
+                        buf[at + i + 3],
+                    ])
+                };
+                let wd = field(0) as i32;
+                let mask = field(4);
+                let len = field(12) as usize;
+                at += 16 + len;
+                let ours = self.on.as_ref().is_some_and(|(_, w)| *w == wd);
+                if mask & libc::IN_IGNORED != 0 {
+                    if ours {
+                        self.on = None;
+                    }
+                    continue;
+                }
+                if ours && mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF) != 0 {
+                    self.on = None;
+                }
+                any = true;
+            }
+        }
     }
 }
 
@@ -191,53 +228,123 @@ fn is_socket(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket())
 }
 
+/// Whether the socket at `path` is this person's, in a folder only this
+/// person may use: its owner and its folder's are ours, and the folder
+/// lets nobody else in (the helper makes it 0700). Another person's
+/// socket, or one in a folder others may write to, is never connected to.
+fn socket_is_ours(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid has no failure mode.
+    let me = unsafe { libc::getuid() };
+    let sock = std::fs::symlink_metadata(path);
+    let dir = path.parent().map(std::fs::symlink_metadata);
+    match (sock, dir) {
+        (Ok(s), Some(Ok(d))) => {
+            s.file_type().is_socket()
+                && s.uid() == me
+                && d.is_dir()
+                && d.uid() == me
+                && d.mode() & 0o077 == 0
+        }
+        _ => false,
+    }
+}
+
+/// Whether the peer of a connected socket is this person's program.
+fn peer_is_ours(s: &UnixStream) -> bool {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: u32::MAX,
+        gid: u32::MAX,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: a valid socket, and a ucred-sized buffer with its length.
+    let r = unsafe {
+        libc::getsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    // SAFETY: getuid has no failure mode.
+    r == 0 && cred.uid == unsafe { libc::getuid() }
+}
+
 /// What a wait ended with.
 #[derive(Debug, PartialEq, Eq)]
 enum Waited {
-    /// The socket is there (or, after `changed_only`, something changed).
+    /// The socket is there.
     Ready,
     /// The browser closed its port.
     BrowserGone,
 }
 
-/// Waits for the socket to appear, or with `changed_only` for anything to
-/// change where it would be (after a socket that took no connection).
-/// Messages from the browser meanwhile are read and dropped: nobody reads.
-fn wait_for(
-    watch: &mut Watch,
-    browser: &mut Fd,
-    socket: &Path,
-    mut changed_only: bool,
-) -> io::Result<Waited> {
+/// Reads one message from the browser while nobody reads, and drops it.
+fn drop_from_browser(browser: &mut Fd) -> io::Result<Option<Waited>> {
+    match read_frame(browser, MAX_FROM_BROWSER_BYTES) {
+        Ok(_) => Ok(None),
+        Err(HostError::Eof) => Ok(Some(Waited::BrowserGone)),
+        Err(HostError::TooBig) => Err(io::Error::other("a message from the browser is too long")),
+        Err(HostError::Io(e)) => Err(e),
+    }
+}
+
+/// Waits for the socket to appear, asleep in `poll` until the folder it
+/// is in (or the nearest that exists) changes, or the browser writes.
+/// Messages from the browser meanwhile are dropped: nobody reads.
+fn wait_for(watch: &mut Watch, browser: &mut Fd, socket: &Path) -> io::Result<Waited> {
     loop {
         // The watch first, then the look: nothing made in between is missed.
         watch.watch(&nearest_dir(socket))?;
-        if !changed_only && is_socket(socket) {
+        if is_socket(socket) {
             return Ok(Waited::Ready);
         }
-        let ready = wait_readable(&[watch.fd.as_raw_fd(), browser.raw()])?;
-        if ready[1] {
-            match read_frame(browser, MAX_FROM_BROWSER_BYTES) {
-                Ok(_) => {}
-                Err(HostError::Eof) => return Ok(Waited::BrowserGone),
-                Err(HostError::TooBig) => {
-                    return Err(io::Error::other("a message from the browser is too long"));
-                }
-                Err(HostError::Io(e)) => return Err(e),
-            }
+        let ready = wait_readable(&[watch.fd.as_raw_fd(), browser.raw()], -1)?;
+        if ready[1]
+            && let Some(w) = drop_from_browser(browser)?
+        {
+            return Ok(w);
         }
         if ready[0] {
             watch.drain();
-            if changed_only {
-                changed_only = false;
-                // Something changed: look again (with the shortcut).
-                if is_socket(socket) {
-                    return Ok(Waited::Ready);
-                }
-            }
         }
     }
 }
+
+/// Waits `d` after a connection that came to nothing, asleep: less if
+/// the socket's folder changes meanwhile (a helper starting again). The
+/// browser's messages meanwhile are dropped.
+fn pause(
+    watch: &mut Watch,
+    browser: &mut Fd,
+    socket: &Path,
+    d: Duration,
+) -> io::Result<Option<Waited>> {
+    let until = Instant::now() + d;
+    loop {
+        watch.watch(&nearest_dir(socket))?;
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(None);
+        }
+        let ms = i32::try_from(left.as_millis().max(1)).unwrap_or(i32::MAX);
+        let ready = wait_readable(&[watch.fd.as_raw_fd(), browser.raw()], ms)?;
+        if ready[1]
+            && let Some(w) = drop_from_browser(browser)?
+        {
+            return Ok(Some(w));
+        }
+        if ready[0] && watch.drain() {
+            return Ok(None);
+        }
+    }
+}
+
+/// The first wait after a connection that came to nothing, and the most.
+pub const BACK_OFF_FIRST: Duration = Duration::from_millis(500);
+pub const BACK_OFF_MOST: Duration = Duration::from_secs(60);
 
 /// The browser's messages in the last second.
 struct Rate(std::collections::VecDeque<Instant>);
@@ -283,14 +390,19 @@ fn read_helper(r: &mut impl Read, max: usize) -> Result<Vec<u8>, HostError> {
 #[derive(Debug, PartialEq, Eq)]
 enum Ended {
     BrowserGone,
-    HelperGone,
+    /// The helper closed it; `heard` when it had said anything first (a
+    /// connection it took, not one it turned away).
+    HelperGone {
+        heard: bool,
+    },
 }
 
 /// Passes messages between the browser and the helper until either goes.
 fn relay(browser: &mut Fd, out: &mut Fd, helper: &mut UnixStream) -> io::Result<Ended> {
     let mut rate = Rate(std::collections::VecDeque::new());
+    let mut heard = false;
     loop {
-        let ready = wait_readable(&[browser.raw(), helper.as_raw_fd()])?;
+        let ready = wait_readable(&[browser.raw(), helper.as_raw_fd()], -1)?;
         if ready[0] {
             let raw = match read_frame(browser, MAX_FROM_BROWSER_BYTES) {
                 Ok(raw) => raw,
@@ -306,15 +418,16 @@ fn relay(browser: &mut Fd, out: &mut Fd, helper: &mut UnixStream) -> io::Result<
                 && let Ok(bytes) = wire(&msg)
                 && helper.write_all(&bytes).is_err()
             {
-                return Ok(Ended::HelperGone);
+                return Ok(Ended::HelperGone { heard });
             }
         }
         if ready[1] {
             let raw = match read_helper(helper, MAX_TO_BROWSER_BYTES) {
                 Ok(raw) => raw,
                 // Closed, broken or too long: that connection is over.
-                Err(_) => return Ok(Ended::HelperGone),
+                Err(_) => return Ok(Ended::HelperGone { heard }),
             };
+            heard = true;
             let Ok(msg) = decode_to_browser(&raw) else {
                 continue;
             };
@@ -330,37 +443,53 @@ fn relay(browser: &mut Fd, out: &mut Fd, helper: &mut UnixStream) -> io::Result<
 
 /// Serves `pap` mode on `input` and `output` (the browser's pipe, after its
 /// first message) until the browser closes it; `socket` is where the
-/// helper's socket appears while it reads.
+/// helper's socket appears while it reads. A connection that comes to
+/// nothing (no socket that takes it, one that isn't this person's, or a
+/// helper that turns the host away) is tried again only after a wait that
+/// doubles each time, from [`BACK_OFF_FIRST`] to [`BACK_OFF_MOST`].
 pub fn serve(input: RawFd, output: RawFd, socket: &Path) -> io::Result<()> {
     let mut browser = Fd::new(input);
     let mut out = Fd::new(output);
     let mut watch = Watch::new()?;
-    let mut changed_only = false;
+    let mut back_off: Option<Duration> = None;
     loop {
-        match wait_for(&mut watch, &mut browser, socket, changed_only)? {
+        if let Some(d) = back_off
+            && pause(&mut watch, &mut browser, socket, d)?.is_some()
+        {
+            return Ok(());
+        }
+        match wait_for(&mut watch, &mut browser, socket)? {
             Waited::BrowserGone => return Ok(()),
             Waited::Ready => {}
         }
-        watch.unwatch();
+        let next =
+            |b: Option<Duration>| Some(b.map_or(BACK_OFF_FIRST, |d| (d * 2).min(BACK_OFF_MOST)));
+        if !socket_is_ours(socket) {
+            back_off = next(back_off);
+            continue;
+        }
         let mut helper = match UnixStream::connect(socket) {
-            Ok(s) => s,
-            // Left from a helper that went: wait for the next change.
-            Err(_) => {
-                changed_only = true;
+            Ok(s) if peer_is_ours(&s) => s,
+            // Left from a helper that went, or not this person's.
+            _ => {
+                back_off = next(back_off);
                 continue;
             }
         };
         match relay(&mut browser, &mut out, &mut helper)? {
             Ended::BrowserGone => return Ok(()),
-            Ended::HelperGone => {
+            Ended::HelperGone { heard } => {
                 drop(helper);
-                let stop = serde_json::to_value(ToBrowser::Stop).map_err(io::Error::other)?;
-                if write_frame(&mut out, &stop).is_err() {
-                    return Ok(());
+                if heard {
+                    let stop = serde_json::to_value(ToBrowser::Stop).map_err(io::Error::other)?;
+                    if write_frame(&mut out, &stop).is_err() {
+                        return Ok(());
+                    }
+                    back_off = None;
+                } else {
+                    // Turned away: not again at once.
+                    back_off = next(back_off);
                 }
-                // The helper removes its socket when it stops reading; one
-                // left behind takes no connection, and waits for a change.
-                changed_only = is_socket(socket);
             }
         }
     }
