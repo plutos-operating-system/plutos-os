@@ -26,6 +26,9 @@ pub enum Turn {
     /// What one step did (the step log's words), and the outline lines
     /// that changed after it (empty: nothing the model sees changed).
     Step { did: String, diff: String },
+    /// The sites whose pages the turns after it show (Task 44f; not yet
+    /// written).
+    Sites(Vec<String>),
 }
 
 /// The turns of one session.
@@ -105,7 +108,7 @@ pub fn turns_text(goal: &str, turns: &[Turn]) -> String {
         .iter()
         .filter_map(|t| match t {
             Turn::Step { did, .. } => Some(did.clone()),
-            Turn::Outline(_) => None,
+            Turn::Outline(_) | Turn::Sites(_) => None,
         })
         .enumerate()
         .map(|(i, d)| format!("{}. {}", i + 1, one_line(&d)))
@@ -120,6 +123,7 @@ pub fn turns_text(goal: &str, turns: &[Turn]) -> String {
     let mut n = history.len();
     for t in &turns[last..] {
         match t {
+            Turn::Sites(_) => {}
             Turn::Outline(o) => {
                 out.push_str("\n\nScreen (outline):\n");
                 out.push_str(&wrap_untrusted("screen outline", o));

@@ -302,6 +302,26 @@ pub const CANT_SHOW_BUTTON: &str = "I can't show the button here.";
 /// it, just before or just after the picture was taken.
 pub const BUTTON_MOVED: &str = "The button moved while I looked, so I can't show it here.";
 
+/// The card's first line for a press on a web page (Task 44f).
+pub fn site_card_words(site: &str) -> String {
+    format!("This is on {}.", super::rules::shown_site(site))
+}
+
+/// Why a send, delete or spend on a web page goes to the person.
+pub fn site_hand_over_words(site: &str) -> String {
+    format!(
+        "This needs you: I couldn't show you the real button on {}, so please press it yourself if it's what you want.",
+        super::rules::shown_site(site)
+    )
+}
+
+/// What the log says when a press on a web page changed nothing in it.
+pub const PAGE_DID_NOT_REACT: &str = "The page didn't react.";
+
+/// What the log says when the focus left the place typing was judged for.
+pub const FOCUS_MOVED: &str =
+    "The place I was typing into changed before I typed, so I didn't. I'll look again.";
+
 /// The log's line when what the person said yes to changed before it was
 /// pressed: nothing is pressed, and they are asked again.
 pub const CHANGED_AFTER_YES: &str =

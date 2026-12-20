@@ -207,6 +207,7 @@ fn outline_of(c: &ModelCall) -> String {
         .map(|t| match t {
             Turn::Outline(o) => o.clone(),
             Turn::Step { diff, .. } => diff.clone(),
+            Turn::Sites(_) => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1443,6 +1444,7 @@ async fn the_dot_hears_what_is_read_and_stop_reading_reaches_the_session() {
     let turn = match last.turns.last().expect("a turn") {
         Turn::Outline(o) => o.clone(),
         Turn::Step { diff, .. } => diff.clone(),
+        Turn::Sites(_) => String::new(),
     };
     for gone in ["Practice Mail", "friend@example.org"] {
         assert!(!turn.contains(gone), "{gone} in {turn}");

@@ -497,6 +497,7 @@ fn shown(c: &ModelCall) -> String {
         .map(|t| match t {
             Turn::Outline(o) => o.clone(),
             Turn::Step { diff, .. } => diff.clone(),
+            Turn::Sites(_) => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")

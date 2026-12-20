@@ -680,6 +680,50 @@ async fn bridge_send_never_falls_back() {
     env.pointer_never_moved();
 }
 
+/// A press Plutos reads as risky from what it marked on the node (Task
+/// 44f: a submit is send whatever it says, the page's floor) is never done
+/// with the mouse, and the helper reads the marks itself: judged lower, it
+/// is refused before anything is asked.
+#[tokio::test]
+async fn risky_press_never_falls_back_to_the_mouse() {
+    for (mark, risk) in [
+        ("⟦shape: submit⟧", Risk::Send),
+        ("⟦risk at least: delete⟧", Risk::Delete),
+        ("⟦the screen shows: Pay now⟧", Risk::Spend),
+    ] {
+        let w = World::mail();
+        w.edit(SAVE, false, |raw| raw.description = mark.into());
+        let seen = w.read();
+        let save = named(&seen, "Save draft");
+        // Judged as risky as the marks say, said yes to; the app can't.
+        let env = Env::with_bus(&w);
+        w.answer(SAVE, FixtureAnswer::No);
+        let out = run(&w, &env, inv(&seen, save, "press", json!({}), risk)).await;
+        assert_eq!(
+            out,
+            PapInvokeOutcome::HandOver(BRIDGE_HAND_OVER.into()),
+            "{mark}"
+        );
+        env.pointer_never_moved();
+        // Without a bus at all: the same.
+        let bare = Env::without_bus();
+        let out = run(&w, &bare, inv(&seen, save, "press", json!({}), risk)).await;
+        assert_eq!(
+            out,
+            PapInvokeOutcome::HandOver(BRIDGE_HAND_OVER.into()),
+            "{mark}"
+        );
+        bare.pointer_never_moved();
+        // Judged as a plain press: the helper's own reading is higher, so
+        // nothing is asked of the app and nothing is clicked.
+        let before = w.acted().len();
+        let out = run(&w, &env, inv(&seen, save, "press", json!({}), Risk::Read)).await;
+        assert_eq!(out, PapInvokeOutcome::Refused(CHANGED.into()), "{mark}");
+        assert_eq!(w.acted().len(), before);
+        env.pointer_never_moved();
+    }
+}
+
 // ---- what changed between reads (stage 3's keeping) ------------------------
 
 #[test]

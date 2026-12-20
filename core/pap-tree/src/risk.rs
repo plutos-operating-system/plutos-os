@@ -553,6 +553,47 @@ pub fn risk_name<'a>(path: &[&'a Node]) -> &'a str {
     }
 }
 
+// ---- a page that isn't Plutos's (Task 44f; switched off: tests first) -------
+
+/// What opens one of Plutos's marks in a node's description (Task 44e).
+pub const MARK_OPEN: char = '\u{27e6}';
+/// What closes a mark.
+pub const MARK_CLOSE: char = '\u{27e7}';
+
+/// What Plutos said about a node of an outside page (not read yet).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageMarks {
+    pub screen_shows: Option<String>,
+    pub not_shown: bool,
+    pub shape: Option<String>,
+    pub floor: Risk,
+}
+
+/// The marks in `description` (none read yet).
+pub fn page_marks(_description: &str) -> PageMarks {
+    PageMarks {
+        screen_shows: None,
+        not_shown: false,
+        shape: None,
+        floor: Risk::Read,
+    }
+}
+
+/// The site of the page the last node of `path` is on.
+pub fn site_of<'a>(path: &[&'a Node]) -> Option<&'a str> {
+    path.iter().rev().find_map(|n| n.site.as_deref())
+}
+
+/// Whether `text` has a word Plutos can read.
+pub fn has_words(text: &str) -> bool {
+    text.chars().any(char::is_alphabetic)
+}
+
+/// As before Task 44f: the node's name only.
+pub fn node_risk(verb: &str, label: &str, path: &[&Node]) -> Risk {
+    plutos_risk(verb, label, risk_name(path))
+}
+
 /// `text`'s words, in small letters. With `marks`, a combining mark is part
 /// of its word (Hindi and Bengali can't be written without them).
 fn words(text: &str, marks: bool) -> Vec<String> {

@@ -1,6 +1,6 @@
 //! Which on-screen actions are fine, which need a yes, and which stop for the user.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1198,4 +1198,20 @@ pub fn judge_pap_in(
         },
         _ => Verdict::Allow,
     }
+}
+
+// ---- web pages (Task 44f; switched off: tests first) -------------------------
+
+/// A site as the person reads it (`mail.example.com`).
+pub fn shown_site(site: &str) -> String {
+    pap_tree::Site::parse(site).map_or_else(|| site.to_string(), |s| s.host().to_string())
+}
+
+/// What a question asked because the session read a web page adds.
+pub fn read_mark_words(read: &BTreeSet<String>) -> String {
+    let sites: Vec<String> = read.iter().map(|s| shown_site(s)).collect();
+    format!(
+        "I read a web page in this task ({}), so I'm asking before I change anything.",
+        sites.join(", ")
+    )
 }

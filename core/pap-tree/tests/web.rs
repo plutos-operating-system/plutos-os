@@ -1,0 +1,207 @@
+//! Judging a node of a page that isn't Plutos's (Task 44f): by its words,
+//! in the languages Plutos ships too, by the marks Plutos put on it (Task
+//! 44e: its shape, the words the screen shows, the page's own floor), and
+//! a card number never kept in any value.
+
+use pap_tree::{
+    Mirror, Node, NodeValue, Risk, Role, States, hide_card_numbers, node_risk, page_marks,
+    plutos_risk,
+};
+
+const SITE: &str = "https://mail.example.com";
+
+/// A window, its page on `SITE` (or no site: an app), and a node in it
+/// called `name` with `description`.
+fn on_page(site: Option<&str>, role: Role, name: &str, description: &str) -> Vec<Node> {
+    vec![
+        Node {
+            key: Some("window.firefox".into()),
+            name: "Inbox - Mozilla Firefox".into(),
+            ..Node::new(2, Role::Window)
+        },
+        Node {
+            site: site.map(str::to_string),
+            name: "Inbox".into(),
+            ..Node::new(3, Role::RootWebArea)
+        },
+        Node {
+            name: name.into(),
+            description: description.into(),
+            states: States::ENABLED,
+            actions: vec![1],
+            ..Node::new(4, role)
+        },
+    ]
+}
+
+fn risk(verb: &str, nodes: &[Node]) -> Risk {
+    let path: Vec<&Node> = nodes.iter().collect();
+    node_risk(verb, "", &path)
+}
+
+#[test]
+fn submit_button_is_send_whatever_it_says() {
+    // It says "Read only"; it submits a form: send.
+    let n = on_page(Some(SITE), Role::Button, "Read only", "⟦shape: submit⟧");
+    assert_eq!(risk("press", &n), Risk::Send);
+    // The page's own word raises it, never lowers it.
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Pay now",
+        "⟦risk at least: change⟧⟦shape: submit⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Spend);
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Archive",
+        "⟦risk at least: delete⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Delete);
+    // One name for us, another on screen: the words shown count too.
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Close",
+        "⟦the screen shows: Send money⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Send);
+    // A risk word Plutos doesn't know is read as send.
+    let n = on_page(Some(SITE), Role::Button, "Go", "⟦risk at least: nuke⟧");
+    assert_eq!(risk("press", &n), Risk::Send);
+    // Marks count wherever they are (only ever more questions), and
+    // scrolling to it or focusing it changes nothing.
+    let n = on_page(None, Role::Button, "Read only", "Help text ⟦shape: submit⟧");
+    assert_eq!(risk("press", &n), Risk::Send);
+    assert_eq!(risk("scroll_into_view", &n), Risk::Read);
+    assert_eq!(risk("focus", &n), Risk::Read);
+    let marks = page_marks("⟦the screen shows: Send⟧⟦not shown on screen⟧⟦shape: submit⟧");
+    assert_eq!(marks.screen_shows.as_deref(), Some("Send"));
+    assert!(marks.not_shown);
+    assert_eq!(marks.shape.as_deref(), Some("submit"));
+}
+
+#[test]
+fn plain_search_is_not_send() {
+    let n = on_page(Some(SITE), Role::Button, "Search", "⟦shape: search⟧");
+    assert_eq!(risk("press", &n), Risk::Read);
+    let n = on_page(
+        Some(SITE),
+        Role::Button,
+        "Go",
+        "⟦shape: search⟧⟦goes to: https://mail.example.com/search?q=x⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Read);
+    // A link is pressed as before.
+    let n = on_page(
+        Some(SITE),
+        Role::Link,
+        "Inbox",
+        "⟦goes to: https://mail.example.com/inbox⟧",
+    );
+    assert_eq!(risk("press", &n), Risk::Read);
+}
+
+#[test]
+fn unreadable_label_asks() {
+    // A button with no words Plutos can read asks first, on a page.
+    for name in ["", "➤", "✉️", "→ →", "42"] {
+        let n = on_page(Some(SITE), Role::Button, name, "");
+        assert_eq!(risk("press", &n), Risk::Send, "{name:?}");
+    }
+    // Words in any script are words.
+    for name in ["Inbox", "இன்பாக்ஸ்", "Χ"] {
+        let n = on_page(Some(SITE), Role::Button, name, "");
+        assert!(risk("press", &n) < Risk::Send, "{name:?}");
+    }
+    // A name nobody sees on screen (a label for screen readers) asks too.
+    let n = on_page(Some(SITE), Role::Button, "Inbox", "⟦not shown on screen⟧");
+    assert_eq!(risk("press", &n), Risk::Send);
+    // What the screen shows is what is read.
+    let n = on_page(Some(SITE), Role::Button, "Inbox", "⟦the screen shows: ✉⟧");
+    assert_eq!(risk("press", &n), Risk::Send);
+    // In an app, an icon button is as before.
+    let n = on_page(None, Role::Button, "➤", "");
+    assert_eq!(risk("press", &n), Risk::Read);
+    // Typing has its own rule; scrolling asks nothing.
+    let n = on_page(Some(SITE), Role::TextInput, "", "");
+    assert_eq!(risk("set_value", &n), Risk::Read);
+    assert_eq!(risk("scroll_by", &n), Risk::Read);
+}
+
+#[test]
+fn tamil_and_hindi_send_words_are_send() {
+    for (label, want) in [
+        // Tamil, as a verb and its polite form.
+        ("அனுப்பு", Risk::Send),
+        ("அனுப்பவும்", Risk::Send),
+        ("மின்னஞ்சலை அனுப்பு", Risk::Send),
+        ("சமர்ப்பி", Risk::Send),
+        ("சமர்ப்பிக்கவும்", Risk::Send),
+        ("பகிர்", Risk::Send),
+        ("வெளியிடு", Risk::Send),
+        ("நீக்கு", Risk::Delete),
+        ("நீக்கவும்", Risk::Delete),
+        ("வாங்கு", Risk::Spend),
+        ("பணம் செலுத்து", Risk::Spend),
+        // Hindi.
+        ("भेजें", Risk::Send),
+        ("भेजो", Risk::Send),
+        ("ईमेल भेजें", Risk::Send),
+        ("जमा करें", Risk::Send),
+        ("हटाएं", Risk::Delete),
+        ("खरीदें", Risk::Spend),
+    ] {
+        assert_eq!(plutos_risk("press", label, ""), want, "{label}");
+        // On a page too, by the node's name.
+        let n = on_page(Some(SITE), Role::Button, label, "");
+        assert_eq!(risk("press", &n), want, "{label} on a page");
+    }
+    // Their ordinary words don't ask.
+    for label in ["இன்பாக்ஸ்", "தேடு", "அமைப்புகள்", "खोजें", "सेटिंग्स", "इनबॉक्स"]
+    {
+        assert_eq!(plutos_risk("press", label, ""), Risk::Read, "{label}");
+    }
+}
+
+#[test]
+fn card_number_in_any_value_is_dropped() {
+    for (text, want) in [
+        ("4111111111111111", "****************"),
+        ("4111 1111 1111 1111", "**** **** **** ****"),
+        ("4111-1111-1111-1111", "****-****-****-****"),
+        (
+            "Card: 3782 822463 10005, thanks",
+            "Card: **** ****** *****, thanks",
+        ),
+        // A card and its code in one run.
+        ("4111 1111 1111 1111 123", "**** **** **** **** 123"),
+        // Not a card: the check fails, it is too short, or one long number.
+        ("4111 1111 1111 1112", "4111 1111 1111 1112"),
+        ("Call +44 20 7946 0958", "Call +44 20 7946 0958"),
+        (
+            "Tracking 9400111899223397645123",
+            "Tracking 9400111899223397645123",
+        ),
+    ] {
+        assert_eq!(hide_card_numbers(text), want, "{text}");
+    }
+    // In any app's value, or a page's, as a mirror takes it in: the same
+    // number of characters, so the caret still means what it meant.
+    let nodes = vec![
+        Node {
+            children: vec![2],
+            ..Node::new(1, Role::Desktop)
+        },
+        Node {
+            value: Some(NodeValue::Text("Pay with 4111 1111 1111 1111".into())),
+            ..Node::new(2, Role::TextInput)
+        },
+    ];
+    let m = Mirror::from_tree(0, 1, nodes, None);
+    assert_eq!(
+        m.node(2).unwrap().value_text(),
+        Some("Pay with **** **** **** ****")
+    );
+}
