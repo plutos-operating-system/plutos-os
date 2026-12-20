@@ -104,8 +104,7 @@ fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
         .collect();
     loop {
         // SAFETY: `polls` is a valid array of `polls.len()` pollfds.
-        // RED: switched off until the next commit.
-        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, 10) };
+        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, -1) };
         if n >= 0 {
             break;
         }

@@ -1171,8 +1171,7 @@ impl Native<'_, '_> {
             // A page's own coordinates start at its corner.
             Place::Document { bounds } => {
                 let b = bounds?;
-                // RED: switched off until the next commit.
-                (b, (0, 0), None)
+                (b, (b.x, b.y), None)
             }
         };
         let mut out: Vec<Node> = Vec::new();

@@ -127,10 +127,6 @@ pub fn peer_allowed(
     host_exe: &Path,
     owners: &[(i32, String)],
 ) -> Result<(i32, String), &'static str> {
-    // RED: switched off until the next commit.
-    if uid == uid {
-        return Ok(owners.first().cloned().unwrap_or_default());
-    }
     // SAFETY: getuid has no failure mode.
     if uid != unsafe { libc::getuid() } {
         return Err(NOT_SAME_PERSON);
@@ -202,8 +198,7 @@ impl BrowserDoor {
     /// Closes the door: the socket goes first, then each stream tells its
     /// browser to stop and ends, and its documents go.
     pub async fn close(mut self) {
-        // RED: switched off until the next commit.
-        self.path = PathBuf::new();
+        let _ = std::fs::remove_file(&self.path);
         let _ = self.stop.send(true);
         if let Some(task) = self.task.take() {
             let abort = task.abort_handle();
@@ -273,8 +268,7 @@ async fn accept(
 /// over the limit (nothing past its length is read).
 async fn read_message(r: &mut (impl AsyncReadExt + Unpin)) -> Result<Vec<u8>, ()> {
     let len = r.read_u32_le().await.map_err(|_| ())? as usize;
-    // RED: switched off until the next commit.
-    if len > 64 * MAX_FROM_BROWSER_BYTES {
+    if len > MAX_FROM_BROWSER_BYTES {
         return Err(());
     }
     let mut buf = vec![0u8; len];
@@ -395,8 +389,7 @@ impl Drop for Docs {
 }
 
 fn allowed(site: Option<&Site>, sites: &[String]) -> bool {
-    // RED: switched off until the next commit.
-    site.is_some() || site.is_some_and(|s| sites.iter().any(|x| x == s.as_str()))
+    site.is_some_and(|s| sites.iter().any(|x| x == s.as_str()))
 }
 
 impl Docs {
@@ -503,8 +496,7 @@ impl Docs {
             },
             Err(_) => true,
         };
-        // RED: switched off until the next commit.
-        if lost && sites.is_empty() && d.asked.is_none_or(|t| t.elapsed() >= ASK_EVERY) {
+        if lost && d.asked.is_none_or(|t| t.elapsed() >= ASK_EVERY) {
             d.asked = Some(Instant::now());
             let _ = self.out.try_send(ToBrowser::Snapshot { doc });
         }

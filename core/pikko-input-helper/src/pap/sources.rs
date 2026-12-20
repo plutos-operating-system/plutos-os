@@ -118,8 +118,7 @@ pub struct NativeSource {
 /// A browser's document, as the add-on reports it (Task 44c). Its address
 /// is for placing its tree only: it is never sent, and never shown by
 /// `Debug` (its site is).
-// RED: switched off until the next commit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DocInfo {
     /// The browser's process: the one the host's parent is, which owns the
     /// windows the document may be placed in.
@@ -134,8 +133,6 @@ pub struct DocInfo {
     pub front: bool,
 }
 
-// RED: switched off until the next commit.
-#[cfg(any())]
 impl std::fmt::Debug for DocInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DocInfo")

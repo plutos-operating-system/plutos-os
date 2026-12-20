@@ -367,9 +367,11 @@ impl<'a> BridgeCtx<'a> {
     /// `pid`: exactly one of that browser's documents has that address, and
     /// only one window of the app shows a page at it.
     fn offer_for(&self, pid: i32, url: Option<&str>) -> Option<SourceRef> {
-        let _ = url?;
-        // RED: switched off until the next commit.
-        let mut fits = self.docs.iter().filter(|d| d.owner == pid).take(1);
+        let url = url?;
+        if self.shown.get(url).copied() != Some(1) {
+            return None;
+        }
+        let mut fits = self.docs.iter().filter(|d| d.owner == pid && d.url == url);
         match (fits.next(), fits.next()) {
             (Some(one), None) => Some(one.src.clone()),
             _ => None,
