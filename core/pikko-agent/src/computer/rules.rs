@@ -1251,36 +1251,6 @@ impl Judging<'_> {
     }
 }
 
-/// Keys that move around and change nothing: never a change, on a page or
-/// after one was read.
-const MOVING_KEYS: &[&str] = &[
-    "tab",
-    "shift+tab",
-    "escape",
-    "up",
-    "down",
-    "left",
-    "right",
-    "home",
-    "end",
-    "pageup",
-    "pagedown",
-];
-
-/// Keys that only move around a page: everything else asks there.
-const PAGE_FREE_KEYS: &[&str] = &[
-    "tab",
-    "shift+tab",
-    "up",
-    "down",
-    "left",
-    "right",
-    "home",
-    "end",
-    "pageup",
-    "pagedown",
-];
-
 /// What a question about typing into a page says: the text, the field and
 /// the site (Task 44f).
 pub fn typing_preview(text: &str, what: &str, site: &str) -> String {
@@ -1369,8 +1339,36 @@ fn takes_text(n: &Node) -> bool {
             | Role::MonthInput
             | Role::TimeInput
             | Role::EditableComboBox
-            | Role::SpinButton
-    ) || (n.actions.contains(&3) && !matches!(n.role, Role::Button | Role::DefaultButton))
+    )
+}
+
+/// Whether `n` is a page's document itself (the arrows there scroll it).
+fn is_page_document(n: &Node) -> bool {
+    n.site.is_some() || matches!(n.role, Role::RootWebArea | Role::Document)
+}
+
+/// Keys that only move the focus: free everywhere.
+const FOCUS_KEYS: &[&str] = &["tab", "shift+tab"];
+/// Keys that move inside what has focus: in a text field they move the
+/// caret and on a page's document they scroll, but on any other control
+/// they change its value (a select's option, a radio, a slider, a tab) or
+/// reach the page's own shortcuts.
+const CARET_KEYS: &[&str] = &[
+    "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+];
+
+/// Whether pressing `combo` with `focus` (none when unknown) may change
+/// something: Tab never does; the caret keys don't in a text field or on a
+/// page's document; everything else may.
+fn key_changes(combo: &str, focus: Option<&Node>) -> bool {
+    let combo = combo.trim().to_lowercase();
+    if FOCUS_KEYS.contains(&combo.as_str()) {
+        return false;
+    }
+    if CARET_KEYS.contains(&combo.as_str()) {
+        return !focus.is_some_and(|n| takes_text(n) || is_page_document(n));
+    }
+    true
 }
 
 /// What a raw action on a page presses (Task 44f), judged as a press of it.
@@ -1451,18 +1449,21 @@ fn press_preview(
     )
 }
 
-/// The control a label on a page presses when clicked (Task 44f): the
-/// node it labels (one whose `LabelledBy` names it), else the first control
-/// inside it. None when it labels nothing Plutos can find.
+/// The control a label on a page presses when clicked (Task 44f), judged
+/// as the riskiest of every control it labels: each node whose
+/// `LabelledBy` names it, and each control inside it (a page can name a
+/// harmless box first while the label activates a submit). None when it
+/// labels nothing Plutos can find.
 fn labelled(m: &Mirror, label: &Node) -> Option<u64> {
-    let by = m.iter().find(|n| {
-        n.relations
-            .iter()
-            .any(|r| r.kind == pap_tree::RelationKind::LabelledBy && r.targets.contains(&label.id))
-    });
-    if let Some(n) = by {
-        return Some(n.id);
-    }
+    let mut all: Vec<u64> = m
+        .iter()
+        .filter(|n| {
+            n.relations.iter().any(|r| {
+                r.kind == pap_tree::RelationKind::LabelledBy && r.targets.contains(&label.id)
+            })
+        })
+        .map(|n| n.id)
+        .collect();
     let mut seen = std::collections::HashSet::new();
     let mut stack: Vec<u64> = label.children.iter().rev().copied().collect();
     while let Some(id) = stack.pop() {
@@ -1471,11 +1472,12 @@ fn labelled(m: &Mirror, label: &Node) -> Option<u64> {
         }
         let Some(n) = m.node(id) else { continue };
         if !n.actions.is_empty() {
-            return Some(id);
+            all.push(id);
         }
         stack.extend(n.children.iter().rev().copied());
     }
-    None
+    all.into_iter()
+        .max_by_key(|id| node_risk("press", "", &path_to(m, *id)))
 }
 
 /// What a refusal says when text holds a card number a mirror hid.
@@ -1509,7 +1511,8 @@ fn places<'a>(action: &ComputerAction, m: &'a Mirror, refs: &Refs) -> Vec<Vec<&'
 }
 
 /// Whether `action` may change something: anything but looking, reading,
-/// scrolling, focusing and moving around with keys.
+/// scrolling, focusing and Tab. With no focus known, the caret keys count
+/// too (they change a select, a radio or a slider); see `changes_at`.
 pub fn changes(action: &ComputerAction) -> bool {
     match action {
         ComputerAction::Act { action, .. } => !only_scrolls(action) && action != "focus",
@@ -1517,10 +1520,17 @@ pub fn changes(action: &ComputerAction) -> bool {
         | ComputerAction::Click { .. }
         | ComputerAction::Drag { .. }
         | ComputerAction::Type { .. } => true,
-        ComputerAction::Press { combo } => {
-            !MOVING_KEYS.contains(&combo.trim().to_lowercase().as_str())
-        }
+        ComputerAction::Press { combo } => key_changes(combo, None),
         _ => false,
+    }
+}
+
+/// [`changes`], with the focus `m` has: the caret keys in a text field or
+/// on a page's document change nothing.
+fn changes_at(action: &ComputerAction, m: &Mirror) -> bool {
+    match action {
+        ComputerAction::Press { combo } => key_changes(combo, m.focus().and_then(|f| m.node(f))),
+        _ => changes(action),
     }
 }
 
@@ -1589,7 +1599,7 @@ pub fn judge_pap_with(
         n.states.contains(States::HIDDEN)
             && (n.site.is_some() || matches!(n.role, Role::RootWebArea | Role::Document))
     };
-    if changes(action) && places.iter().any(|p| p.iter().any(closed)) {
+    if changes_at(action, mirror) && places.iter().any(|p| p.iter().any(closed)) {
         return reject(NO_ACT_SITE_WORDS);
     }
     // A card number a mirror hid, as a value this session was shown held
@@ -1633,9 +1643,13 @@ pub fn judge_pap_with(
                 || !from_request_counted(j.goal, j.typed, text))
             .then(|| typing_preview(text, &what, site)),
             ComputerAction::Press { combo } => {
-                let combo = combo.trim().to_lowercase();
-                (!PAGE_FREE_KEYS.contains(&combo.as_str()))
-                    .then(|| format!("Press {combo} in {what} on {}", shown_site(site)))
+                key_changes(combo, first.last().copied()).then(|| {
+                    format!(
+                        "Press {} in {what} on {}",
+                        combo.trim().to_lowercase(),
+                        shown_site(site)
+                    )
+                })
             }
             ComputerAction::Act { action: verb, .. } if verb == "set_value" => typed_text(action)
                 .filter(|t| !from_request_counted(j.goal, j.typed, t))
@@ -1645,7 +1659,7 @@ pub fn judge_pap_with(
         why = send_press.or(keys);
     }
     let marked = !j.read.is_empty()
-        && changes(action)
+        && changes_at(action, mirror)
         && !places
             .iter()
             .all(|p| site_of(p).is_some_and(|s| j.read.len() == 1 && j.read.contains(s)));

@@ -1175,34 +1175,25 @@ pub fn settable_value_role(role: &str) -> bool {
     matches!(role, "slider" | "spin button" | "dial")
 }
 
-/// An AT-SPI role name (as libatspi names it) as an AccessKit role. A
-/// `text` with the `multi line` state is a text area. Unlisted names are
-/// `Unknown`.
 /// An object's role as a node carries it: [`pap_role`], except that a page's
-/// `<button>`, and an `<input>` that isn't a field or a box, is a button
-/// whatever ARIA role the page gives it (Task 44f): the element, not the
-/// page's word, says whether a press may submit a form.
+/// `<button>` is a button whatever ARIA role the page gives it, and so is
+/// an `<input>` unless the browser itself says it takes text (it has the
+/// editable-text interface, or Firefox's `text-input-type`): its role is
+/// the page's word, so with no such sign it counts as a button, which may
+/// submit a form (Task 44f). A real checkbox or radio `<input>` is then a
+/// button too: fail closed.
 pub fn element_role(raw: &Raw, multi_line: bool) -> Role {
     let role = pap_role(&raw.role, multi_line);
-    let field = matches!(
-        raw.role.as_str(),
-        "entry"
-            | "text"
-            | "password text"
-            | "spin button"
-            | "check box"
-            | "radio button"
-            | "slider"
-            | "combo box"
-            | "date editor"
-    );
     match raw.tag.as_deref() {
         Some("button") => Role::Button,
-        Some("input") if !field => Role::Button,
+        Some("input") if !(raw.editable_text || raw.text_input) => Role::Button,
         _ => role,
     }
 }
 
+/// An AT-SPI role name (as libatspi names it) as an AccessKit role. A
+/// `text` with the `multi line` state is a text area. Unlisted names are
+/// `Unknown`.
 pub fn pap_role(atspi_role: &str, multi_line: bool) -> Role {
     use Role::*;
     match atspi_role {
