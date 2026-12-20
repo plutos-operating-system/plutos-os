@@ -1370,7 +1370,9 @@ async fn a_page_press_is_hit_tested_first() {
     let out = run(&bus, job, Risk::Change, Instant::now()).await.unwrap();
     assert_eq!(
         out,
-        Some(PapInvokeOutcome::Refused(pap::invoke::COVERED.into()))
+        Some(PapInvokeOutcome::Refused(
+            pikko_agent::computer::pap::COVERED.into()
+        ))
     );
     assert!(bus.tree.lock().unwrap().reader_mut().acted.is_empty());
     // The hit test fails: refused, for agentd to ask; after the yes, pressed.

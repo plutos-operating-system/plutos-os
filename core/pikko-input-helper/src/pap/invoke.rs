@@ -61,7 +61,7 @@ use pap_schema::pb;
 use pap_tree::{Action, Mirror, Node, ParamSpec, Risk, Role, States, node_risk};
 use pikko_agent::computer::bench::Fallback;
 use pikko_agent::computer::helper::INPUT_CUT_SHORT;
-pub use pikko_agent::computer::pap::{APP_REFUSED, CANT_CHECK_TOP, CHANGED, COVERED};
+pub use pikko_agent::computer::pap::{APP_REFUSED, CANT_CHECK_TOP, CHANGED};
 use pikko_agent::computer::pap::{
     INVOKE_INPUT_BY, PapFiles, PapFilesQuery, PapInvoke, PapInvokeOutcome,
 };

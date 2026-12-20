@@ -1007,15 +1007,16 @@ async fn a_button_whose_screen_words_differ_asks_and_the_card_shows_both() {
         asked(&st),
         "Press \"Show my inbox\" on mail.example.com. This can't be undone."
     );
-    let card = card(&s);
-    assert!(card.picture.is_some());
+    let shown = card(&s);
+    assert!(shown.picture.is_some());
     assert!(
-        card.notes
+        shown
+            .notes
             .contains(&pikko_agent::computer::session::shows_words(
                 "Delete everything"
             )),
         "{:?}",
-        card.notes
+        shown.notes
     );
     // An icon-only button (its name is only for screen readers) asks too.
     let r = rig(&desk_with(6, |nodes| {
