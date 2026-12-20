@@ -328,9 +328,7 @@ pub struct DocOffer {
 /// compositor gives it (`wl_output`'s mode over its logical size): within
 /// 0.02, for fractional scales rounded either way.
 pub fn same_scale(reported: f64, screen: f64) -> bool {
-    // RED: switched off until the next commit.
-    let _ = screen;
-    reported.is_finite()
+    reported.is_finite() && screen.is_finite() && (reported - screen).abs() <= 0.02
 }
 
 /// The slack between a document's width at its zoom and its page's, in
@@ -408,8 +406,7 @@ impl<'a> BridgeCtx<'a> {
         page_w: Option<i32>,
     ) -> Option<SourceRef> {
         let pid = win.pid;
-        // RED: switched off until the next commit.
-        let screen = self.scales.get(&win.output).copied().unwrap_or(f64::NAN);
+        let screen = *self.scales.get(&win.output)?;
         let url = url?;
         let page_w = page_w?;
         if self.shown.get(url).copied() != Some(1) {
