@@ -1,4 +1,5 @@
 [
-  {"tool": "computer__node__act", "args": {"node_name": "Order 1873", "role": "check box", "action": "press"}},
+  {"tool": "computer__pointer__click", "args": {"element_name": "Order 1873", "role": ["check box", "button"]}},
+  {"tool": "computer__screen__look"},
   {"tool": "computer__session__done", "args": {"summary": "I ticked Order 1873."}}
 ]

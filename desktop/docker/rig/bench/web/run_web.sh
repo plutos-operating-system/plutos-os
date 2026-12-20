@@ -287,6 +287,10 @@ user_pref("extensions.autoDisableScopes", 0);
 user_pref("network.dns.disableIPv6", true);
 user_pref("browser.translations.automaticallyPopup", false);
 JS
+  # With PAP_WEB_DIAG, the browser's console (the add-on's errors among it)
+  # goes to Firefox's output.
+  [ -z "${PAP_WEB_DIAG:-}" ] || printf '%s\n' 'user_pref("devtools.console.stdout.chrome", true);' \
+    'user_pref("devtools.console.stdout.content", true);' >>"$profile/user.js"
   # The window opens maximised. Firefox draws its own title bar, and a
   # window that isn't maximised has a shadow around it: its accessibility
   # frame then sits that far inside the compositor's window, the helper
@@ -418,8 +422,18 @@ run_one() { # TASK PAGE GOAL MODE RUN
   t0="$(secs_now)"
   said="$("$PIKKO" "do" "$goal" 2>&1)" || rc=$?
   if [ "$rc" -eq 3 ] && cc_answer_start "$said" >/dev/null; then
-    local deadline=$(($(date +%s) + RUN_TIMEOUT))
+    local deadline=$(($(date +%s) + RUN_TIMEOUT)) probed=""
     while :; do
+      if [ -n "${PAP_WEB_DIAG:-}" ] && [ -z "$probed" ] && [ "$(date +%s)" -ge $((deadline - RUN_TIMEOUT + 4)) ]; then
+        probed=1
+        echo "--- diag $mode-$task-$run: the browser's way in, 4 s into the session" >&2
+        ls -la "$XDG_RUNTIME_DIR/pikko/pap/" >&2 2>/dev/null || echo "(no pap folder)" >&2
+        for h in $(pgrep -u "$(id -u)" -f /usr/libexec/pikko/pikko-browser-host || true); do
+          echo "host $h (parent $(ps -o ppid= -p "$h" | tr -d ' ')):" >&2
+          find "/proc/$h/fd" -lname 'socket:*' 2>/dev/null | wc -l >&2 || true
+        done
+        command -v ss >/dev/null && ss -xp 2>/dev/null | grep -i 'browser.sock' >&2 || true
+      fi
       phase="$(cc_phase "$events")"
       case " $END_PHASES " in *" $phase "*) break ;; esac
       if [ "$model" = local ] && [ "$phase" = Paused ]; then

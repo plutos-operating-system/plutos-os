@@ -88,8 +88,13 @@ def paragraph(rng):
 
 # ---------------------------------------------------------------- the pages
 
+# The body is as wide as the window, as on most sites; the content sits in
+# a narrower column inside it. (The add-on's tree is placed only when the
+# page's body fills the page: a body narrower than the window is read by
+# the bridge instead, Task 44c.)
 STYLE = """<style>
-body{font:16px/1.5 sans-serif;margin:0 auto;max-width:960px;padding:16px}
+body{font:16px/1.5 sans-serif;margin:0}
+.page{margin:0 auto;max-width:960px;padding:16px}
 header{position:sticky;top:0;background:#fff;padding:8px 0;border-bottom:1px solid #ccc}
 article.card{border:1px solid #ddd;margin:8px 0;padding:8px}
 table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:2px 6px}
@@ -99,7 +104,7 @@ label{display:block;margin:6px 0}
 
 def page(title, body, script=""):
     return (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{html.escape(title)}</title>"
-            f"{STYLE}</head><body>{body}{script}</body></html>")
+            f"{STYLE}</head><body><div class=\"page\">{body}</div>{script}</body></html>")
 
 
 def slug(name):
