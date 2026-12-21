@@ -20,6 +20,7 @@ mod updates_cmd;
 #[derive(Parser)]
 #[command(
     name = "pikko",
+    version,
     about = "Ask your computer to do things in plain words"
 )]
 struct Cli {

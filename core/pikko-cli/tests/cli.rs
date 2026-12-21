@@ -534,3 +534,17 @@ fn decline_with_an_id_sends_decline() {
     assert_eq!(req["type"], "decline");
     assert_eq!(req["id"], id.to_string());
 }
+
+#[test]
+fn version_flag_prints_the_crate_version() {
+    let out = assert_cmd::Command::new(env!("CARGO_BIN_EXE_pikko"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains(env!("CARGO_PKG_VERSION")),
+        "unexpected output: {stdout}"
+    );
+}
