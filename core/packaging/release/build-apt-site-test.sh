@@ -61,6 +61,18 @@ GNUPGHOME="$work/vh" gpgv --keyring "$site/pikko-archive-keyring.gpg" "$site/dis
 grep -q 'BEGIN PGP SIGNED MESSAGE' "$site/dists/stable/InRelease" || fail "InRelease is not clear-signed"
 sh "$verify" "$site" "$site/pikko-archive-keyring.gpg" --require-version 0.3.0 >/dev/null || fail "a good site did not verify"
 sh "$verify" "$site" "$site/pikko-archive-keyring.gpg" >/dev/null || fail "a good site did not verify without a required version"
+# builds_are_reproducible: the same pool and table, built again a second or more
+# later, give the same bytes. Only the Release's Date line (when it was made) and
+# the signatures over it may differ. Every file the Release lists is compared.
+sleep 1
+newsite b
+for f in $(cd "$site" && find dists -type f ! -name Release ! -name InRelease ! -name Release.gpg | sort); do
+    cmp -s "$site/$f" "$work/b/site/$f" || fail "$f differs between two builds of the same pool"
+done
+[ "$(cd "$site" && find dists -type f | sort)" = "$(cd "$work/b/site" && find dists -type f | sort)" ] || fail "two builds made different files"
+grep -v '^Date:' "$site/dists/stable/Release" > "$work/a.release"
+grep -v '^Date:' "$work/b/site/dists/stable/Release" > "$work/b.release"
+cmp -s "$work/a.release" "$work/b.release" || fail "the Release of two builds of the same pool differs beyond its Date"
 # the site is rebuilt in place (phase.yml runs daily) with new numbers
 printf 'pikko 0.3.0-1 50\npikko-docs 0.3.0-1 50\npikko 0.2.9-1 100\n' > "$work/a/table2"
 PIKKO_APT_SIGNING_KEY=$(cat "$work/key.asc") sh "$build" "$site" "$site/pool" "$work/a/table2" >/dev/null 2>&1 || fail "rebuild in place failed"
