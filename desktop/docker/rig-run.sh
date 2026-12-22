@@ -110,6 +110,14 @@ fi
 # included (the test box keeps the rest of its memory for its owner).
 MEM=()
 [ -n "${PIKKO_DOCKER_MEMORY:-}" ] && MEM=(--memory "$PIKKO_DOCKER_MEMORY" --memory-swap "$PIKKO_DOCKER_MEMORY")
+# RIG_CPUS (e.g. 4): the most processor cores the container may use. Off
+# unless set. With PIKKO_DOCKER_MEMORY=8g it stands in for the 8 GB reference
+# laptop on a bigger computer (the bench, README.md); it is an estimate, not
+# the laptop.
+if [ -n "${RIG_CPUS:-}" ]; then
+  [[ "$RIG_CPUS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "rig-run: RIG_CPUS is a number of cores, such as 4" >&2; exit 2; }
+  MEM+=(--cpus "$RIG_CPUS")
+fi
 # RIG_NETWORK=none: the container gets no network at all, only its own
 # loopback (the offline test, t_pap_offline.sh). Nothing can be downloaded
 # then, so build first in a container with the network.
