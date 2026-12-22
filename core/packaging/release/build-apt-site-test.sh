@@ -65,9 +65,12 @@ sh "$verify" "$site" "$site/pikko-archive-keyring.gpg" >/dev/null || fail "a goo
 # later, give the same bytes. Only the Release's Date line (when it was made) and
 # the signatures over it may differ. Every file the Release lists is compared.
 sleep 1
-newsite b
+mkdir -p "$work/b"
+cp -R "$work/a/pool" "$work/b/pool"
+PIKKO_APT_SIGNING_KEY=$(cat "$work/key.asc") sh "$build" "$work/b/site" "$work/b/pool" "$work/a/table" >/dev/null 2>"$work/b/err" \
+    || { cat "$work/b/err"; fail "build failed for b"; }
 for f in $(cd "$site" && find dists -type f ! -name Release ! -name InRelease ! -name Release.gpg | sort); do
-    cmp -s "$site/$f" "$work/b/site/$f" || fail "$f differs between two builds of the same pool"
+    cmp -s "$site/$f" "$work/b/site/$f" || fail "$f differs between two builds of the same pool: $(cmp "$site/$f" "$work/b/site/$f" 2>&1)"
 done
 [ "$(cd "$site" && find dists -type f | sort)" = "$(cd "$work/b/site" && find dists -type f | sort)" ] || fail "two builds made different files"
 grep -v '^Date:' "$site/dists/stable/Release" > "$work/a.release"
