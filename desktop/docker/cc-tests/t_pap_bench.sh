@@ -76,7 +76,7 @@ if printf '%s' "$said" | grep -qF -f "$KEY"; then
   echo "the dry run printed the key" >&2
   exit 1
 fi
-rig_assert_eq "$(jq -s length "$TMP/dry/runs.jsonl" 2>/dev/null || echo 0)" 0 "no session started"
+rig_assert_eq "$([ -s "$TMP/dry/runs.jsonl" ] && echo some || echo none)" none "no session started"
 echo "ok: rig_cloud_only_when_asked"
 
 # ---- report_self_test
