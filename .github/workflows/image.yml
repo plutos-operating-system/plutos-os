@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the stub ISO, then boot it with Secure Boot
         run: os/docker/os-run.sh --privileged --both os/docker/image-tests/t_boot.sh
   memory:
@@ -35,6 +35,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Boot the stub ISO with 8 GB and report whole-system memory
         run: os/docker/os-run.sh --privileged --both os/docker/image-tests/t_memory.sh

@@ -20,7 +20,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: check
         run: sh core/packaging/release/check-tag.sh "$GITHUB_REF_NAME" core/Cargo.toml > "$RUNNER_TEMP/tag.out" && cat "$RUNNER_TEMP/tag.out" >> "$GITHUB_OUTPUT"
 
@@ -32,7 +32,7 @@ jobs:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.93.1
         with:
           components: clippy
@@ -69,7 +69,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: This commit has a green full run on a release branch
@@ -106,7 +106,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The apt site's public keyring (a full release cannot go out without it)
         id: keyring
         env:
@@ -162,7 +162,7 @@ jobs:
     needs: version
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.93.1
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -209,7 +209,7 @@ jobs:
       group: pikko-pages
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           pattern: deb-*
@@ -298,7 +298,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The signing key and its public half must exist
         env:
           PIKKO_IMAGE_SIGNING_KEY: ${{ secrets.PIKKO_IMAGE_SIGNING_KEY }}
@@ -383,7 +383,7 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::HOMEBREW_TAP_DEPLOY_KEY is not set, so the Homebrew tap was not updated. Update Formula/pikko.rb in plutos-operating-system/homebrew-plutos by hand for this release."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.key.outputs.present == 'true'
       - uses: actions/download-artifact@v4
         if: steps.key.outputs.present == 'true'

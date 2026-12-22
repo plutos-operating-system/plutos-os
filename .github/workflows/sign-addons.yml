@@ -11,7 +11,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # As release.yml: only a commit with a green full run on a release/** (or

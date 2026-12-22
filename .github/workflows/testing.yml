@@ -19,7 +19,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: sh core/packaging/release/testing-version.sh core/Cargo.toml > "$RUNNER_TEMP/v.out" && cat "$RUNNER_TEMP/v.out" >> "$GITHUB_OUTPUT"
 
@@ -36,7 +36,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The apt site's public keyring must be committed
         run: |
           keyring=core/packaging/release/pikko-archive-keyring.gpg
@@ -76,7 +76,7 @@ jobs:
       group: pikko-pages
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           pattern: testing-deb-*
