@@ -7,7 +7,7 @@
 // The key icon (Task 45i) shows when the person focused a password field on
 // a site with saved sign-ins; it opens the fill window, which only the
 // person can use.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Security } from "../../gen/apps/Security";
 import type { Suggestion } from "../../gen/apps/Suggestion";
 import type { TabView } from "../../gen/apps/TabView";
@@ -66,21 +66,15 @@ export function AddressBar({
 }) {
   const url = tab?.url ?? "";
   const input = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState(url);
-  const [editing, setEditing] = useState(false);
+  // What is being typed; null while the bar shows the page's address.
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? url;
   const [problem, setProblem] = useState<string | null>(null);
-  // What is being typed, for suggestions; null while the bar shows the page.
-  const typed = editing ? text : null;
-  const items = useSuggestions(typed);
+  const items = useSuggestions(draft);
   const [active, setActive] = useState(-1);
-  const open = editing && items.length > 0;
+  const open = draft !== null && items.length > 0;
 
-  useEffect(() => setActive(-1), [items]);
-
-  // The page's address, unless the person is typing.
-  useEffect(() => {
-    if (!editing) setText(url);
-  }, [url, editing]);
+  useLayoutEffect(() => setActive(-1), [items]);
 
   // A new window waits for an address; the window's own keys (Ctrl+L) ask
   // for the bar too.
@@ -101,7 +95,7 @@ export function AddressBar({
     setActive(-1);
     appCall({ call: "browser_navigate", args: { input: typed } }).then(
       () => {
-        setEditing(false);
+        setDraft(null);
         input.current?.blur();
       },
       (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
@@ -109,10 +103,9 @@ export function AddressBar({
   };
   const pick = (s: Suggestion) => go(inputOf(s));
   const back = () => {
-    setEditing(false);
+    setDraft(null);
     setProblem(null);
     setActive(-1);
-    setText(url);
   };
 
   return (
@@ -140,8 +133,7 @@ export function AddressBar({
           value={text}
           onFocus={() => input.current?.select()}
           onInput={(e) => {
-            setText(e.currentTarget.value);
-            setEditing(true);
+            setDraft(e.currentTarget.value);
             setProblem(null);
           }}
           onKeyDown={(e) => {
@@ -161,7 +153,7 @@ export function AddressBar({
             }
           }}
           onBlur={() => {
-            if (text === url) setEditing(false);
+            if (draft === url) setDraft(null);
           }}
         />
         {keyOffered && !disabled ? <SignInKey /> : null}

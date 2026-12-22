@@ -95,6 +95,40 @@ test("the tab strip shows the host's tabs and sends every change", async ({ page
   expect(await serious(page)).toEqual([]);
 });
 
+// An effect runs a frame after the page is drawn, and a key can arrive first.
+test("a key pressed just as the address or the suggestions change still counts", async ({ page }) => {
+  await mountBrowser(page, {
+    replies: { browser_suggest: [{ kind: "open", url: "https://plutos.example/blog", title: "Plutos blog" }] },
+  });
+  await emitApp(page, { ...THREE, data: { ...THREE.data, front: 1 } });
+  await expect(bar(page)).toHaveValue("https://plutos.example/docs");
+  await page.evaluate(async (e) => {
+    const drawn = (there: () => boolean) =>
+      new Promise<void>((done) => {
+        const seen = new MutationObserver(() => {
+          if (!there()) return;
+          seen.disconnect();
+          done();
+        });
+        seen.observe(document.body, { subtree: true, childList: true, attributes: true });
+      });
+    const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    const second = drawn(() => document.querySelectorAll('[role="tab"]')[1]?.getAttribute("aria-selected") === "true");
+    window.__pikko!.onEvent(JSON.stringify(e));
+    await second;
+    const list = drawn(() => document.querySelector('[role="option"]') !== null);
+    input.focus();
+    input.value = "plutos";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await list;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  }, THREE);
+  await expect(bar(page)).toHaveValue("plutos");
+  await expect(page.getByRole("option")).toHaveAttribute("aria-selected", "true");
+  const asked = (await appCalls(page)).filter((c) => c.call === "browser_suggest");
+  expect(asked.at(-1)).toEqual({ call: "browser_suggest", args: { text: "plutos" } });
+});
+
 test("suggestions come from the host and pick a page or a search", async ({ page }) => {
   await mountBrowser(page, {
     replies: {
