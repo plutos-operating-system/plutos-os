@@ -32,7 +32,7 @@ const REGION_BEGIN: &str =
     "  # apps-gen: begin (generated from desktop/apps/*/app.toml; don't edit)";
 const REGION_END: &str = "  # apps-gen: end";
 
-/// 1. The registry crate's manifest.
+/// (1) The registry crate's manifest.
 pub(crate) fn registry_toml(apps: &[App]) -> String {
     let mut s = format!(
         "# {MARK}\n\
@@ -59,7 +59,7 @@ pub(crate) fn registry_toml(apps: &[App]) -> String {
     s
 }
 
-/// 2. The registry: every app, and the one a command word runs.
+/// (2) The registry: every app, and the one a command word runs.
 pub(crate) fn registry_rs(apps: &[App]) -> String {
     let mut s = format!(
         "// {MARK}\n\
@@ -112,7 +112,7 @@ fn str_slice(words: &[String]) -> String {
     format!("&[{}]", words.join(", "))
 }
 
-/// 3. One app's launcher entry.
+/// (3) One app's launcher entry.
 pub(crate) fn desktop_entry(app: &App) -> String {
     let m = &app.manifest;
     let mut s = format!(
@@ -172,7 +172,7 @@ fn escape(value: &str) -> String {
     s
 }
 
-/// 4. The app host's manifest with its marked region filled in; the rest of
+/// (4) The app host's manifest with its marked region filled in; the rest of
 /// the file is kept as it is.
 pub(crate) fn host_toml(text: &str, apps: &[App]) -> Result<String, String> {
     let lines: Vec<&str> = text.split('\n').collect();
@@ -228,7 +228,7 @@ struct JsonApp<'a> {
     icon: String,
 }
 
-/// 5. The list the UI build reads: one app per line.
+/// (5) The list the UI build reads: one app per line.
 pub(crate) fn json(apps: &[App]) -> String {
     let mut s = format!("{{\"//\": \"{MARK}\",\n");
     if apps.is_empty() {
@@ -266,7 +266,7 @@ pub(crate) fn json(apps: &[App]) -> String {
     s
 }
 
-/// 6. The same for shell scripts, which source it.
+/// (6) The same for shell scripts, which source it.
 pub(crate) fn sh(apps: &[App]) -> String {
     let mut s = format!(
         "# {MARK}\n\
