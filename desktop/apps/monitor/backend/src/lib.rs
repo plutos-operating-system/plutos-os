@@ -1,38 +1,108 @@
-//! The system monitor's backend. On each `MonitorView` it reads every unit
+//! The System monitor's backend. On each `monitor_view` it reads every unit
 //! of the person's systemd manager (`user@<uid>.service` in the cgroup tree:
 //! `cpu.stat`, `memory.current`, `io.stat`) and `/proc/stat` and
-//! `/proc/meminfo`; `pikko_apps_core::sysmon` does the sums. A unit is an
-//! app's when the shell named it so ([`forcequit::unit_app_id`]), the same
-//! rule Force quit uses; everything else is the background.
+//! `/proc/meminfo`; [`sysmon`] does the sums. A unit is an app's when the
+//! shell named it so ([`forcequit::unit_app_id`]), the same rule Force quit
+//! uses; everything else is the background.
 //!
-//! Nothing is quit here: `MonitorForceQuit` opens the menu bar's Force quit
+//! Nothing is quit here: `monitor_force_quit` opens the menu bar's Force quit
 //! dialog with that app picked (`Shell1.ForceQuitApp`), which asks first.
 //!
-//! `MonitorCore` has no toolkit in it, so its tests need no display.
+//! [`MonitorCore`] and [`SystemMonitor`] have no toolkit in them, so their
+//! tests need no display. `new()`, with the `host` feature, gives them the
+//! launcher's names and the menu bar's Force quit, through GIO.
+
+pub mod sysmon;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::time::Instant;
 
-use async_trait::async_trait;
-use gtk4::gio;
-use gtk4::prelude::*;
-use pikko_app_bridge::{AppCall, AppId, MonitorApp, MonitorPoint, MonitorViewReply};
-use pikko_apps_core::sysmon::{self, Monitor, Reading, UnitReading, Use};
 use pikko_shell_core::forcequit::{self, MAX_NAME};
 use pikko_shell_core::menubar::plain_text;
+use plutos_app::{App, AppCtx, Call};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ts_rs::TS;
 
-use crate::backend::{AppBackend, AppCtx};
+use crate::sysmon::{Monitor, Reading, UnitReading, Use};
+
+/// What the System monitor's page may ask.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "call",
+    content = "args",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+#[ts(export, export_to = "../../ui/gen/")]
+pub enum MonitorCall {
+    /// What each app uses now, and the computer's totals over the last few
+    /// minutes (a [`MonitorViewReply`]). The page asks every 2 seconds; rates
+    /// are worked out between two asks.
+    MonitorView,
+    /// Opens the menu bar's Force quit dialog with this app (a desktop id)
+    /// picked. The dialog asks first; nothing is quit here.
+    MonitorForceQuit { id: String },
+}
+
+impl Call for MonitorCall {
+    fn namespace(&self) -> &'static str {
+        "monitor"
+    }
+}
+
+/// What one app, or the background, uses now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../ui/gen/")]
+pub struct MonitorApp {
+    /// The desktop id, with `.desktop`; null for the background.
+    pub id: Option<String>,
+    /// The app's name, plain text ("Background" for the background).
+    pub name: String,
+    /// Share of the whole processor, 0 to 100.
+    pub cpu: f64,
+    /// Bytes of memory.
+    #[ts(type = "number")]
+    pub memory: u64,
+    /// Bytes read and written a second.
+    #[ts(type = "number")]
+    pub disk: u64,
+}
+
+/// The computer's totals at one moment.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../ui/gen/")]
+pub struct MonitorPoint {
+    /// Share of the processor busy, 0 to 100.
+    pub cpu: f64,
+    /// Bytes of memory in use.
+    #[ts(type = "number")]
+    pub memory: u64,
+}
+
+/// The reply to `MonitorView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../ui/gen/")]
+pub struct MonitorViewReply {
+    /// Busiest first.
+    pub apps: Vec<MonitorApp>,
+    pub background: MonitorApp,
+    pub now: MonitorPoint,
+    #[ts(type = "number")]
+    pub memory_total: u64,
+    /// Oldest first, one a reading, at most the last 5 minutes.
+    pub history: Vec<MonitorPoint>,
+}
 
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 /// How deep under the manager units are looked for (slices in slices).
 const MAX_DEPTH: usize = 4;
 const BACKGROUND: &str = "Background";
 const CANT_READ: &str = "I can't see what apps are using on this computer.";
-const CANT_OPEN: &str = "I couldn't open Force quit. Try Ctrl+Alt+Esc.";
 
 /// The cgroup folder of the systemd manager this process runs under, from
 /// the text of `/proc/self/cgroup` (`0::/user.slice/…/user@1000.service/…`).
@@ -205,68 +275,96 @@ impl MonitorCore {
     }
 }
 
-/// The installed app `desktop_id`'s name, if the launcher shows it.
-fn launcher_name(desktop_id: &str) -> Option<String> {
-    gio::AppInfo::all()
-        .into_iter()
-        .find(|a| a.should_show() && a.id().is_some_and(|id| id == desktop_id))
-        .map(|a| a.name().to_string())
-}
+/// Opens Force quit with one app picked; an error is words for the person.
+type ForceQuit = Box<dyn Fn(String) -> Pin<Box<dyn Future<Output = Result<(), String>>>>>;
 
+/// The System monitor: its readings, and a way to Force quit an app.
 pub struct SystemMonitor {
     core: MonitorCore,
+    force_quit: ForceQuit,
 }
 
 impl SystemMonitor {
-    pub fn new() -> Self {
-        // The app tests' rig has no user manager: they point at a made-up tree.
-        let test_tree = if cfg!(feature = "test-hooks") {
-            std::env::var_os("PIKKO_TEST_MONITOR_CGROUP").map(PathBuf::from)
-        } else {
-            None
-        };
-        let manager = test_tree
-            .or_else(|| read(Path::new("/proc/self/cgroup")).and_then(|t| manager_cgroup(&t)));
+    /// `force_quit` opens the menu bar's Force quit dialog with the app (a
+    /// desktop id) picked.
+    pub fn new<F>(core: MonitorCore, force_quit: impl Fn(String) -> F + 'static) -> Self
+    where
+        F: Future<Output = Result<(), String>> + 'static,
+    {
         SystemMonitor {
-            core: MonitorCore::new(manager, PathBuf::from("/proc"), launcher_name),
+            core,
+            force_quit: Box::new(move |id| Box::pin(force_quit(id))),
         }
     }
 }
 
-async fn open_force_quit(id: &str) -> Result<(), String> {
-    let conn = gio::bus_get_future(gio::BusType::Session)
-        .await
-        .map_err(|_| CANT_OPEN.to_owned())?;
-    conn.call_future(
-        Some(pikko_shell_core::shellctl::BUS_NAME),
-        pikko_shell_core::shellctl::PATH,
-        pikko_shell_core::shellctl::INTERFACE,
-        pikko_shell_core::shellctl::FORCE_QUIT_APP,
-        Some(&(id,).to_variant()),
-        None,
-        gio::DBusCallFlags::NONE,
-        5000,
-    )
-    .await
-    .map(|_| ())
-    .map_err(|_| CANT_OPEN.to_owned())
-}
+impl App for SystemMonitor {
+    type Call = MonitorCall;
 
-#[async_trait(?Send)]
-impl AppBackend for SystemMonitor {
-    fn app(&self) -> AppId {
-        AppId::Monitor
-    }
-
-    async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
+    async fn handle(&self, call: MonitorCall, _ctx: &AppCtx) -> Result<Value, String> {
         match call {
-            AppCall::MonitorView => self
+            MonitorCall::MonitorView => self
                 .core
                 .view()
                 .map(|v| serde_json::to_value(v).unwrap_or(Value::Null)),
-            AppCall::MonitorForceQuit { id } => open_force_quit(&id).await.map(|()| Value::Null),
-            _ => Err("That isn't something the system monitor does.".into()),
+            MonitorCall::MonitorForceQuit { id } => {
+                (self.force_quit)(id).await.map(|()| Value::Null)
+            }
         }
+    }
+}
+
+/// The System monitor the app host runs: the person's systemd manager, the
+/// real `/proc`, the launcher's names and the menu bar's Force quit.
+#[cfg(feature = "host")]
+pub fn new() -> impl App {
+    // The app tests' rig has no user manager: they point at a made-up tree.
+    let test_tree = if cfg!(feature = "test-hooks") {
+        std::env::var_os("PIKKO_TEST_MONITOR_CGROUP").map(PathBuf::from)
+    } else {
+        None
+    };
+    let manager =
+        test_tree.or_else(|| read(Path::new("/proc/self/cgroup")).and_then(|t| manager_cgroup(&t)));
+    SystemMonitor::new(
+        MonitorCore::new(manager, PathBuf::from("/proc"), host::launcher_name),
+        host::open_force_quit,
+    )
+}
+
+/// What only the app host has: GIO, the launcher and the session bus.
+#[cfg(feature = "host")]
+mod host {
+    use gio::prelude::*;
+    use pikko_shell_core::shellctl;
+
+    const CANT_OPEN: &str = "I couldn't open Force quit. Try Ctrl+Alt+Esc.";
+
+    /// The installed app `desktop_id`'s name, if the launcher shows it.
+    pub(crate) fn launcher_name(desktop_id: &str) -> Option<String> {
+        gio::AppInfo::all()
+            .into_iter()
+            .find(|a| a.should_show() && a.id().is_some_and(|id| id == desktop_id))
+            .map(|a| a.name().to_string())
+    }
+
+    pub(crate) async fn open_force_quit(id: String) -> Result<(), String> {
+        let conn = gio::bus_get_future(gio::BusType::Session)
+            .await
+            .map_err(|_| CANT_OPEN.to_owned())?;
+        conn.call_future(
+            Some(shellctl::BUS_NAME),
+            shellctl::PATH,
+            shellctl::INTERFACE,
+            shellctl::FORCE_QUIT_APP,
+            Some(&(id,).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            5000,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| CANT_OPEN.to_owned())
     }
 }
 

@@ -1,4 +1,4 @@
-use pikko_apps_core::sysmon::*;
+use pikko_monitor::sysmon::*;
 use std::time::Duration;
 
 const PROC_STAT: &str = "\

@@ -21,7 +21,6 @@ use crate::apps::docs::DocsApp;
 use crate::apps::files::Files;
 use crate::apps::hwcheck::HwCheck;
 use crate::apps::madeapp::MadeApp;
-use crate::apps::monitor::SystemMonitor;
 use crate::apps::music::MusicApp;
 use crate::apps::notes::Notes;
 use crate::apps::office::OfficeApp;
@@ -121,8 +120,6 @@ impl AppCtx {
 
 #[async_trait(?Send)]
 pub trait AppBackend {
-    fn app(&self) -> AppId;
-
     /// One call from the page that the host did not answer itself. Errors are
     /// plain words for the person; they become the reply's `err`.
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<serde_json::Value, String>;
@@ -197,24 +194,21 @@ pub trait AppBackend {
     fn flush(&self, _closing_last: bool) {}
 }
 
-/// An app whose backend could not start: every call answers with the reason.
-pub struct NoCalls(pub AppId, pub Option<String>);
+/// An app whose backend could not start: every call answers with the reason
+/// (`None`: it isn't in this preview yet).
+pub struct NoCalls(pub Option<String>);
 
 impl NoCalls {
-    fn because(app: AppId, why: String) -> NoCalls {
-        NoCalls(app, Some(why))
+    fn because(why: String) -> NoCalls {
+        NoCalls(Some(why))
     }
 }
 
 #[async_trait(?Send)]
 impl AppBackend for NoCalls {
-    fn app(&self) -> AppId {
-        self.0
-    }
-
     async fn handle(&self, _call: AppCall, _ctx: &AppCtx) -> Result<serde_json::Value, String> {
         Err(self
-            .1
+            .0
             .clone()
             .unwrap_or_else(|| "That isn't in this preview of Plutos yet.".into()))
     }
@@ -225,46 +219,45 @@ pub fn backend_for(app: AppId, made: Option<&str>) -> Rc<dyn AppBackend> {
     match app {
         AppId::MadeApp => match made.map(MadeApp::open) {
             Some(Ok(m)) => Rc::new(m) as Rc<dyn AppBackend>,
-            Some(Err(e)) => Rc::new(NoCalls::because(AppId::MadeApp, e)) as Rc<dyn AppBackend>,
-            None => Rc::new(NoCalls(AppId::MadeApp, None)) as Rc<dyn AppBackend>,
+            Some(Err(e)) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
+            None => Rc::new(NoCalls(None)) as Rc<dyn AppBackend>,
         },
         AppId::Calculator => Rc::new(Calculator::new()),
         AppId::Clock => Rc::new(ClockApp::new()),
-        AppId::Monitor => Rc::new(SystemMonitor::new()),
         AppId::Notes => match Notes::new() {
             Ok(n) => Rc::<Notes>::new(n) as Rc<dyn AppBackend>,
-            Err(e) => Rc::<NoCalls>::new(NoCalls::because(AppId::Notes, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::<NoCalls>::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Files => Rc::new(Files::new()),
         AppId::Convert => Rc::new(Convert),
         AppId::HwCheck => Rc::new(HwCheck::new()),
         AppId::Store => match StoreApp::new() {
             Ok(s) => Rc::new(s) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Store, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Office => Rc::new(OfficeApp::new()),
         AppId::Docs => match DocsApp::new() {
             Ok(d) => Rc::new(d) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Docs, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Sheets => match SheetsApp::new() {
             Ok(d) => Rc::new(d) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Sheets, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Slides => match SlidesApp::new() {
             Ok(d) => Rc::new(d) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Slides, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Photos => match PhotosApp::new() {
             Ok(d) => Rc::new(d) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Photos, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Music => match MusicApp::new() {
             Ok(d) => Rc::new(d) as Rc<dyn AppBackend>,
-            Err(e) => Rc::new(NoCalls::because(AppId::Music, e)) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
         },
         AppId::Settings => Rc::new(Settings::new()),
         AppId::Viewer => Rc::new(Viewer::new()),
-        other => Rc::new(NoCalls(other, None)),
+        _ => Rc::new(NoCalls(None)),
     }
 }

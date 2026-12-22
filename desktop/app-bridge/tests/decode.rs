@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use pikko_app_bridge::{
     Angle, AppAgentReply, AppCall, AppEnvelope, AppError, AppId, AppNs, CalcEvalReply, CalcState,
     CalcTab, EvalMode, FileResultView, MAX_COMPRESS_ITEMS, MAX_MESSAGE_BYTES,
-    MAX_PAP_MESSAGE_BYTES, PasteMode, allowed, decode,
+    MAX_PAP_MESSAGE_BYTES, PasteMode, allowed, decode, decode_shared,
 };
 use ts_rs::{Config, TS, TypeVisitor};
 
@@ -522,9 +522,9 @@ fn no_call_takes_a_path_or_command() {
     let call_inline = &types[0].1;
     assert_eq!(
         call_inline.matches("{ \"call\": ").count(),
-        // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2, and the
-        // system monitor's 2.
-        328,
+        // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2. (The
+        // System monitor's 2 went with it to its own folder.)
+        326,
         "{call_inline}"
     );
 
@@ -1108,29 +1108,52 @@ fn the_clock_calls_belong_to_clock_alone() {
 }
 
 #[test]
-fn the_monitor_calls_belong_to_the_monitor_alone() {
-    assert_eq!(AppId::Monitor.app_id(), "org.pikkoos.Monitor");
+fn an_app_in_its_own_folder_gets_the_hosts_calls_only() {
+    let bare = |name: &str| format!(r#"{{"id":7,"body":{{"call":"{name}"}}}}"#);
     for raw in [
-        call("monitor_view", "null"),
-        call(
-            "monitor_force_quit",
-            r#"{"id":"org.pikkoos.Notes.desktop"}"#,
-        ),
+        bare("app_ready"),
+        call("app_set_title", r#"{"title":"Busy"}"#),
+        bare("pap_open"),
     ] {
-        let raw = raw.replace(r#","args":null"#, "");
-        let env = decode(AppId::Monitor, &raw).unwrap_or_else(|e| panic!("{raw}: {e:?}"));
-        assert_eq!(env.body.namespace(), AppNs::Monitor, "{raw}");
-        for other in [AppId::Notes, AppId::Files, AppId::Clock, AppId::Settings] {
-            assert!(decode(other, &raw).is_err(), "{other:?} {raw}");
-        }
+        assert!(decode_shared(&raw, true).is_ok(), "{raw}");
     }
-    // Nothing else, and never the assistant.
-    use AppNs::*;
-    for ns in ALL_NS {
-        assert_eq!(allowed(AppId::Monitor, ns), ns == App, "{ns:?}");
+    // No PAP rights: no PAP call, and the rest as before.
+    assert_eq!(
+        decode_shared(&bare("pap_open"), false),
+        Err(AppError::NotAllowed(AppNs::Pap))
+    );
+    assert!(decode_shared(&bare("app_ready"), false).is_ok());
+    // Nothing of any other namespace.
+    for raw in [
+        bare("notes_list"),
+        call("agent_ask", r#"{"text":"hi"}"#),
+        bare("calc_grouping"),
+        call("office_dirty", r#"{"count":1}"#),
+    ] {
+        assert!(
+            matches!(decode_shared(&raw, true), Err(AppError::NotAllowed(_))),
+            "{raw}"
+        );
     }
-    assert!(!allowed(AppId::Monitor, Agent));
-    assert!(!allowed(AppId::Monitor, Power));
+    // No tab, and the host's own limits still hold.
+    let tabbed = r#"{"id":7,"body":{"call":"app_ready"},"tab":0}"#;
+    assert!(matches!(
+        decode_shared(tabbed, true),
+        Err(AppError::Malformed(_))
+    ));
+    let long = call(
+        "app_set_title",
+        &format!(r#"{{"title":"{}"}}"#, "x".repeat(121)),
+    );
+    assert!(matches!(
+        decode_shared(&long, true),
+        Err(AppError::Malformed(_))
+    ));
+    let huge = call(
+        "app_set_title",
+        &format!(r#"{{"title":"{}"}}"#, "x".repeat(MAX_MESSAGE_BYTES)),
+    );
+    assert_eq!(decode_shared(&huge, true), Err(AppError::TooLarge));
 }
 
 #[test]

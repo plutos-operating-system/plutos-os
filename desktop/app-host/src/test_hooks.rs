@@ -12,8 +12,9 @@
 //! `secret_len` (the length of what the native secret dialog last returned,
 //! or null) and `event_counts` (`{"<event>" | "<event>:<tag>": n}`).
 //! `CallAs(app, envelope) -> s` runs an envelope through
-//! the same decode, `app`'s permissions and handler as the page's (on the
-//! first window); the reply is the Reply's JSON. `Events(since: t) -> s` is a
+//! the same path as the page's, as `app` (a framework app's route, or the
+//! old path's decode, permissions and handler), on the first window; the
+//! reply is the Reply's JSON. `Events(since: t) -> s` is a
 //! JSON array `[{seq, event, tag}]` of what the host has emitted to its
 //! pages after `since` (a ring of 500; names and tags only, never payloads).
 //! `OpenSecretDialog(title: s)` opens the native secret dialog above the

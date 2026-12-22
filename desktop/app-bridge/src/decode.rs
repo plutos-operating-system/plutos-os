@@ -82,6 +82,31 @@ pub fn decode(a: AppId, raw: &str) -> Result<AppEnvelope, AppError> {
     } else {
         MAX_PAP_MESSAGE_BYTES
     };
+    let tabs = |t: u8| a == AppId::Office && t < crate::call::MAX_OFFICE_TABS;
+    decode_as(raw, cap, tabs, |ns| allowed(a, ns))
+}
+
+/// [`decode`] for an app in its own folder (a framework app), whose own calls
+/// its backend decodes: only the host's calls, `App` and `Pap`, are allowed
+/// here, and no `tab` (that is Office's). `pap`: whether the app's page may
+/// publish its tree; without it every `Pap` call is refused.
+pub fn decode_shared(raw: &str, pap: bool) -> Result<AppEnvelope, AppError> {
+    decode_as(
+        raw,
+        MAX_PAP_MESSAGE_BYTES,
+        |_| false,
+        |ns| ns == AppNs::App || (pap && ns == AppNs::Pap),
+    )
+}
+
+/// The checks of [`decode`]: at most `cap` bytes, a `tab` only where `tab_ok`
+/// says, a namespace only where `allowed` says.
+fn decode_as(
+    raw: &str,
+    cap: usize,
+    tab_ok: impl Fn(u8) -> bool,
+    allowed: impl Fn(AppNs) -> bool,
+) -> Result<AppEnvelope, AppError> {
     if raw.len() > cap {
         return Err(AppError::TooLarge);
     }
@@ -95,7 +120,7 @@ pub fn decode(a: AppId, raw: &str) -> Result<AppEnvelope, AppError> {
         return Err(AppError::TooLarge);
     }
     if let Some(t) = env.tab
-        && (a != AppId::Office || t >= crate::call::MAX_OFFICE_TABS)
+        && !tab_ok(t)
     {
         return Err(AppError::Malformed("no such tab".into()));
     }
@@ -110,7 +135,7 @@ pub fn decode(a: AppId, raw: &str) -> Result<AppEnvelope, AppError> {
         return Err(AppError::Malformed("no such tab".into()));
     }
     let ns = env.body.namespace();
-    if !allowed(a, ns) {
+    if !allowed(ns) {
         return Err(AppError::NotAllowed(ns));
     }
     if let AppCall::AppSetTitle { title } = &env.body

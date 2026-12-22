@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use pikko_app_bridge::token::TokenTable;
-use pikko_app_bridge::{AppCall, AppId, AppNs};
+use pikko_app_bridge::{AppCall, AppNs};
 use pikko_apps_common::dialogs::{GtkChooser, open_token};
 use pikko_apps_common::tokens::{issue_existing, resolve_path};
 use pikko_web_host::scheme::Dynamic;
@@ -403,10 +403,6 @@ impl OfficeApp {
 
 #[async_trait(?Send)]
 impl AppBackend for OfficeApp {
-    fn app(&self) -> AppId {
-        AppId::Office
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         match call.namespace() {
             AppNs::Office => match call {

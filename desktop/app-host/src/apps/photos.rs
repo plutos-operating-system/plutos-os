@@ -15,7 +15,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
-use pikko_app_bridge::{AppCall, AppId, PhotoEdits, PhotoGroupBy};
+use pikko_app_bridge::{AppCall, PhotoEdits, PhotoGroupBy};
 use pikko_photos::PhotosModule;
 use pikko_photos_core::GroupBy;
 use pikko_photos_core::edits::{CropPct, EditStack, default_data_dir};
@@ -131,10 +131,6 @@ fn stack_of(e: &PhotoEdits) -> EditStack {
 
 #[async_trait(?Send)]
 impl AppBackend for PhotosApp {
-    fn app(&self) -> AppId {
-        AppId::Photos
-    }
-
     async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
         match call {
             AppCall::PhotosGroups { by } => {

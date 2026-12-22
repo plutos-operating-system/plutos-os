@@ -61,11 +61,11 @@ pub use call::{
     Angle, AppAgentReply, AppCall, AppEnvelope, AppId, AppNs, CalcEvalReply, CalcGroupingReply,
     CalcLoadReply, CalcState, CalcTab, CamMode, ConvCategory, ConvertCall, ConvertState, EvalMode,
     ExportFormat, FileResultView, GroupingView, HandoffStep, HistoryRow, HwCall, MAX_OFFICE_TABS,
-    MixName, MonitorApp, MonitorPoint, MonitorViewReply, NoteRow, NoteView, NotesCloudChoice,
-    NotesEvent, NotesListReply, NotesSummary, OfficeTemplate, PasteMode, PhotoCrop, PhotoEdits,
-    PhotoGroupBy, PrefKey, PrefValue, Recovered, Repeat, SETTINGS_PAGES, ScanEnhance,
-    SettingsEvent, SheetChartKind, SheetEdit, SheetExportFormat, SheetFormat, SlideExportFormat,
-    UnitGroup, UnitView, ViewerChunk, ViewerInfoReply, ViewerPdfInfoReply, allowed,
+    MixName, NoteRow, NoteView, NotesCloudChoice, NotesEvent, NotesListReply, NotesSummary,
+    OfficeTemplate, PasteMode, PhotoCrop, PhotoEdits, PhotoGroupBy, PrefKey, PrefValue, Recovered,
+    Repeat, SETTINGS_PAGES, ScanEnhance, SettingsEvent, SheetChartKind, SheetEdit,
+    SheetExportFormat, SheetFormat, SlideExportFormat, UnitGroup, UnitView, ViewerChunk,
+    ViewerInfoReply, ViewerPdfInfoReply, allowed,
 };
 pub use clock::{
     ClockAlarm, ClockCity, ClockEvent, ClockFound, ClockFoundReply, ClockHalf, ClockMadeReply,
@@ -74,7 +74,7 @@ pub use clock::{
 };
 pub use decode::{
     AppError, MAX_CALC_EXPR_CHARS, MAX_CALC_HISTORY, MAX_COMPRESS_ITEMS, MAX_MADE_MESSAGE_BYTES,
-    MAX_STATE_BYTES, MAX_TITLE_CHARS, decode, decode_pap_frame,
+    MAX_STATE_BYTES, MAX_TITLE_CHARS, decode, decode_pap_frame, decode_shared,
 };
 pub use displays::{DisplayHeadView, DisplayModeView, DisplaysReply};
 pub use files::{

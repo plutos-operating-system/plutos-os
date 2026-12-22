@@ -1,0 +1,9 @@
+id = "org.pikkoos.Monitor"
+name = "System monitor"
+command = "monitor"
+comment = "See what each app is using, and quit one that slows the computer down"
+window = { width = 720, height = 600 }
+targets = false
+categories = ["System", "Monitor"]
+keywords = ["task manager", "activity", "processes", "memory", "cpu", "slow"]
+owns = ["monitor"]

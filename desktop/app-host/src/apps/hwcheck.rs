@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use pikko_app_bridge::{AppCall, AppId, HwCall as WireCall};
+use pikko_app_bridge::{AppCall, HwCall as WireCall};
 use pikko_hwcheck::tools::RealSys;
 use pikko_hwcheck::ui_backend::{HwCall, HwReply, SAVE_NAME, UiBackend, row};
 use pikko_hwcheck::{Part, PartResult, probe, sleep_not_asked};
@@ -140,10 +140,6 @@ async fn save_where_asked(ctx: &AppCtx, text: String) -> Result<bool, String> {
 
 #[async_trait(?Send)]
 impl AppBackend for HwCheck {
-    fn app(&self) -> AppId {
-        AppId::HwCheck
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         let AppCall::HwCheck { call } = call else {
             return Err(NOT_A_HWCHECK_CALL.into());

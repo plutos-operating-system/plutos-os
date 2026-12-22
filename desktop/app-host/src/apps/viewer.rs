@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use gtk4::gio::{self, prelude::*};
-use pikko_app_bridge::{AppCall, AppId, ViewerChunk, ViewerInfoReply};
+use pikko_app_bridge::{AppCall, ViewerChunk, ViewerInfoReply};
 use pikko_apps_core::files::display_name;
 use pikko_apps_core::viewer::{MAX_FILE, TOO_BIG, open_codec, read_chunk};
 use serde_json::Value;
@@ -143,10 +143,6 @@ pub fn launched_path(launch: &[TokenTarget]) -> Result<PathBuf, String> {
 
 #[async_trait(?Send)]
 impl AppBackend for Viewer {
-    fn app(&self) -> AppId {
-        AppId::Viewer
-    }
-
     /// Only the PDF page gets the PDF policy; the text page keeps the default.
     fn csp_for(&self, key: &str) -> &'static str {
         if is_pdf_page_key(key) {

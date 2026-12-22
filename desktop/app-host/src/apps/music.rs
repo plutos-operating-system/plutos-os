@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use gtk4::glib;
-use pikko_app_bridge::{AppCall, AppId, MixName, Repeat};
+use pikko_app_bridge::{AppCall, MixName, Repeat};
 use pikko_music::MusicModule;
 use pikko_music_core::engine::Sink;
 use pikko_music_core::{Mix, Repeat as QueueRepeat};
@@ -96,10 +96,6 @@ impl MusicApp {
 
 #[async_trait(?Send)]
 impl AppBackend for MusicApp {
-    fn app(&self) -> AppId {
-        AppId::Music
-    }
-
     async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
         match call {
             AppCall::MusicMixes => self.blocking(|m| m.mixes()).await,

@@ -13,7 +13,6 @@ pub mod ical;
 pub mod notes;
 pub mod podcasts;
 pub mod private;
-pub mod sysmon;
 pub mod term;
 pub mod vcard;
 pub mod viewer;

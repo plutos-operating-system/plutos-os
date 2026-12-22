@@ -16,11 +16,12 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use pikko_app_bridge::roots::Roots;
 use pikko_app_bridge::token::TokenTable;
-use pikko_app_bridge::{AppCall, AppEnvelope, AppId, ClockEvent, MAX_OFFICE_TABS, Reply, decode};
+use pikko_app_bridge::{AppCall, AppEnvelope, AppId, AppNs, ClockEvent, MAX_OFFICE_TABS, Reply};
 use pikko_shell_core::agent::AgentClient;
 use pikko_web_host::pap::{PapSurface, WaylandCarrier};
 use pikko_web_host::scheme;
 use pikko_web_host::view::{self, ShellViews, bridge_attach_raw, refused_with};
+use plutos_app::DynApp;
 use serde_json::{Value, json};
 use webkit6::prelude::*;
 
@@ -28,6 +29,8 @@ use crate::apps::office::{self, Kind};
 use crate::backend::{AppBackend, AppCtx, AppShared, TokenTarget};
 use crate::cli::Place;
 use crate::events::{self, EventLog};
+use crate::framework;
+use crate::host_app::HostApp;
 use crate::top::Top;
 
 /// What a page may not do is refused with these words, and a page that is
@@ -151,11 +154,14 @@ pub struct Launch {
 
 /// Everything one `pikko-app` process shares.
 pub struct AppEnv {
-    pub app: AppId,
+    pub app: HostApp,
     /// The folder of the page, `pikko://app/<page>/` (the app's name; in test
     /// builds PIKKO_APP_TEST_PAGE may name another).
     pub page: String,
     pub backend: Rc<dyn AppBackend>,
+    /// A framework app's own backend, which answers the calls in its
+    /// namespaces; `None` for an app on the old path.
+    pub framework: Option<Box<dyn DynApp>>,
     pub views: RefCell<ShellViews>,
     pub shared: Rc<AppShared>,
     pub roots: Roots,
@@ -174,18 +180,19 @@ pub struct AppEnv {
 
 impl AppEnv {
     pub fn new(
-        app: AppId,
+        app: HostApp,
         page: String,
         backend: Rc<dyn AppBackend>,
+        framework: Option<Box<dyn DynApp>>,
         views: ShellViews,
         roots: Roots,
         agent: AgentClient,
     ) -> Rc<AppEnv> {
-        debug_assert_eq!(backend.app(), app);
         Rc::new(AppEnv {
             app,
             page,
             backend,
+            framework,
             views: RefCell::new(views),
             shared: Rc::new(AppShared::default()),
             roots,
@@ -214,11 +221,11 @@ impl AppEnv {
     pub fn open_window(self: &Rc<Self>, app: &gtk4::Application, launch: Launch) -> Rc<AppWindow> {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
-        let (w, h) = default_size(self.app);
+        let (w, h) = self.app.default_size();
         let title = self
             .backend
             .window_title()
-            .unwrap_or_else(|| title_of(self.app).to_owned());
+            .unwrap_or_else(|| self.app.title().to_owned());
         let tabs = self.backend.top_tabs();
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
@@ -228,14 +235,15 @@ impl AppEnv {
             .default_height(h)
             .build();
         let view = Rc::new(RefCell::new(None));
-        let top = tabs.map(|tabs| {
+        // Only an app on the old path draws its own top.
+        let top = tabs.zip(self.app.legacy()).map(|(tabs, app)| {
             let page = WindowHandle {
                 window: window.downgrade(),
                 view: view.clone(),
                 events: self.events.clone(),
                 tab: None,
             };
-            Top::new(&window, self.app, title_of(self.app), tabs, page)
+            Top::new(&window, app, self.app.title(), tabs, page)
         });
         if let Some(page) = launch.page {
             self.settings_page.set(Some(page));
@@ -378,41 +386,6 @@ impl AppEnv {
     }
 }
 
-fn title_of(app: AppId) -> &'static str {
-    match app {
-        AppId::Calculator => "Calculator",
-        AppId::Notes => "Notes",
-        AppId::Files => "Files",
-        AppId::Viewer => "Viewer",
-        AppId::Convert => "Make Plutos your desktop",
-        AppId::HwCheck => "Hardware check",
-        AppId::Store => "App store",
-        AppId::Docs => "Docs",
-        AppId::Sheets => "Sheets",
-        AppId::Slides => "Slides",
-        AppId::Photos => "Photos",
-        AppId::Music => "Music",
-        AppId::MadeApp => "App",
-        AppId::Camera => "Camera",
-        AppId::Settings => "Settings",
-        AppId::Office => "Office",
-        AppId::Browser => "Plutos Browser",
-        AppId::Clock => "Clock",
-        AppId::Monitor => "System monitor",
-    }
-}
-
-fn default_size(app: AppId) -> (i32, i32) {
-    match app {
-        AppId::Calculator => (380, 600),
-        AppId::Convert => (720, 560),
-        AppId::HwCheck => (760, 680),
-        AppId::Clock => (560, 704),
-        AppId::Monitor => (720, 600),
-        _ => (960, 640),
-    }
-}
-
 pub struct AppWindow {
     #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))] // the test hooks list it
     pub id: u32,
@@ -478,7 +451,7 @@ impl AppWindow {
 
     /// Office: with unsaved tabs and a page that can answer, asks the page
     /// (the `close_requested` event) and says the window should stay open.
-    fn must_ask_before_closing(&self, app: AppId) -> bool {
+    fn must_ask_before_closing(&self, app: HostApp) -> bool {
         if app != AppId::Office
             || self.force_close.get()
             || self.dirty.get() == 0
@@ -703,7 +676,7 @@ const PAP_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 fn with_pap<R>(env: &AppEnv, win: &Rc<AppWindow>, f: impl FnOnce(&mut PapSurface) -> R) -> R {
     let mut slot = win.pap.borrow_mut();
     let surface = slot.get_or_insert_with(|| {
-        let name = format!("{:?}", env.app);
+        let name = env.app.pap_name();
         let view = win.view.clone();
         let carrier = WaylandCarrier::new(&name, &win.window, move || {
             view.try_borrow().ok().and_then(|v| v.clone())
@@ -754,16 +727,21 @@ fn with_pap<R>(env: &AppEnv, win: &Rc<AppWindow>, f: impl FnOnce(&mut PapSurface
     f(surface)
 }
 
-/// One message from a page of `win` through decode, app `as_app`'s
-/// permissions and the handler. A refused message is counted and replies
-/// `{err}`. The test hooks' `CallAs` uses this same path.
+/// One message from a page of `win`, as app `as_app`: a framework app's
+/// goes through its route ([`framework::handle`]), any other's through
+/// decode, the app's permissions and the handler. A refused message is
+/// counted and replies `{err}`. The test hooks' `CallAs` uses this same path.
 pub async fn handle_message(
     env: &Rc<AppEnv>,
     win: &Rc<AppWindow>,
-    as_app: AppId,
+    as_app: HostApp,
     raw: &str,
 ) -> Reply {
-    let AppEnvelope { id, body, tab } = match decode(as_app, raw) {
+    let app = match as_app {
+        HostApp::Framework(entry) => return framework::handle(env, win, entry, raw).await,
+        HostApp::Legacy(app) => app,
+    };
+    let AppEnvelope { id, body, tab } = match framework::decode_legacy(app, raw) {
         Ok(e) => e,
         Err(e) => {
             glib::g_debug!("pikko-app", "refused: {e}");
@@ -771,8 +749,104 @@ pub async fn handle_message(
         }
     };
     match body {
+        AppCall::OfficeDirty { count } => {
+            // Only the page itself (Home's side), never a tab's editor.
+            if tab.is_some() {
+                return Reply::err(id, "This tab can't do that.".to_owned());
+            }
+            win.dirty.set(count);
+            // Its first one says the page is listening: what a second launch
+            // asked for while it was starting comes now.
+            if !win.page_ready.replace(true) {
+                let waiting: Vec<Value> = win.pending_open.borrow_mut().drain(..).collect();
+                for view in waiting {
+                    win.handle()
+                        .emit(&json!({"event": "office_open", "data": view}).to_string());
+                }
+            }
+            // The page has decided (or the count changed): a close asked
+            // about before is asked about afresh.
+            win.close_asked.set(None);
+            Reply::ok(id, Value::Null)
+        }
+        AppCall::OfficeTabClosed {
+            tab: closed,
+            keep_draft,
+        } => {
+            // As above: only the page itself.
+            if tab.is_some() {
+                return Reply::err(id, "This tab can't do that.".to_owned());
+            }
+            let session = win.tabs.borrow_mut().close(closed);
+            if let Some(session) = session {
+                env.backend.forget(session, keep_draft);
+            }
+            Reply::ok(id, Value::Null)
+        }
+        // The host's own calls, the same for every app.
+        body if matches!(body.namespace(), AppNs::App | AppNs::Pap) => {
+            shared_call(env, win, id, body, tab).await
+        }
+        other => {
+            // Clock's page listens by now: what was asked for since its
+            // `app_ready` comes here.
+            if matches!(other, AppCall::ClockState) {
+                win.page_ready.set(true);
+                if let Some(alarm) = win.alarm.take() {
+                    win.open_alarm(alarm);
+                }
+            }
+            // Office: every call has a tab or is Home's; a tab is held to the
+            // one editor it first used, and has a session of its own.
+            let mut session = win.id;
+            let mut handle = win.handle();
+            if env.app == AppId::Office {
+                let allowed = win.tabs.borrow_mut().session_of(win.id, tab, &other);
+                session = match allowed {
+                    Ok(session) => session,
+                    Err(why) => return Reply::err(id, why.to_owned()),
+                };
+                handle = handle.for_tab(tab);
+            }
+            let ctx = AppCtx {
+                window: handle,
+                win_id: session,
+                tokens: win.tokens.clone(),
+                shared: env.shared.clone(),
+                // Home, plus the drives and network folders that are open now.
+                roots: env.roots.with_drives(env.shared.drives.borrow().clone()),
+                agent: env.agent.clone(),
+                launch: win.launch.targets.clone(),
+            };
+            match env.backend.handle(other, &ctx).await {
+                Ok(value) => Reply::ok(id, value),
+                Err(message) => Reply::err(id, message),
+            }
+        }
+    }
+}
+
+/// The calls the host answers itself for every app, `app_*` and `pap_*`;
+/// both paths come here. A framework app's `app_ready` gets its kept state
+/// only.
+pub async fn shared_call(
+    env: &Rc<AppEnv>,
+    win: &Rc<AppWindow>,
+    id: u32,
+    body: AppCall,
+    tab: Option<u8>,
+) -> Reply {
+    match body {
         AppCall::AppReady => {
             let mut reply = json!({ "state": win.state.borrow().clone() });
+            // A framework app's page gets its kept state only; its backend
+            // looks up now what its answers need.
+            if matches!(env.app, HostApp::Framework(_)) {
+                if let Some(app) = &env.framework {
+                    app.starting();
+                }
+                return Reply::ok(id, reply);
+            }
             // Files also learns how its window was asked for (--place, a
             // folder argument), as tokens and words, never paths.
             if env.app == AppId::Files {
@@ -791,7 +865,10 @@ pub async fn handle_message(
             // token is checked against the roots when `docs_open` resolves it.
             // (They run inside Office's tabs now; the Office page hands each
             // its own file, so this serves only a process built to run one.)
-            if matches!(env.app, AppId::Docs | AppId::Sheets | AppId::Slides) {
+            if matches!(
+                env.app.legacy(),
+                Some(AppId::Docs | AppId::Sheets | AppId::Slides)
+            ) {
                 let open: Vec<String> = win
                     .launch
                     .targets
@@ -857,40 +934,6 @@ pub async fn handle_message(
             *win.state.borrow_mut() = Some(state);
             Reply::ok(id, Value::Null)
         }
-        AppCall::OfficeDirty { count } => {
-            // Only the page itself (Home's side), never a tab's editor.
-            if tab.is_some() {
-                return Reply::err(id, "This tab can't do that.".to_owned());
-            }
-            win.dirty.set(count);
-            // Its first one says the page is listening: what a second launch
-            // asked for while it was starting comes now.
-            if !win.page_ready.replace(true) {
-                let waiting: Vec<Value> = win.pending_open.borrow_mut().drain(..).collect();
-                for view in waiting {
-                    win.handle()
-                        .emit(&json!({"event": "office_open", "data": view}).to_string());
-                }
-            }
-            // The page has decided (or the count changed): a close asked
-            // about before is asked about afresh.
-            win.close_asked.set(None);
-            Reply::ok(id, Value::Null)
-        }
-        AppCall::OfficeTabClosed {
-            tab: closed,
-            keep_draft,
-        } => {
-            // As above: only the page itself.
-            if tab.is_some() {
-                return Reply::err(id, "This tab can't do that.".to_owned());
-            }
-            let session = win.tabs.borrow_mut().close(closed);
-            if let Some(session) = session {
-                env.backend.forget(session, keep_draft);
-            }
-            Reply::ok(id, Value::Null)
-        }
         // PAP (F14): a page's tree, checked and encoded by its surface. An
         // Office tab's calls go to its own part of the window's tree, whatever
         // editor it is bound to.
@@ -921,41 +964,7 @@ pub async fn handle_message(
             with_pap(env, win, |s| s.source_result(source, result));
             Reply::ok(id, Value::Null)
         }
-        other => {
-            // Clock's page listens by now: what was asked for since its
-            // `app_ready` comes here.
-            if matches!(other, AppCall::ClockState) {
-                win.page_ready.set(true);
-                if let Some(alarm) = win.alarm.take() {
-                    win.open_alarm(alarm);
-                }
-            }
-            // Office: every call has a tab or is Home's; a tab is held to the
-            // one editor it first used, and has a session of its own.
-            let mut session = win.id;
-            let mut handle = win.handle();
-            if env.app == AppId::Office {
-                let allowed = win.tabs.borrow_mut().session_of(win.id, tab, &other);
-                session = match allowed {
-                    Ok(session) => session,
-                    Err(why) => return Reply::err(id, why.to_owned()),
-                };
-                handle = handle.for_tab(tab);
-            }
-            let ctx = AppCtx {
-                window: handle,
-                win_id: session,
-                tokens: win.tokens.clone(),
-                shared: env.shared.clone(),
-                // Home, plus the drives and network folders that are open now.
-                roots: env.roots.with_drives(env.shared.drives.borrow().clone()),
-                agent: env.agent.clone(),
-                launch: win.launch.targets.clone(),
-            };
-            match env.backend.handle(other, &ctx).await {
-                Ok(value) => Reply::ok(id, value),
-                Err(message) => Reply::err(id, message),
-            }
-        }
+        // Only `App` and `Pap` calls come here.
+        _ => Reply::err(id, "This app can't do that.".to_owned()),
     }
 }

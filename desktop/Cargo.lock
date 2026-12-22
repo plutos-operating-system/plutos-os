@@ -2443,6 +2443,7 @@ dependencies = [
  "pikko-appmenu",
  "pikko-apps-common",
  "pikko-apps-core",
+ "pikko-apps-registry",
  "pikko-appsrc",
  "pikko-bridge",
  "pikko-convert",
@@ -2461,6 +2462,7 @@ dependencies = [
  "pikko-shell-core",
  "pikko-store",
  "pikko-web-host",
+ "plutos-app",
  "rustix",
  "serde",
  "serde_json",
@@ -2535,6 +2537,7 @@ dependencies = [
 name = "pikko-apps-registry"
 version = "0.1.0"
 dependencies = [
+ "pikko-monitor",
  "plutos-app",
 ]
 
@@ -2783,6 +2786,19 @@ dependencies = [
  "pikko-genapp",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "pikko-monitor"
+version = "0.1.0"
+dependencies = [
+ "gio",
+ "pikko-shell-core",
+ "plutos-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ts-rs",
 ]
 
 [[package]]

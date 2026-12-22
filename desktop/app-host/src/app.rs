@@ -1,4 +1,4 @@
-//! The application: one process per app (GApplication id `AppId::app_id()`,
+//! The application: one process per app (GApplication id `HostApp::app_id()`,
 //! so a second launch reaches the first by D-Bus), the exported actions
 //! `hidden(b)` (and Settings' `open-page(s)`), and the command line.
 //!
@@ -23,8 +23,10 @@ use pikko_web_host::scheme::{self, Dynamic};
 use pikko_web_host::view::ShellViews;
 
 use crate::apps::office::{self, Route};
-use crate::backend::{TokenTarget, backend_for};
+use crate::backend::{AppBackend, TokenTarget, backend_for};
 use crate::cli::{self, Args};
+use crate::framework::FrameworkBackend;
+use crate::host_app::HostApp;
 use crate::window::{AppEnv, Launch};
 
 mod assets {
@@ -34,7 +36,7 @@ mod assets {
 /// The folder of the page `app` shows. Test builds may name another with
 /// `PIKKO_APP_TEST_PAGE` (the test app, in place of a page that has no UI yet,
 /// or one of its pages, such as `testapp/pap-conformance`).
-fn page_of(app: AppId) -> String {
+fn page_of(app: HostApp) -> String {
     #[cfg(feature = "test-hooks")]
     if let Some(p) = std::env::var("PIKKO_APP_TEST_PAGE")
         .ok()
@@ -42,7 +44,7 @@ fn page_of(app: AppId) -> String {
     {
         return p;
     }
-    cli::app_name(app).to_owned()
+    app.command().to_owned()
 }
 
 /// A test page's folder: words of lower-case letters, `_` and `-`, joined by
@@ -75,7 +77,7 @@ fn targets_of(args: &[String], cwd: Option<&Path>) -> Vec<TokenTarget> {
 /// Publishes this app's menu to the menu bar and hears which item was
 /// chosen. The menu is the app's fixed one; an app run where the shell isn't
 /// (a bare session) simply has no menu bar to show it.
-fn start_menu(app: &gtk4::Application, app_id: AppId, env: &Rc<AppEnv>) {
+fn start_menu(app: &gtk4::Application, app_id: HostApp, env: &Rc<AppEnv>) {
     let Some(groups) = appmenu::builtin(app_id.app_id()) else {
         return;
     };
@@ -106,18 +108,18 @@ fn start_menu(app: &gtk4::Application, app_id: AppId, env: &Rc<AppEnv>) {
     });
 }
 
-/// The GApplication id: `AppId::app_id()`, except that each made app is its
+/// The GApplication id: `HostApp::app_id()`, except that each made app is its
 /// own process and so its own id (`org.pikkoos.MadeApp.a-<id>`; the `a-` keeps
 /// an id that starts with a digit valid). Its window class stays
 /// `org.pikkoos.MadeApp`, which its launcher's StartupWMClass names.
-fn application_id(app_id: AppId, made: Option<&str>) -> String {
+fn application_id(app_id: HostApp, made: Option<&str>) -> String {
     match made {
         Some(id) if app_id == AppId::MadeApp => format!("{}.a-{id}", app_id.app_id()),
         _ => app_id.app_id().to_owned(),
     }
 }
 
-pub fn build(app_id: AppId, made: Option<&str>) -> gtk4::Application {
+pub fn build(app_id: HostApp, made: Option<&str>) -> gtk4::Application {
     if app_id == AppId::MadeApp {
         // The window class every made app shares (GTK takes it from the program name).
         glib::set_prgname(Some(app_id.app_id()));
@@ -141,7 +143,15 @@ pub fn build(app_id: AppId, made: Option<&str>) -> gtk4::Application {
             // pikko-web-host has logged why (an inspector variable is set).
             Err(_) => std::process::exit(1),
         };
-        let backend = backend_for(app_id, made.as_deref());
+        // A framework app's own backend answers its calls; the window's is
+        // the default one.
+        let (backend, framework) = match app_id {
+            HostApp::Legacy(app) => (backend_for(app, made.as_deref()), None),
+            HostApp::Framework(entry) => (
+                Rc::new(FrameworkBackend) as Rc<dyn AppBackend>,
+                entry.make.map(|make| make()),
+            ),
+        };
         let dynamic: Dynamic = backend.dynamic().unwrap_or_else(|| Rc::new(|_| None));
         let policy = backend.clone();
         scheme::register_with_policy(
@@ -160,7 +170,15 @@ pub fn build(app_id: AppId, made: Option<&str>) -> gtk4::Application {
         };
         let agent = AgentClient::from_env()
             .unwrap_or_else(|| AgentClient::in_runtime_dir(&glib::user_runtime_dir()));
-        let env = AppEnv::new(app_id, page_of(app_id), backend, views, roots, agent);
+        let env = AppEnv::new(
+            app_id,
+            page_of(app_id),
+            backend,
+            framework,
+            views,
+            roots,
+            agent,
+        );
 
         let hidden = gio::SimpleAction::new("hidden", Some(glib::VariantTy::BOOLEAN));
         let e = env.clone();
@@ -217,7 +235,7 @@ pub fn build(app_id: AppId, made: Option<&str>) -> gtk4::Application {
             }
             Err(e) => {
                 eprintln!("pikko-app: {e}");
-                eprintln!("{}", cli::USAGE);
+                eprintln!("{}", cli::usage());
                 return 2.into();
             }
         };

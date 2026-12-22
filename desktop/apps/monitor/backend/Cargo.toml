@@ -1,0 +1,29 @@
+[package]
+name = "pikko-monitor"
+description = "The System monitor's backend: what each app uses, read from the cgroup tree and /proc, and Force quit through the menu bar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# The registry turns it on for the app host: the launcher's names and the
+# menu bar's Force quit, through GIO. Without it there is no GLib, so the
+# tests run anywhere.
+host = ["dep:gio"]
+# Test rig only, never packaged: PIKKO_TEST_MONITOR_CGROUP names a made-up
+# cgroup tree (the rig has no user manager). The app host's test-hooks
+# feature turns it on through the registry.
+test-hooks = []
+
+[dependencies]
+gio = { workspace = true, optional = true }
+pikko-shell-core = { path = "../../../shell-core" }
+plutos-app = { path = "../../../../core/plutos-app" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ts-rs = { version = "~12.0", features = ["no-serde-warnings"] }
+
+[dev-dependencies]
+tempfile = "3"

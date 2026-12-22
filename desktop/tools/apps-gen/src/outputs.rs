@@ -1,7 +1,8 @@
 //! What apps-gen writes, for the apps in folder order:
 //!
 //! 1. `desktop/apps-registry/Cargo.toml`: the crate the host links, which
-//!    depends on each backend with its `host` feature;
+//!    depends on each backend with its `host` feature, and whose
+//!    `test-hooks` turns on each backend's that has one;
 //! 2. `desktop/apps-registry/src/lib.rs`: `APPS`, one `Entry` per app, and
 //!    `find`;
 //! 3. `desktop/apps/data/<id>.desktop`: each app's launcher entry;
@@ -48,14 +49,25 @@ pub(crate) fn registry_toml(apps: &[App]) -> String {
          [dependencies]\n\
          plutos-app = {{ path = \"../../core/plutos-app\" }}\n"
     );
+    let mut hooks = Vec::new();
     for app in apps {
         if let Some(b) = &app.backend {
             s += &format!(
                 "{} = {{ path = \"../apps/{}/backend\", features = [\"host\"] }}\n",
                 b.package, app.dir
             );
+            if b.test_hooks {
+                hooks.push(format!("\"{}/test-hooks\"", b.package));
+            }
         }
     }
+    s += &format!(
+        "\n\
+         [features]\n\
+         # Test rig only, never packaged: each backend's test hooks, for the app host's.\n\
+         test-hooks = [{}]\n",
+        hooks.join(", ")
+    );
     s
 }
 

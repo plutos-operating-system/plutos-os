@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use gtk4::glib;
-use pikko_app_bridge::{AppCall, AppId};
+use pikko_app_bridge::AppCall;
 use pikko_apps_common::notify;
 use pikko_genapp::Store;
 use pikko_madeapp::{Done, MadeAppModule};
@@ -51,10 +51,6 @@ impl MadeApp {
 
 #[async_trait(?Send)]
 impl AppBackend for MadeApp {
-    fn app(&self) -> AppId {
-        AppId::MadeApp
-    }
-
     async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
         match self.module.handle(call)? {
             Done::Reply(v) => Ok(v),

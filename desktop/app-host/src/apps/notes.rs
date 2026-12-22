@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use pikko_app_bridge::{
-    AppCall, AppId, NoteRow, NoteView, NotesCloudChoice, NotesEvent, NotesListReply, NotesSummary,
+    AppCall, NoteRow, NoteView, NotesCloudChoice, NotesEvent, NotesListReply, NotesSummary,
     Recovered,
 };
 use pikko_apps_core::drafts::{DraftStore, current_pid_start, pid_alive, scan_orphans};
@@ -433,10 +433,6 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
 
 #[async_trait(?Send)]
 impl AppBackend for Notes {
-    fn app(&self) -> AppId {
-        AppId::Notes
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         let core = &self.core;
         match call {

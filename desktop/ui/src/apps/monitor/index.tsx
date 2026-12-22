@@ -6,10 +6,11 @@
 // reads the numbers and works out the rates. Nothing is quit from here: an
 // app's "Force quit…" opens the menu bar's dialog with it picked, which asks.
 import { useEffect, useState } from "preact/hooks";
-import type { MonitorApp } from "../../gen/apps/MonitorApp";
-import type { MonitorPoint } from "../../gen/apps/MonitorPoint";
-import type { MonitorViewReply } from "../../gen/apps/MonitorViewReply";
-import { appCall } from "@plutos/app/appbridge";
+import type { MonitorApp } from "../../../../apps/monitor/ui/gen/MonitorApp";
+import type { MonitorCall } from "../../../../apps/monitor/ui/gen/MonitorCall";
+import type { MonitorPoint } from "../../../../apps/monitor/ui/gen/MonitorPoint";
+import type { MonitorViewReply } from "../../../../apps/monitor/ui/gen/MonitorViewReply";
+import { call } from "@plutos/app/appbridge";
 import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
 import { startApp } from "@plutos/app";
 import "./monitor.css";
@@ -124,7 +125,7 @@ function Monitor() {
     let live = true;
     let timer: number | undefined;
     const ask = (): void => {
-      appCall({ call: "monitor_view" }).then(
+      call<MonitorCall>({ call: "monitor_view" }).then(
         (r) => {
           if (!live) return;
           setView(r as MonitorViewReply);
@@ -151,7 +152,7 @@ function Monitor() {
 
   const forceQuit = (id: string): void => {
     setQuitError(null);
-    appCall({ call: "monitor_force_quit", args: { id } }).catch((e: unknown) => setQuitError(words(e)));
+    call<MonitorCall>({ call: "monitor_force_quit", args: { id } }).catch((e: unknown) => setQuitError(words(e)));
   };
 
   return (

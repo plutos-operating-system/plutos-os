@@ -14,7 +14,7 @@
 //! disk, so each call runs on a worker thread, never on the window's loop.
 
 use async_trait::async_trait;
-use pikko_app_bridge::{AppCall, AppId, ConvertCall as WireCall};
+use pikko_app_bridge::{AppCall, ConvertCall as WireCall};
 use pikko_convert::launcher::SystemLauncher;
 use pikko_convert::ui_backend::{ConvertCall, UiBackend};
 use pikko_convert::{PROGRESS_PATH, now_unix, running_as_root};
@@ -60,10 +60,6 @@ fn run(call: ConvertCall) -> Result<Value, String> {
 
 #[async_trait(?Send)]
 impl AppBackend for Convert {
-    fn app(&self) -> AppId {
-        AppId::Convert
-    }
-
     async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
         let AppCall::Convert { call } = call else {
             return Err(NOT_A_CONVERT_CALL.into());

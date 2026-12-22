@@ -17,7 +17,7 @@ use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
 use pikko_app_bridge::roots::Roots;
 use pikko_app_bridge::token::TokenTable;
-use pikko_app_bridge::{AppAgentReply, AppCall, AppId, FileResultView, FilesDone};
+use pikko_app_bridge::{AppAgentReply, AppCall, FileResultView, FilesDone};
 use pikko_apps_core::files::UndoStack;
 use pikko_ipc::{Request, Response};
 use pikko_shell_core::dock::{MAX_CARD_MESSAGE, card_text};
@@ -432,10 +432,6 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
 
 #[async_trait(?Send)]
 impl AppBackend for Files {
-    fn app(&self) -> AppId {
-        AppId::Files
-    }
-
     fn dynamic(&self) -> Option<Dynamic> {
         Some(preview::dynamic(self.thumbs.clone()))
     }

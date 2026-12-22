@@ -12,7 +12,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use gtk4::glib;
-use pikko_app_bridge::{AiEvent, AppCall, AppId, SettingsEvent};
+use pikko_app_bridge::{AiEvent, AppCall, SettingsEvent};
 use pikko_ipc::{Request, Response};
 use pikko_settings::{AgentPort, Ai, Appearance, EventSink, LinkPort, Ports, SettingsBackend};
 use pikko_shell_core::agent::{AgentClient, AgentSignal};
@@ -274,10 +274,6 @@ impl Settings {
 
 #[async_trait(?Send)]
 impl AppBackend for Settings {
-    fn app(&self) -> AppId {
-        AppId::Settings
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         self.inner.set_sink(Rc::new(PageSink(ctx.window.clone())));
         // The hotspot's password is asked here, in the host's own window,

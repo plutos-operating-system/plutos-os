@@ -22,7 +22,7 @@ use chrono::{DateTime, Local, NaiveDate, Offset, TimeZone, Timelike, Utc};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use pikko_app_bridge::{
-    AppCall, AppId, ClockAlarm, ClockCity, ClockEvent, ClockFound, ClockFoundReply, ClockHalf,
+    AppCall, ClockAlarm, ClockCity, ClockEvent, ClockFound, ClockFoundReply, ClockHalf,
     ClockMadeReply, ClockPress, ClockRinger, ClockSaidReply, ClockTimer, ClockView, ClockWatch,
     ClockWhich,
 };
@@ -759,10 +759,6 @@ fn which<Z: TimeZone>(
 
 #[async_trait(?Send)]
 impl AppBackend for ClockApp {
-    fn app(&self) -> AppId {
-        AppId::Clock
-    }
-
     fn top_tabs(&self) -> Option<&'static [&'static str]> {
         Some(&["Alarms", "Stopwatch", "World clock"])
     }

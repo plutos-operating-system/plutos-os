@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use gtk4::glib;
-use pikko_app_bridge::{AppCall, AppId};
+use pikko_app_bridge::AppCall;
 use pikko_store::helper::Helper;
 use pikko_store::{StoreModule, StorePaths};
 use pikko_web_host::scheme::Dynamic;
@@ -81,10 +81,6 @@ impl StoreApp {
 
 #[async_trait(?Send)]
 impl AppBackend for StoreApp {
-    fn app(&self) -> AppId {
-        AppId::Store
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         self.pump(ctx);
         let module = self.module.clone();

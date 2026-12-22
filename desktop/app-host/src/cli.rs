@@ -7,6 +7,9 @@
 //! `slides` are aliases that run Office: see [`app_of`]) and
 //! `pikko-app made <id>`. (`AppId::Camera` and `AppId::Browser` have no word
 //! here: they are the separate `pikko-camera` and `pikko-browser` binaries'.)
+//! Each app in its own folder (`desktop/apps/<name>`) runs as `pikko-app
+//! <command>` (or an alias), from the generated registry, with its files and
+//! addresses if its manifest has `targets`, and nothing else.
 //! Anything else is refused, and the process exits 2 before any toolkit starts.
 //! The file and URI arguments are the user's own act (the OS or Files hands
 //! them over); the host turns each into a token before any page sees it.
@@ -15,6 +18,7 @@ use pikko_app_bridge::{AppId, SETTINGS_PAGES};
 use pikko_appsrc::{AppRef, Source};
 
 use crate::apps::office::{Kind, alias_kind};
+use crate::host_app::HostApp;
 
 /// The place Files opens on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +40,7 @@ impl Place {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
-    pub app: AppId,
+    pub app: HostApp,
     pub place: Option<Place>,
     /// Settings: the page to open, one of [`SETTINGS_PAGES`].
     pub page: Option<&'static str>,
@@ -53,7 +57,18 @@ pub struct Args {
     pub alarm: Option<u32>,
 }
 
-pub const USAGE: &str = "usage: pikko-app <calculator|notes|files|viewer|convert|hwcheck> [--place <home|recent|bin>] [FILE_OR_URI…]\n       pikko-app store [--detail <apt|snap|flatpak>:<id>]\n       pikko-app <office|docs|sheets|slides|photos|music> [FILE_OR_URI…]\n       pikko-app made <id>\n       pikko-app settings [--page <id>]\n       pikko-app clock [--alarm <id>]\n       pikko-app monitor";
+const USAGE: &str = "usage: pikko-app <calculator|notes|files|viewer|convert|hwcheck> [--place <home|recent|bin>] [FILE_OR_URI…]\n       pikko-app store [--detail <apt|snap|flatpak>:<id>]\n       pikko-app <office|docs|sheets|slides|photos|music> [FILE_OR_URI…]\n       pikko-app made <id>\n       pikko-app settings [--page <id>]\n       pikko-app clock [--alarm <id>]";
+
+/// What `pikko-app` takes: the old apps' words, then one line for each app
+/// in the registry.
+pub fn usage() -> String {
+    let mut s = USAGE.to_owned();
+    for e in pikko_apps_registry::APPS {
+        let files = if e.targets { " [FILE_OR_URI…]" } else { "" };
+        s += &format!("\n       pikko-app {}{files}", e.command);
+    }
+    s
+}
 
 /// The page folder and command-line word of an app.
 pub fn app_name(app: AppId) -> &'static str {
@@ -76,15 +91,23 @@ pub fn app_name(app: AppId) -> &'static str {
         AppId::Office => "office",
         AppId::Browser => "browser",
         AppId::Clock => "clock",
-        AppId::Monitor => "monitor",
     }
 }
 
-/// The app a command-line word runs. `docs`, `sheets` and `slides` are the
+/// The app a command-line word runs: one in the registry, by its command or
+/// an alias, else one of the old apps (see [`legacy_app_of`]).
+pub fn app_of(name: &str) -> Option<HostApp> {
+    match pikko_apps_registry::find(name) {
+        Some(entry) => Some(HostApp::Framework(entry)),
+        None => legacy_app_of(name).map(HostApp::Legacy),
+    }
+}
+
+/// The old app a command-line word runs. `docs`, `sheets` and `slides` are the
 /// old apps' words: they run Office (existing shortcuts, pinned dock items and
 /// MIME defaults call them), and the page folders of the same names are only
 /// the editors Office's tabs host.
-pub fn app_of(name: &str) -> Option<AppId> {
+pub fn legacy_app_of(name: &str) -> Option<AppId> {
     if alias_kind(name).is_some() {
         return Some(AppId::Office);
     }
@@ -102,7 +125,6 @@ pub fn app_of(name: &str) -> Option<AppId> {
         AppId::MadeApp,
         AppId::Settings,
         AppId::Clock,
-        AppId::Monitor,
     ]
     .into_iter()
     .find(|a| app_name(*a) == name)
@@ -150,11 +172,11 @@ fn place_of(name: &str) -> Option<Place> {
         .find(|p| p.name() == name)
 }
 
-/// The sub-project 7 apps, which have no `--place`.
-fn is_sp7(app: AppId) -> bool {
+/// The apps with no `--place`: all but the first four.
+fn is_sp7(app: HostApp) -> bool {
     !matches!(
-        app,
-        AppId::Calculator | AppId::Notes | AppId::Files | AppId::Viewer
+        app.legacy(),
+        Some(AppId::Calculator | AppId::Notes | AppId::Files | AppId::Viewer)
     )
 }
 
@@ -242,9 +264,14 @@ impl Args {
         if app == AppId::Office && out.targets.is_empty() {
             out.new_kind = alias_kind(name);
         }
-        if matches!(app, AppId::Settings | AppId::Clock | AppId::Monitor) && !out.targets.is_empty()
-        {
+        if matches!(app.legacy(), Some(AppId::Settings | AppId::Clock)) && !out.targets.is_empty() {
             return Err(format!("{name} takes no files"));
+        }
+        if let HostApp::Framework(entry) = app
+            && !entry.targets
+            && !out.targets.is_empty()
+        {
+            return Err(format!("{} takes no files", entry.command));
         }
         Ok(out)
     }
@@ -276,7 +303,7 @@ mod tests {
     #[test]
     fn office_and_the_old_words_that_run_it() {
         let a = p(&["office"]).unwrap();
-        assert_eq!((a.app, a.new_kind), (AppId::Office, None));
+        assert_eq!((a.app, a.new_kind), (AppId::Office.into(), None));
         for (word, kind) in [
             ("docs", Kind::Doc),
             ("sheets", Kind::Sheet),
@@ -284,14 +311,18 @@ mod tests {
         ] {
             // The alias runs Office, and with no file starts a blank one of its kind.
             let a = p(&[word]).unwrap();
-            assert_eq!((a.app, a.new_kind), (AppId::Office, Some(kind)), "{word}");
+            assert_eq!(
+                (a.app, a.new_kind),
+                (AppId::Office.into(), Some(kind)),
+                "{word}"
+            );
             // With a file, the file decides.
             let a = p(&[word, "/home/u/x.pikkosheet"]).unwrap();
-            assert_eq!((a.app, a.new_kind), (AppId::Office, None), "{word}");
+            assert_eq!((a.app, a.new_kind), (AppId::Office.into(), None), "{word}");
             assert_eq!(a.targets, ["/home/u/x.pikkosheet"]);
         }
         // The editors are not apps of their own any more, and Office takes no --place or --page.
-        assert_eq!(app_of("docs"), Some(AppId::Office));
+        assert_eq!(app_of("docs"), Some(AppId::Office.into()));
         assert!(p(&["office", "--place", "home"]).is_err());
         assert!(p(&["docs", "--page", "wifi"]).is_err());
         assert_eq!(app_name(AppId::Office), "office");
@@ -301,7 +332,7 @@ mod tests {
     #[test]
     fn clock_takes_an_alarms_number_and_nothing_else() {
         let a = p(&["clock"]).unwrap();
-        assert_eq!((a.app, a.alarm), (AppId::Clock, None));
+        assert_eq!((a.app, a.alarm), (AppId::Clock.into(), None));
         for words in [&["clock", "--alarm", "12"][..], &["clock", "--alarm=12"]] {
             assert_eq!(p(words).unwrap().alarm, Some(12), "{words:?}");
         }
@@ -373,6 +404,33 @@ mod tests {
             &["files", ""][..],
         ] {
             assert!(p(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn framework_commands_are_new_words() {
+        assert!(!pikko_apps_registry::APPS.is_empty());
+        for e in pikko_apps_registry::APPS {
+            for word in std::iter::once(e.command).chain(e.aliases.iter().copied()) {
+                assert_eq!(legacy_app_of(word), None, "{word} is an old app's word");
+                let a = p(&[word]).unwrap();
+                assert_eq!(a.app.app_id(), e.id, "{word}");
+                assert!(
+                    usage().contains(&format!("pikko-app {}", e.command)),
+                    "{}",
+                    usage()
+                );
+            }
+            // An app that opens nothing takes no files.
+            if !e.targets {
+                assert_eq!(
+                    p(&[e.command, "/tmp/a.txt"]).unwrap_err(),
+                    format!("{} takes no files", e.command)
+                );
+            }
+            for bad in ["--place", "--page", "--detail", "--alarm"] {
+                assert!(p(&[e.command, bad, "x"]).is_err(), "{} {bad}", e.command);
+            }
         }
     }
 }

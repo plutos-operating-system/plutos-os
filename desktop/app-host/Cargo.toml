@@ -11,7 +11,7 @@ publish = false
 default = []
 # Test rig only, never packaged: the org.pikkoos.AppTest1 D-Bus interface
 # (State, CallAs) and the test app page (PIKKO_APP_TEST_PAGE=testapp).
-test-hooks = ["pikko-web-host/test-hooks", "pikko-store/test-hooks", "pikko-settings/test-hooks"]
+test-hooks = ["pikko-web-host/test-hooks", "pikko-store/test-hooks", "pikko-settings/test-hooks", "pikko-apps-registry/test-hooks"]
 
 [[bin]]
 name = "pikko-app"
@@ -26,6 +26,8 @@ pikko-app-bridge = { path = "../app-bridge" }
 pikko-apps-common = { path = "../apps/common", features = ["gtk"] }
 pikko-appmenu = { path = "../appmenu" }
 pikko-apps-core = { path = "../apps-core" }
+# The framework apps (desktop/apps/<name>), generated from their manifests.
+pikko-apps-registry = { path = "../apps-registry" }
 pikko-convert = { path = "../../os/convert" }
 pikko-hwcheck = { path = "../../os/hwcheck" }
 pikko-appsrc = { path = "../../core/pikko-appsrc" }
@@ -43,6 +45,8 @@ pikko-os-core = { path = "../../os/core" }
 pikko-settings = { path = "../apps/settings" }
 pikko-shell-core = { path = "../shell-core" }
 pikko-web-host = { path = "../web-host" }
+# The contract the framework apps' backends keep (desktop/apps/<name>/backend).
+plutos-app = { path = "../../core/plutos-app" }
 async-channel = "2"
 async-trait.workspace = true
 chrono.workspace = true
@@ -128,7 +132,6 @@ assets = [
   ["../apps/data/org.pikkoos.Camera.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Calculator.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Clock.desktop", "usr/share/applications/", "644"],
-  ["../apps/data/org.pikkoos.Monitor.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Files.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Notes.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Settings.desktop", "usr/share/applications/", "644"],
@@ -170,7 +173,6 @@ assets = [
   ["../ui/src/lib/appicons/org.pikkoos.Calculator.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Camera.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Clock.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
-  ["../ui/src/lib/appicons/org.pikkoos.Monitor.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Files.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Music.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Notes.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
@@ -188,6 +190,8 @@ assets = [
   ["../ui/src/lib/appicons/org.pikkoos.WebApp.YouTube.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   # The framework apps' entries and icons, from their folders (desktop/apps/<name>).
   # apps-gen: begin (generated from desktop/apps/*/app.toml; don't edit)
+  ["../apps/data/org.pikkoos.Monitor.desktop", "usr/share/applications/", "644"],
+  ["../apps/monitor/icon.svg", "usr/share/icons/hicolor/scalable/apps/org.pikkoos.Monitor.svg", "644"],
   # apps-gen: end
   ["../apps/data/pikko-apps.lintian-overrides", "usr/share/lintian/overrides/pikko-apps", "644"],
   ["../apps/data/terminal/bashrc", "usr/share/pikko/terminal/", "644"],

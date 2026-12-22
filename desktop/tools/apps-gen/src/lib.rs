@@ -40,6 +40,8 @@ struct Backend {
     package: String,
     /// Its library's name, for Rust.
     lib: String,
+    /// Whether it has a `test-hooks` feature, which the app host's turns on.
+    test_hooks: bool,
 }
 
 /// Every output, by its path under `root`; `None` deletes the file. Nothing
@@ -304,8 +306,8 @@ fn read_apps(root: &Path, builtin: &[&str], errors: &mut Vec<String>) -> (Vec<Ap
     (apps, all_read)
 }
 
-/// Reads `<base>/backend/Cargo.toml`: its package, its `host` feature and
-/// its `pub fn new`.
+/// Reads `<base>/backend/Cargo.toml`: its package, its `host` feature (and
+/// whether it has `test-hooks`) and its `pub fn new`.
 fn read_backend(root: &Path, base: &str, errors: &mut Vec<String>) -> Backend {
     let at = format!("{base}/backend/Cargo.toml");
     let table = match fs::read_to_string(root.join(&at)) {
@@ -335,10 +337,9 @@ fn read_backend(root: &Path, base: &str, errors: &mut Vec<String>) -> Backend {
             String::new()
         }
     };
-    let has_host = table
-        .get("features")
-        .and_then(toml::Value::as_table)
-        .is_some_and(|f| f.contains_key("host"));
+    let features = table.get("features").and_then(toml::Value::as_table);
+    let has_host = features.is_some_and(|f| f.contains_key("host"));
+    let test_hooks = features.is_some_and(|f| f.contains_key("test-hooks"));
     if !has_host {
         errors.push(format!(
             "{at}: needs a `host` feature, which the registry turns on (it may be empty: host = [])"
@@ -356,7 +357,11 @@ fn read_backend(root: &Path, base: &str, errors: &mut Vec<String>) -> Backend {
             "{lib_rs}: needs `pub fn new()`, which the registry calls to make the app"
         ));
     }
-    Backend { package, lib }
+    Backend {
+        package,
+        lib,
+        test_hooks,
+    }
 }
 
 /// The string at `path` in a TOML table, as `package.name`.

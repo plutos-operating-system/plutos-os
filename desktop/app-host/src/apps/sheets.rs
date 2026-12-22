@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use gtk4::glib;
-use pikko_app_bridge::{AppCall, AppId};
+use pikko_app_bridge::AppCall;
 use pikko_apps_common::dialogs::{GtkChooser, open_token, save_token};
 use pikko_apps_common::tokens::{resolve_path, resolve_save_path};
 use pikko_apps_core::drafts::current_pid_start;
@@ -84,10 +84,6 @@ impl SheetsApp {
 
 #[async_trait(?Send)]
 impl AppBackend for SheetsApp {
-    fn app(&self) -> AppId {
-        AppId::Sheets
-    }
-
     async fn handle(&self, call: AppCall, ctx: &AppCtx) -> Result<Value, String> {
         let win = ctx.win_id;
         let roots = ctx.roots.clone();

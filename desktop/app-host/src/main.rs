@@ -18,6 +18,8 @@ mod apps;
 mod backend;
 mod cli;
 mod events;
+mod framework;
+mod host_app;
 mod pam_change;
 // Settings' pages use these (Tasks 12, 17, 22, 37).
 #[allow(dead_code)]
@@ -38,7 +40,7 @@ fn main() -> gtk4::glib::ExitCode {
         Ok(a) => a,
         Err(e) => {
             eprintln!("pikko-app: {e}");
-            eprintln!("{}", cli::USAGE);
+            eprintln!("{}", cli::usage());
             std::process::exit(2);
         }
     };

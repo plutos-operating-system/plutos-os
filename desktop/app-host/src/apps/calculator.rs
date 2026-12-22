@@ -14,9 +14,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use pikko_app_bridge::{
-    Angle, AppCall, AppId, CalcEvalReply, CalcGroupingReply, CalcLoadReply, CalcState,
-    ConvCategory, EvalMode, GroupingView, HistoryRow, MAX_CALC_EXPR_CHARS, MAX_CALC_HISTORY,
-    UnitGroup, UnitView,
+    Angle, AppCall, CalcEvalReply, CalcGroupingReply, CalcLoadReply, CalcState, ConvCategory,
+    EvalMode, GroupingView, HistoryRow, MAX_CALC_EXPR_CHARS, MAX_CALC_HISTORY, UnitGroup, UnitView,
 };
 use pikko_apps_core::calc::{
     self, AngleMode, CalcError, CalcMode, Category, Grouping, History, convert_text, eval_text,
@@ -279,10 +278,6 @@ impl Calculator {
 
 #[async_trait(?Send)]
 impl AppBackend for Calculator {
-    fn app(&self) -> AppId {
-        AppId::Calculator
-    }
-
     async fn handle(&self, call: AppCall, _ctx: &AppCtx) -> Result<Value, String> {
         self.core.call(call)
     }

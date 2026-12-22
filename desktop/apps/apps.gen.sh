@@ -7,11 +7,12 @@
 # any other word.
 apps_gen_bus() {
   case "$1" in
+    monitor) echo org.pikkoos.Monitor ;;
     *) return 1 ;;
   esac
 }
 
 # Each app's desktop entry, by the last part of its id.
-APPS_GEN_ENTRIES=""
+APPS_GEN_ENTRIES="Monitor"
 # Each app's backend crate.
-APPS_GEN_CRATES=""
+APPS_GEN_CRATES="pikko-monitor"
