@@ -22,10 +22,7 @@ fn a_granted_claim_passes() {
         Ok(())
     );
     // A claim may ask for less than the table gives.
-    assert_eq!(
-        check(&claims(&[("org.x.Zip", &["zip"])]), &grants),
-        Ok(())
-    );
+    assert_eq!(check(&claims(&[("org.x.Zip", &["zip"])]), &grants), Ok(()));
 }
 
 #[test]
@@ -54,7 +51,10 @@ fn not_granted() {
     );
     // A page-only app the table doesn't name needs no line.
     assert_eq!(
-        check(&claims(&[("org.x.Zip", &["zip"]), ("org.x.Page", &[])]), &grants),
+        check(
+            &claims(&[("org.x.Zip", &["zip"]), ("org.x.Page", &[])]),
+            &grants
+        ),
         Ok(())
     );
 }

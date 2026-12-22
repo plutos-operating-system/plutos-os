@@ -86,7 +86,8 @@ fn the_longest_namespace_wins() {
         assert_eq!(owner_prefix("zipper_open", owns), None);
     }
     const ZIP: &[&str] = &["zip", "zip_job"];
-    let ns_of = |call: &str| match route(&format!(r#"{{"id":1,"body":{{"call":"{call}"}}}}"#), ZIP) {
+    let ns_of = |call: &str| match route(&format!(r#"{{"id":1,"body":{{"call":"{call}"}}}}"#), ZIP)
+    {
         Ok(Routed {
             target: Target::Own { ns, .. },
             ..

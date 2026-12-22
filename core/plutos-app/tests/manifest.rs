@@ -55,7 +55,14 @@ fn the_monitor_manifest_parses() {
     assert_eq!(m.categories, ["System", "Monitor"]);
     assert_eq!(
         m.keywords,
-        ["task manager", "activity", "processes", "memory", "cpu", "slow"]
+        [
+            "task manager",
+            "activity",
+            "processes",
+            "memory",
+            "cpu",
+            "slow"
+        ]
     );
     assert_eq!(m.owns, Some(vec!["monitor".to_string()]));
     // What it leaves out takes the defaults.
@@ -130,8 +137,14 @@ fn each_rule_names_its_field() {
     ];
     for (field, value) in cases {
         let text = with(field, value);
-        let errors = Manifest::parse(&text).expect_err(&format!("{field} = {value} is refused"));
-        assert_eq!(errors.len(), 1, "{field} = {value}: one message, got {errors:?}");
+        let Err(errors) = Manifest::parse(&text) else {
+            panic!("{field} = {value} is refused");
+        };
+        assert_eq!(
+            errors.len(),
+            1,
+            "{field} = {value}: one message, got {errors:?}"
+        );
         assert!(
             errors[0].contains(field),
             "{field} = {value}: the message names the field: {:?}",

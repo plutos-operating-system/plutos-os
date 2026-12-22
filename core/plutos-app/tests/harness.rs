@@ -28,9 +28,7 @@ impl Call for DemoCall {
 
     fn check(&self) -> Result<(), String> {
         match self {
-            DemoCall::DemoEcho { text } if text.chars().count() > 10 => {
-                Err("text too long".into())
-            }
+            DemoCall::DemoEcho { text } if text.chars().count() > 10 => Err("text too long".into()),
             _ => Ok(()),
         }
     }

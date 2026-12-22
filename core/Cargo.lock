@@ -3536,6 +3536,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutos-app"
+version = "0.4.1"
+dependencies = [
+ "pap-page",
+ "pikko-ipc",
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "plutos-relay"
 version = "0.1.0"
 source = "git+https://github.com/plutos-operating-system/plutos-relay?tag=v0.1.0#8acecf4d2e7a5562b1fe5e374981386635561862"
