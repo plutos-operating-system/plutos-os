@@ -13,12 +13,12 @@
 //! line.
 
 /// Each built-in id and the namespaces it may own, sorted by id. A namespace
-/// is given to one app only, and never `app` or `pap` (the host's).
+/// is given to one app only, and never `app`, `pap`, or one starting `app_`
+/// or `pap_` (the host's).
 pub const APP_NAMESPACES: &[(&str, &[&str])] = &[
     ("org.pikkoos.Browser", &["browser"]),
     ("org.pikkoos.Camera", &["camera"]),
     ("org.pikkoos.Docs", &["docs"]),
-    ("org.pikkoos.Monitor", &["monitor"]),
     ("org.pikkoos.Sheets", &["sheets"]),
     ("org.pikkoos.Slides", &["slides"]),
     ("org.pikkoos.Terminal", &[]),

@@ -134,6 +134,30 @@ fn reserved() {
         check(&claims(&[("org.x.Zip", &["pap"])]), &grants),
         Err(vec![RightsError::Reserved { ns: "pap".into() }])
     );
+    // A namespace starting app_ or pap_ is the host's too: its calls never
+    // reach the app.
+    let grants = Grants {
+        namespaces: &[("org.x.Zip", &["app_store"])],
+        exempt: NO_EXEMPT,
+    };
+    assert_eq!(
+        check(&claims(&[("org.x.Zip", &["pap_x"])]), &grants),
+        Err(vec![
+            RightsError::Reserved { ns: "pap_x".into() },
+            RightsError::Reserved {
+                ns: "app_store".into()
+            },
+        ])
+    );
+    // A word that only begins with the letters is not.
+    let grants = Grants {
+        namespaces: &[("org.x.Zip", &["apple", "papers"])],
+        exempt: NO_EXEMPT,
+    };
+    assert_eq!(
+        check(&claims(&[("org.x.Zip", &["apple", "papers"])]), &grants),
+        Ok(())
+    );
 }
 
 #[test]
@@ -170,24 +194,19 @@ fn every_error_is_listed_and_said_in_words() {
 }
 
 #[test]
-fn the_real_table_takes_the_monitor() {
+fn the_real_table_holds_with_no_manifests() {
     let grants = Grants {
         namespaces: pikko_ipc::app_rights::APP_NAMESPACES,
         exempt: pikko_ipc::app_rights::NOT_FRAMEWORK_APPS,
     };
+    // Every app it names is exempt until its folder exists.
+    assert_eq!(check(&[], &grants), Ok(()));
+    // A manifest can't take a namespace the table doesn't give it.
     assert_eq!(
         check(&claims(&[("org.pikkoos.Monitor", &["monitor"])]), &grants),
-        Ok(())
-    );
-    // Another app can't take the Monitor's namespace.
-    assert!(
-        check(
-            &claims(&[
-                ("org.pikkoos.Monitor", &["monitor"]),
-                ("org.pikkoos.Notes", &["monitor"])
-            ]),
-            &grants
-        )
-        .is_err()
+        Err(vec![RightsError::NotGranted {
+            app: "org.pikkoos.Monitor".into(),
+            ns: "monitor".into()
+        }])
     );
 }

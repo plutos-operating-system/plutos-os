@@ -63,8 +63,6 @@ fn default_csp() -> String {
 
 /// The words a command can't be: they mean something else to `pikko-app`.
 const RESERVED_COMMANDS: [&str; 3] = ["made", "dev", "install"];
-/// The host's own namespaces.
-const RESERVED_NAMESPACES: [&str; 2] = ["app", "pap"];
 
 const MAX_ID: usize = 100;
 const MAX_NAME: usize = 60;
@@ -152,7 +150,7 @@ impl Manifest {
                         say(
                             "owns",
                             format!(
-                                "{ns:?} must be up to {MAX_NAMESPACE} of a-z and 0-9 in words joined by _, and not app or pap"
+                                "{ns:?} must be up to {MAX_NAMESPACE} of a-z and 0-9 in words joined by _, and not app, pap or one starting app_ or pap_"
                             ),
                         );
                     } else if owns[..i].contains(ns) {
@@ -222,7 +220,8 @@ fn is_command(word: &str) -> bool {
         && !RESERVED_COMMANDS.contains(&word)
 }
 
-/// `[a-z][a-z0-9]*(_[a-z0-9]+)*`, at most 32, and not the host's.
+/// `[a-z][a-z0-9]*(_[a-z0-9]+)*`, at most 32, and not the host's (`app`,
+/// `pap`, or one starting `app_` or `pap_`).
 fn is_namespace(ns: &str) -> bool {
     let mut words = ns.split('_');
     let first_ok = words.next().is_some_and(|w| {
@@ -237,7 +236,7 @@ fn is_namespace(ns: &str) -> bool {
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         })
         && ns.len() <= MAX_NAMESPACE
-        && !RESERVED_NAMESPACES.contains(&ns)
+        && !crate::route::is_hosts(ns)
 }
 
 /// `[A-Za-z][A-Za-z0-9-]*`.

@@ -24,7 +24,8 @@ pub enum RightsError {
     Orphan { app: String },
     /// The table gives one namespace twice.
     GrantedTwice { ns: String },
-    /// A namespace the host answers itself was claimed or given.
+    /// A namespace the host answers itself (`app`, `pap`, `app_…`, `pap_…`)
+    /// was claimed or given.
     Reserved { ns: String },
     /// An exempt app has a manifest after all.
     ExemptHasManifest { app: String },
@@ -59,8 +60,6 @@ impl std::fmt::Display for RightsError {
 
 impl std::error::Error for RightsError {}
 
-const RESERVED: [&str; 2] = ["app", "pap"];
-
 /// Checks `claims`, each manifest's id and its resolved `owns`, against
 /// `grants`. Every mistake is listed.
 pub fn check(claims: &[(String, Vec<String>)], grants: &Grants) -> Result<(), Vec<RightsError>> {
@@ -74,7 +73,7 @@ pub fn check(claims: &[(String, Vec<String>)], grants: &Grants) -> Result<(), Ve
             .find(|(id, _)| id == app)
             .map_or(&[][..], |(_, given)| *given);
         for ns in owns {
-            if RESERVED.contains(&ns.as_str()) {
+            if is_hosts(ns) {
                 reserved(&mut errors, ns);
                 continue;
             }
@@ -105,7 +104,7 @@ pub fn check(claims: &[(String, Vec<String>)], grants: &Grants) -> Result<(), Ve
             });
         }
         for ns in *given {
-            if RESERVED.contains(ns) {
+            if is_hosts(ns) {
                 reserved(&mut errors, ns);
             } else if granted.contains(ns) {
                 errors.push(RightsError::GrantedTwice { ns: ns.to_string() });

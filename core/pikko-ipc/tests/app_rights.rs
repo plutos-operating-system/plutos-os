@@ -15,7 +15,11 @@ fn the_real_table_is_consistent() {
         assert!(ids.insert(*id), "{id} has one line");
         for ns in *namespaces {
             assert!(granted.insert(*ns), "{ns} is given to one app only");
-            assert!(!["app", "pap"].contains(ns), "{ns} is the host's");
+            let first_word = ns.split('_').next();
+            assert!(
+                first_word != Some("app") && first_word != Some("pap"),
+                "{ns} is the host's"
+            );
         }
     }
     let mut exempt = BTreeSet::new();

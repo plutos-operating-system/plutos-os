@@ -17,6 +17,12 @@ pub const MAX_CALL_BYTES: usize = 65_536;
 /// The call names the host answers itself, for every app.
 pub const SHARED_PREFIXES: [&str; 2] = ["app_", "pap_"];
 
+/// Whether a namespace is the host's: `app` or `pap`, or one that starts
+/// with `app_` or `pap_` (every call in it would go to the host).
+pub(crate) fn is_hosts(ns: &str) -> bool {
+    ns == "app" || ns == "pap" || SHARED_PREFIXES.iter().any(|p| ns.starts_with(p))
+}
+
 /// Where a message goes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {

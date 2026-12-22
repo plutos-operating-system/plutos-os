@@ -126,6 +126,8 @@ fn each_rule_names_its_field() {
         ("owns", &long_ns),
         ("owns", r#"["app"]"#),
         ("owns", r#"["pap"]"#),
+        ("owns", r#"["app_store"]"#),
+        ("owns", r#"["pap_x"]"#),
         ("owns", r#"["hello", "hello"]"#),
         ("categories", "[]"),
         ("categories", r#"["9Lives"]"#),
