@@ -186,6 +186,9 @@ assets = [
   ["../ui/src/lib/appicons/org.pikkoos.WebApp.GoogleDrive.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.WebApp.Wikipedia.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.WebApp.YouTube.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+  # The framework apps' entries and icons, from their folders (desktop/apps/<name>).
+  # apps-gen: begin (generated from desktop/apps/*/app.toml; don't edit)
+  # apps-gen: end
   ["../apps/data/pikko-apps.lintian-overrides", "usr/share/lintian/overrides/pikko-apps", "644"],
   ["../apps/data/terminal/bashrc", "usr/share/pikko/terminal/", "644"],
   ["../apps/data/terminal/zdotdir/.zshrc", "usr/share/pikko/terminal/zdotdir/", "644"],

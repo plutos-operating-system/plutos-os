@@ -9,7 +9,8 @@
     "build": "node build.mjs",
     "build:test": "PIKKO_UI_TESTPAGE=1 node build.mjs",
     "lint": "eslint src packages && node scripts/lint-check.mjs && node scripts/gen-appicons.mjs --check",
-    "typecheck": "node node_modules/typescript-7/bin/tsc -p ."
+    "typecheck": "node node_modules/typescript-7/bin/tsc -p .",
+    "apps:gen": "cargo run --manifest-path ../Cargo.toml --locked -p pikko-apps-gen && node scripts/gen-appicons.mjs"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",
