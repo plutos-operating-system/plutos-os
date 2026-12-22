@@ -40,10 +40,11 @@ if [ "${1:-}" = --inside ]; then
     [ -d /sys/kernel/security/apparmor ] || mount -t securityfs securityfs /sys/kernel/security
     [ -f /sys/kernel/security/apparmor/profiles ] || fail "no AppArmor in this kernel"
     apt-get update -qq >/dev/null
-    # The browser's own runtime (pikko-apps' Depends that it uses), a
-    # headless compositor and a session bus. Not pikko-apps itself yet.
+    # The browser's own runtime (pikko-apps' Depends that it uses: it links
+    # gtk4-layer-shell through web-host), a headless compositor and a
+    # session bus. Not pikko-apps itself yet.
     apt-get install -y -qq --no-install-recommends labwc dbus-daemon dbus-bin apparmor \
-      libwebkitgtk-6.0-4 gstreamer1.0-plugins-base gstreamer1.0-plugins-good >/tmp/setup.log 2>&1 || {
+      libwebkitgtk-6.0-4 libgtk4-layer-shell0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good >/tmp/setup.log 2>&1 || {
       tail -n 40 /tmp/setup.log
       fail "setup"
     }
