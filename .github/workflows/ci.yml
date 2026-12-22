@@ -912,8 +912,11 @@ jobs:
       # Every cc-test, on the test-hook build. pap_conformance (the PAP
       # conformance app against pap-web, the Rust reference, pap-accesskit and
       # a broken reference) and pap_qt (against the Qt plugin) are among them:
-      # this is where the conformance app runs.
-      - run: RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh --shard ${{ matrix.shard }}/3
+      # this is where the conformance app runs. The rig gets 8 GB on every
+      # runner: browser_mem's budget test is the browser plan's 8 GB laptop
+      # and checks the container's memory.max is that (not our runners' 9 GB,
+      # nor no limit on GitHub's).
+      - run: PIKKO_DOCKER_MEMORY=8g RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh --shard ${{ matrix.shard }}/3
       # The offline test with no network at all: the run above built it (and
       # skipped it, having a network).
       - run: RIG_NETWORK=none RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh --shard ${{ matrix.shard }}/3 pap_offline
