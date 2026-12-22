@@ -5,15 +5,31 @@
 // can say is about CPU work on the page's main thread (layout, script), which
 // is the same on any machine; paint and composite on a real GPU are not
 // measured here.
+//
+// A measurement is a number of frames, not a span of time: on a busy runner
+// (software rendering, a shared CPU, other test workers) a frame can take
+// 460 ms, so a fixed 600 ms window held two or three frames and the test
+// failed on the runner's load, not on the page. Each one waits for FRAMES
+// frames and at least the span the enter plays in, however long that takes,
+// and fails only if the page stops drawing (fewer than FRAMES in LIMIT_MS).
 import { expect, test, type Page } from "@playwright/test";
 import { emit, mount } from "./harness";
 
 const say = (what: string, data: unknown) => console.log(`FRAMETIMING ${what} ${JSON.stringify(data)}`);
 
-/** The gaps between animation frames over `ms`, in milliseconds. */
-function frameGaps(page: Page, ms: number) {
+/** Frames a measurement waits for (a calm runner draws about 36 in 600 ms). */
+const FRAMES = 20;
+/** The longest a measurement waits for them. The slowest runner seen drew a
+ * frame every 463 ms (20 frames in about 9 s); a page that draws fewer than
+ * FRAMES in this long has stopped (a hung main thread, a frame callback that
+ * throws), which no load on a working computer explains. */
+const LIMIT_MS = 20_000;
+
+/** The gaps between animation frames, in milliseconds: at least `frames` of
+ * them and at least `span` ms of them, or what came before `limit` ms. */
+function frameGaps(page: Page, frames: number, span: number, limit = LIMIT_MS) {
   return page.evaluate(
-    (span) =>
+    ([want, span, limit]) =>
       new Promise<number[]>((done) => {
         const gaps: number[] = [];
         let last = performance.now();
@@ -21,12 +37,13 @@ function frameGaps(page: Page, ms: number) {
         const tick = (now: number) => {
           gaps.push(now - last);
           last = now;
-          if (now - t0 < span) requestAnimationFrame(tick);
+          const took = now - t0;
+          if (took < limit && (gaps.length < want || took < span)) requestAnimationFrame(tick);
           else done(gaps);
         };
         requestAnimationFrame(tick);
       }),
-    ms,
+    [frames, span, limit] as const,
   );
 }
 
@@ -38,17 +55,65 @@ const stats = (gaps: number[]) => {
 
 for (const surface of ["cmdbar", "control", "history", "wallpaper", "overview", "appsgrid"]) {
   test(`open ${surface}: time to ready and frame gaps while it enters`, async ({ page }) => {
-    const base = await page.evaluate(() => performance.now());
-    void base;
+    test.setTimeout(90_000);
     const t0 = Date.now();
     await mount(page, surface, surface === "history" ? [{ event: "history", data: [] }] : [], { motion: true });
     const ready = Date.now() - t0;
+    // The first enter after the page loads also pays, once, for its first
+    // paint (fonts, pictures, styles): measured and printed as `cold`. Then
+    // the page at rest (what this computer gives right now, with nothing
+    // moving: `idle`), and the enter again, the way a panel comes back (the
+    // host hides a panel, it is not loaded again).
     await page.evaluate(() => window.__pikkoMotion!("enter"));
-    const gaps = await frameGaps(page, 600);
-    say(`open ${surface}`, { readyMs: ready, ...stats(gaps) });
-    expect(gaps.length).toBeGreaterThan(3);
+    const cold = await frameGaps(page, FRAMES, 600);
+    const idle = await frameGaps(page, FRAMES, 0);
+    await page.evaluate(() => window.__pikkoMotion!("enter"));
+    const gaps = await frameGaps(page, FRAMES, 600);
+    say(`open ${surface}`, {
+      readyMs: ready,
+      ...stats(gaps),
+      cold: stats(cold),
+      idleMedian: stats(idle).median,
+    });
+    for (const [what, g] of [["cold enter", cold], ["page at rest", idle], ["enter", gaps]] as const) {
+      expect(g.length, `${what}: the page drew ${g.length} frames in ${LIMIT_MS} ms`).toBeGreaterThanOrEqual(FRAMES);
+    }
   });
 }
+
+/** Makes every frame cost `ms` of main-thread work, the way a busy runner
+ * (a shared CPU, other test workers) makes this page's frames slow. */
+function busy(page: Page, ms: number) {
+  return page.evaluate((cost) => {
+    const hog = () => {
+      const t = performance.now();
+      while (performance.now() - t < cost) {
+        // the runner's load
+      }
+      requestAnimationFrame(hog);
+    };
+    requestAnimationFrame(hog);
+  }, ms);
+}
+
+test("on a busy computer (a frame every 250 ms) the enter is still measured", async ({ page }) => {
+  test.setTimeout(60_000);
+  await mount(page, "cmdbar", [], { motion: true });
+  await busy(page, 250);
+  await page.evaluate(() => window.__pikkoMotion!("enter"));
+  const gaps = await frameGaps(page, FRAMES, 600);
+  say("open cmdbar, busy", stats(gaps));
+  expect(gaps.length).toBeGreaterThanOrEqual(FRAMES);
+});
+
+test("a page that stops drawing is still caught: a frame every second is too few", async ({ page }) => {
+  await mount(page, "cmdbar", [], { motion: true });
+  await busy(page, 1000);
+  await page.evaluate(() => window.__pikkoMotion!("enter"));
+  // The same check as the open tests, with a 3 s limit in place of LIMIT_MS.
+  const gaps = await frameGaps(page, FRAMES, 600, 3000);
+  expect(gaps.length).toBeLessThan(FRAMES);
+});
 
 test("a slider drag: width and left against translate, same page (translate was tried and not adopted: see the doc)", async ({ page }) => {
   await mount(page, "control", [], { motion: true });
@@ -96,7 +161,7 @@ test("a banner list that changes: reports to the host", async ({ page }) => {
   for (let i = 1; i <= 6; i++) {
     await emit(page, { event: "banners", data: [note(i), note(i + 1), note(i + 2)] });
   }
-  const gaps = await frameGaps(page, 500);
+  const gaps = await frameGaps(page, FRAMES, 500);
   const sent = await page.evaluate(() => window.__mockBridge!.calls.map((c) => c.call));
   say("six banner changes", {
     ms: Date.now() - t0,
