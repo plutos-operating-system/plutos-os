@@ -50,6 +50,30 @@ for (const surface of ["cmdbar", "control", "history", "wallpaper", "overview", 
   });
 }
 
+/** Makes every frame cost `ms` of main-thread work, the way a busy runner
+ * (a shared CPU, other test workers) makes this page's frames slow. */
+function busy(page: Page, ms: number) {
+  return page.evaluate((cost) => {
+    const hog = () => {
+      const t = performance.now();
+      while (performance.now() - t < cost) {
+        // the runner's load
+      }
+      requestAnimationFrame(hog);
+    };
+    requestAnimationFrame(hog);
+  }, ms);
+}
+
+test("on a busy computer (a frame every 250 ms) the enter is still measured", async ({ page }) => {
+  await mount(page, "cmdbar", [], { motion: true });
+  await busy(page, 250);
+  await page.evaluate(() => window.__pikkoMotion!("enter"));
+  const gaps = await frameGaps(page, 600);
+  say("open cmdbar, busy", stats(gaps));
+  expect(gaps.length).toBeGreaterThan(3);
+});
+
 test("a slider drag: width and left against translate, same page (translate was tried and not adopted: see the doc)", async ({ page }) => {
   await mount(page, "control", [], { motion: true });
   const result = await page.evaluate(() => {
