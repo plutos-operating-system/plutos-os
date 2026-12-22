@@ -1,0 +1,18 @@
+[package]
+name = "plutos-app"
+description = "The Plutos app contract: the App trait, AppCtx, the manifest types, and a test harness that runs a backend without a window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# Published with the PAP crates later; not yet.
+publish = false
+
+[dependencies]
+pap-page = { path = "../pap-page" }
+serde = { version = "~1.0", features = ["derive"] }
+serde_json = "~1.0"
+toml = "~1.2"
+
+[dev-dependencies]
+pikko-ipc = { path = "../pikko-ipc" }

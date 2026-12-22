@@ -1,0 +1,1 @@
+//! The Plutos app contract.
