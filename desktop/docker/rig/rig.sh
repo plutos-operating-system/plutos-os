@@ -9,7 +9,10 @@
 #
 # rig_up [--outputs N] [--labwc-config DIR] [--trusted]
 #                                              start dbus + labwc (1440x900 outputs).
-#   RIG_LABWC=PATH starts that labwc binary. --trusted (or RIG_TRUSTED=1) needs
+#   RIG_LABWC=PATH starts that labwc binary. Without it, rig_up starts Ubuntu's
+#   labwc built with the fixed wlroots (os/pikko-labwc/build-run.sh --stock),
+#   and the image's own labwc only when that build is missing (rig_default_labwc).
+#   --trusted (or RIG_TRUSTED=1) needs
 #   the pikko-labwc patch: labwc then serves the trusted socket at
 #   $RIG_RUNTIME/pikko-wl/wayland-0, WAYLAND_DISPLAY is its absolute path and
 #   $RIG_RUNTIME/pikko/trusted.env says so, as pikko-session-start does.
@@ -52,6 +55,26 @@ RIG_OUT="${RIG_OUT:-/tmp/rig-out}"
 RIG_PIDS=()
 
 rig_log() { echo "rig: $*" >&2; }
+
+# The labwc rig_up starts when RIG_LABWC is not set: Ubuntu's labwc built with
+# the fixed wlroots (os/pikko-labwc/build-run.sh --stock, as desktop-session
+# uses), or RIG_STOCK_LABWC. The image's own /usr/bin/labwc runs on Ubuntu's
+# wlroots 0.19.2, whose shm allocator frees buffers without wlr_buffer_finish():
+# when an output is unplugged the compositor's heap is corrupted and it dies at
+# random ("corrupted double-linked list", "double free or corruption").
+# os/pikko-labwc/wlroots-patches/0001 is the upstream fix (wlroots 4279ee50, in
+# 0.19.3). That labwc is started only when the fixed one is not built, and
+# rig_up says so.
+rig_default_labwc() {
+  local stock="${RIG_STOCK_LABWC:-$RIG_DIR/../../../os/pikko-labwc/out/stock/usr/bin/labwc}"
+  if [ -x "$stock" ]; then
+    echo "$stock"
+    return
+  fi
+  rig_log "no $stock (os/pikko-labwc/build-run.sh --stock): starting the image's labwc," \
+    "whose wlroots 0.19.2 corrupts its heap when an output is unplugged (os/pikko-labwc/wlroots-patches/0001)"
+  echo labwc
+}
 
 # Starts a background process whose PID rig_down kills; sets RIG_LAST_PID.
 rig_spawn() {
@@ -130,7 +153,7 @@ rig_output_names() {
 }
 
 rig_up() {
-  local outputs=1 config="" trusted="${RIG_TRUSTED:-}" labwc="${RIG_LABWC:-labwc}"
+  local outputs=1 config="" trusted="${RIG_TRUSTED:-}" labwc="${RIG_LABWC:-}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --outputs) outputs="$2"; shift 2 ;;
@@ -139,6 +162,8 @@ rig_up() {
       *) rig_log "rig_up: unknown option $1"; return 2 ;;
     esac
   done
+
+  [ -n "$labwc" ] || labwc="$(rig_default_labwc)"
 
   set -a
   # shellcheck source=/dev/null # plain VAR=value lines
