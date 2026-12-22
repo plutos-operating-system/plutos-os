@@ -47,7 +47,9 @@ make_suite() { # suite pool_dir percent_table
         mkdir -p "$d"
         apt-ftparchive --arch "$arch" packages "$2" > "$d/Packages"
         sh "$here/phase-packages.sh" "$d/Packages" "$3"
-        gzip -9kf "$d/Packages"
+        # -n: no file name or time in the header, so the same Packages gives the
+        # same bytes (and the same hashes in Release) whenever it is built.
+        gzip -9nkf "$d/Packages"
     done
     apt-ftparchive \
         -o APT::FTPArchive::Release::Origin=Pikko \
