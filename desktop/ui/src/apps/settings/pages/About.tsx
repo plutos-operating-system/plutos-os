@@ -3,7 +3,7 @@
 // as markup. Memory is looked at again every 5 seconds while the page is open.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { AboutInfoReply } from "../../../gen/apps/AboutInfoReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

@@ -2,7 +2,7 @@
 // it doesn't understand stays here, with its answer below. An hour that could be in either half of
 // the day is asked about ("Morning or evening?"), with a button for each time, and nothing is set
 // until one is pressed.
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Words } from "./parts";
 import { MAX_SENTENCE } from "./entry";
 import type { Clock } from "./state";

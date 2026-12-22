@@ -1,13 +1,15 @@
-// The colour roles (src/lib/tokens.css): every pair of text and surface is
+// The colour roles (packages/app/src/tokens.css): every pair of text and surface is
 // readable, the design's values are exactly these, and no stylesheet still
 // uses a name from the old look.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
-const SRC = join(resolve(import.meta.dirname, ".."), "src");
-const TOKENS = readFileSync(join(SRC, "lib/tokens.css"), "utf8");
-const HC = readFileSync(join(SRC, "lib/hc.css"), "utf8");
+const UI = resolve(import.meta.dirname, "..");
+const SRC = join(UI, "src");
+const PKG = join(UI, "packages/app/src");
+const TOKENS = readFileSync(join(PKG, "tokens.css"), "utf8");
+const HC = readFileSync(join(PKG, "hc.css"), "utf8");
 
 const VALUES = {
   page: "#FFFFFF",
@@ -130,10 +132,12 @@ test("no stylesheet or component uses a name from the old look", () => {
       return statSync(p).isDirectory() ? files(p) : /\.(css|tsx?)$/.test(n) ? [p] : [];
     });
   const old = /var\(--(rust|rust-light|rust-deep|coral|sky|peach|mist|haze|moon|heart-ice|boot-black|grey)\b/;
-  const left = files(SRC).flatMap((f) =>
-    readFileSync(f, "utf8")
-      .split("\n")
-      .flatMap((l, i) => (old.test(l) ? [`${f.slice(SRC.length + 1)}:${i + 1}`] : [])),
+  const left = [SRC, PKG].flatMap((root) =>
+    files(root).flatMap((f) =>
+      readFileSync(f, "utf8")
+        .split("\n")
+        .flatMap((l, i) => (old.test(l) ? [`${f.slice(root.length + 1)}:${i + 1}`] : [])),
+    ),
   );
   expect(left).toEqual([]);
 });

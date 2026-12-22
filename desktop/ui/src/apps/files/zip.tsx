@@ -17,8 +17,8 @@ import type { JobEnd } from "../../gen/apps/JobEnd";
 import type { JobsView } from "../../gen/apps/JobsView";
 import type { JobView } from "../../gen/apps/JobView";
 import type { ZipView } from "../../gen/apps/ZipView";
-import { appCall, onHostEvent } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 import { fmtSize, words } from "./words";
 
 /** Where the files go: beside the zip, or into a folder the person picks. */

@@ -3,7 +3,7 @@
 // message is the piece written out as JSON text again (quotes and newlines
 // are escaped, so a piece can double in size), so a piece is cut by its
 // escaped size too, and stays well under the cap.
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 
 /** The most a document body may be: the format's own cap. */
 export const MAX_BODY_BYTES = 5 * 1024 * 1024;

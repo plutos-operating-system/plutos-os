@@ -9,7 +9,7 @@
 // its app's default action); its other actions are buttons below it. Each
 // one can be dismissed.
 import { useId } from "preact/hooks";
-import type { NotificationView } from "../../gen/NotificationView";
+import type { NotificationView } from "../../../../src/gen/NotificationView";
 import { Icon } from "./Icon";
 
 type Props = {

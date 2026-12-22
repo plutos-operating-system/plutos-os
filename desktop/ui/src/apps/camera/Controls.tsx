@@ -2,7 +2,7 @@
 // As drawn (PvCamera), it is a round white button on the dark strip; its words
 // are kept for screen readers and the tests, and shown only as the label.
 import { useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type CamState, words } from "./types";
 
 interface Props {

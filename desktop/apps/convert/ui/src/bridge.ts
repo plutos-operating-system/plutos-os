@@ -1,6 +1,6 @@
 // The convert page's side of its bridge. Calls go to the app host (pikko-app)
 // as JSON through the one `pikko` message handler and come back as a Reply, the
-// same wire as every built-in app (lib/appbridge.ts). The only thing this page
+// same wire as every built-in app (@plutos/app appbridge.ts). The only thing this page
 // may ask is a ConvertCall, sent in the `convert` namespace; the host refuses
 // everything else from this bundle. No call carries a path, a command or a
 // password: Ubuntu's own window asks for the password.

@@ -4,7 +4,7 @@
 // each thumbnail is an <img> of a pikko:// address the host serves from its
 // cache. A file name is drawn as a text node, never as markup.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type Item, type ListReply, PAGE, words } from "./types";
 
 const CELL = 148;

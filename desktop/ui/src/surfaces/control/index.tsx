@@ -15,7 +15,7 @@
 // Network and output names are outside text: text nodes only.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./control.css";
 import { call, on } from "../../lib/bridge";
@@ -23,9 +23,9 @@ import type { Call } from "../../gen/Call";
 import type { Event } from "../../gen/Event";
 import type { TierGroup } from "../../gen/TierGroup";
 import type { WifiNet } from "../../gen/WifiNet";
-import { Segmented } from "../../lib/components/Segmented";
-import { Slider } from "../../lib/components/Slider";
-import { Tile } from "../../lib/components/Tile";
+import { Segmented } from "@plutos/app/components/Segmented";
+import { Slider } from "@plutos/app/components/Slider";
+import { Tile } from "@plutos/app/components/Tile";
 
 type ControlData = Extract<Event, { event: "control" }>["data"];
 type WifiData = Extract<Event, { event: "wifi" }>["data"];

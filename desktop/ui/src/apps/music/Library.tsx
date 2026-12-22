@@ -2,7 +2,7 @@
 // at most 100 songs back) and the songs it found. Searching works in any script, Tamil
 // included. A song is drawn as text nodes; the page holds song numbers, never paths.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { clock, MAX_QUERY, type PlayerState, type SearchReply, type Song, words } from "./types";
 
 const DEBOUNCE_MS = 250;

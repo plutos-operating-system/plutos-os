@@ -1,7 +1,7 @@
 // Screen 5: progress, from the helper's Progress lines (done of total, and the
 // words for the step just finished).
 import type { Progress } from "../src/gen/replies";
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 export function ProgressScreen({

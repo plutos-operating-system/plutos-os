@@ -3,8 +3,8 @@
 // person answers; "Don't send" is the default.
 import { useEffect, useRef } from "preact/hooks";
 import type { BrowserResendAsk } from "../../gen/apps/BrowserResendAsk";
-import { appCall } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
+import { appCall } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 
 export function ResendBar({ ask, onDone }: { ask: BrowserResendAsk; onDone: () => void }) {
   const keep = useRef<HTMLButtonElement>(null);

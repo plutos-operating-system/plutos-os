@@ -2,7 +2,7 @@
 // network). One press sends one music_play_mix to the host's engine; the page never
 // goes through the assistant.
 import { useEffect, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type MixesReply, type MixTile, type PlayerState, words } from "./types";
 
 interface Props {

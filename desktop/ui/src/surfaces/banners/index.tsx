@@ -7,13 +7,13 @@
 // Notification text is outside text: text nodes only (see Notification).
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "../../lib/notification.css";
 import "./banners.css";
 import { call, on } from "../../lib/bridge";
 import type { NotificationView } from "../../gen/NotificationView";
 import type { Rect } from "../../gen/Rect";
-import { Notification } from "../../lib/components/Notification";
+import { Notification } from "@plutos/app/components/Notification";
 import { useLeaving, useSlide } from "../../lib/presence";
 
 /** Room below the last card (its shadow). */

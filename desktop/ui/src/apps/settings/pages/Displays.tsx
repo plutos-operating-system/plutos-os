@@ -17,7 +17,7 @@ import type { PrefKey } from "../../../gen/apps/PrefKey";
 import type { PlugChoice } from "../../../gen/PlugChoice";
 import type { PrefValue } from "../../../gen/apps/PrefValue";
 import type { SettingsEvent } from "../../../gen/apps/SettingsEvent";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import "./displays.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

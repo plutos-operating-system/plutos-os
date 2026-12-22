@@ -1,5 +1,5 @@
 # Plutos window theme for labwc (labwc-theme(5)).
-# Colours (desktop/ui/src/lib/tokens.css): ground #0E1116, text #F2F4F8,
+# Colours (desktop/ui/packages/app/src/tokens.css): ground #0E1116, text #F2F4F8,
 # quiet text #9AA3B2, the choice #8FB0FF.
 # Over windows Plutos uses a solid tint (about 88% ground) instead of blur,
 # so the title bar is a plain colour.

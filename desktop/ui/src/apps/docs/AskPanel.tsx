@@ -5,7 +5,7 @@
 // throws it away. With no model, the card shows the assistant's plain words.
 import { useRef, useState } from "preact/hooks";
 import type { Where } from "../../gen/Where";
-import { WHERE_TAG } from "../../lib/components/Card";
+import { WHERE_TAG } from "@plutos/app/components/Card";
 
 /** The most characters of an instruction or description (the host's limits). */
 export const MAX_INSTRUCTION = 1000;

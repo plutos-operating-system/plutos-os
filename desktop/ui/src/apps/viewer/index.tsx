@@ -14,8 +14,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ViewerChunk } from "../../gen/apps/ViewerChunk";
 import type { ViewerInfoReply } from "../../gen/apps/ViewerInfoReply";
 import { followContrast } from "../../lib/a11y";
-import { appCall, onAppMenu, onHostEvent } from "../../lib/appbridge";
-import { type AppApi, startApp } from "../_shell";
+import { appCall, onAppMenu, onHostEvent } from "@plutos/app/appbridge";
+import { type AppApi, startApp } from "@plutos/app";
 import "./viewer.css";
 
 /** The window of text the host sends at a time, in megabytes (the host's TEXT_CHUNK). */

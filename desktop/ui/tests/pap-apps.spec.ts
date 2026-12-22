@@ -8,8 +8,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { clockWith } from "./clock-view";
 import { appCalls, emitApp, mountApp, type MockFs, type MockNote } from "./harness";
-import type { ActionDescriptorJson, PapPageFrame, PapPageNode, PapPageResult } from "../src/lib/pap/types";
-import { FIRST_APP_VERB, STANDARD_VERBS } from "../src/lib/pap/types";
+import type { ActionDescriptorJson, PapPageFrame, PapPageNode, PapPageResult } from "@plutos/app/pap/types";
+import { FIRST_APP_VERB, STANDARD_VERBS } from "@plutos/app/pap/types";
 
 const ON = { pap_open: { on: true } };
 

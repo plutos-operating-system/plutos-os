@@ -7,8 +7,8 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
-import { Segmented } from "../../lib/components/Segmented";
+import { Button } from "@plutos/app/components/Button";
+import { Segmented } from "@plutos/app/components/Segmented";
 import type { Call } from "../../gen/Call";
 import type { FirstPlugView } from "../../gen/FirstPlugView";
 import type { PlugChoice } from "../../gen/PlugChoice";

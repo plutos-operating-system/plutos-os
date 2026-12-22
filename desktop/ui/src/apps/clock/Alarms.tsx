@@ -2,7 +2,7 @@
 // ringer writes that sentence, and what each row says about when it rings.
 import { useEffect, useState } from "preact/hooks";
 import type { ClockAlarm } from "../../gen/apps/ClockAlarm";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Editor } from "./Editor";
 import { Figures, GoneRow, Page, RowText, Switch, UndoAdded, useAdded, Words } from "./parts";
 import { Say } from "./Say";

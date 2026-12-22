@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { ImChoice } from "../../../gen/apps/ImChoice";
 import type { LangInfoReply } from "../../../gen/apps/LangInfoReply";
 import type { LangSource } from "../../../gen/apps/LangSource";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./language.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

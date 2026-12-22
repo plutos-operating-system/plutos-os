@@ -5,15 +5,15 @@
 // Everything shown is the host's text, as text nodes only.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./greeter.css";
 import type { AccessSetting } from "../../gen/AccessSetting";
 import type { GreeterPowerAction } from "../../gen/GreeterPowerAction";
 import type { GreeterState } from "../../gen/GreeterState";
 import type { LockAuthState } from "../../gen/LockAuthState";
 import { call, on } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
-import { Logo } from "../../lib/components/Logo";
+import { Button } from "@plutos/app/components/Button";
+import { Logo } from "@plutos/app/components/Logo";
 
 // Mirrors pikko-signin-core's words.rs.
 const WRONG = "That password didn't work. Try again.";

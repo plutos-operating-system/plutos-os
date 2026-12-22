@@ -24,14 +24,14 @@
 // App names and what is typed are outside text: text nodes only.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
 import "./appsgrid.css";
 import { call, on, startShellProvider } from "../../lib/bridge";
 import type { AppGridItem } from "../../gen/AppGridItem";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
-import { Button } from "../../lib/components/Button";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
+import { Button } from "@plutos/app/components/Button";
 import { SidePanel } from "./side";
 
 export const APP_STORE_ID = "org.pikkoos.AppStore.desktop";

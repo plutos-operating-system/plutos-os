@@ -9,13 +9,13 @@
 // outside text: text nodes only (see Notification).
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "../../lib/notification.css";
 import "./history.css";
 import { call, on } from "../../lib/bridge";
 import type { AppGroup } from "../../gen/AppGroup";
-import { Notification } from "../../lib/components/Notification";
+import { Notification } from "@plutos/app/components/Notification";
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);

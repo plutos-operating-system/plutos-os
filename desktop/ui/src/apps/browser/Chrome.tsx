@@ -10,7 +10,7 @@ import type { AppCall } from "../../gen/apps/AppCall";
 import type { BrowserFirstRun } from "../../gen/apps/BrowserFirstRun";
 import type { BrowserResendAsk } from "../../gen/apps/BrowserResendAsk";
 import type { BrowserState } from "../../gen/apps/BrowserState";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { AddressBar } from "./AddressBar";
 import { bookmark } from "./Bookmarks";
 import { CompatBar, signInText } from "./CompatBar";

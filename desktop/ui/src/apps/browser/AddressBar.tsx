@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Security } from "../../gen/apps/Security";
 import type { Suggestion } from "../../gen/apps/Suggestion";
 import type { TabView } from "../../gen/apps/TabView";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { SUGGESTIONS_ID, Suggestions, inputOf, optionId, useSuggestions } from "./Suggestions";
 
 const LOCK = "M6.5 9V7a3.5 3.5 0 0 1 7 0v2M5.5 9h9v7h-9z";

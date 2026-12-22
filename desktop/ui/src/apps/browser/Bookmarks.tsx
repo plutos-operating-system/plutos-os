@@ -2,7 +2,7 @@
 // or removes the page; here a bookmark opens in the tab, or goes.
 import type { BookmarkItem } from "../../gen/apps/BookmarkItem";
 import type { BookmarkOp } from "../../gen/apps/BookmarkOp";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./tools.css";
 
 export const bookmark = (op: BookmarkOp) => appCall({ call: "browser_bookmark", args: { op } }).catch(() => undefined);

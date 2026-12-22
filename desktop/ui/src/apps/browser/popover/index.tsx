@@ -4,8 +4,8 @@
 // (`tools.popover`); Escape closes it.
 import { useEffect, useState } from "preact/hooks";
 import type { BrowserState } from "../../../gen/apps/BrowserState";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
-import { startApp } from "../../_shell";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { startApp } from "@plutos/app";
 import { About } from "../About";
 import { Bookmarks } from "../Bookmarks";
 import { Downloads } from "../Downloads";

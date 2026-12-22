@@ -4,8 +4,8 @@
 // on this device: there is no face recognition and no cloud. Names and places
 // are drawn as text, and the page holds photo numbers, never paths.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
-import { type AppApi, startApp } from "../_shell";
+import { appCall } from "@plutos/app/appbridge";
+import { type AppApi, startApp } from "@plutos/app";
 import { Library, type Pages } from "./Library";
 import "./photos.css";
 import { type Group, type GroupsReply, type ScanState, words } from "./types";

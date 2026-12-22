@@ -19,15 +19,15 @@
 // What can wait steps aside until it is answered (Ring.tsx).
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./lock.css";
 import type { LockAuthState } from "../../gen/LockAuthState";
 import type { LockCard } from "../../gen/LockCard";
 import type { RingingView } from "../../gen/RingingView";
 import type { SleptCardView } from "../../gen/SleptCardView";
 import { call, on } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
-import { Logo } from "../../lib/components/Logo";
+import { Button } from "@plutos/app/components/Button";
+import { Logo } from "@plutos/app/components/Logo";
 import { Missed, Planet, Ring } from "./Ring";
 
 // Mirrors pikko-signin-core's words.rs.

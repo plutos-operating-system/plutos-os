@@ -34,7 +34,7 @@
 // snippets, window titles and replies are text nodes only.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
 import "./cmdbar.css";
@@ -48,8 +48,8 @@ import type { SearchMode } from "../../gen/SearchMode";
 import type { SnippetView } from "../../gen/SnippetView";
 import type { WindowAction } from "../../gen/WindowAction";
 import type { WindowView } from "../../gen/WindowView";
-import { AppIcon, appIconKey, letterTile, TONES } from "../../lib/components/AppIcon";
-import { Menu, type MenuItem } from "../../lib/components/Menu";
+import { AppIcon, appIconKey, letterTile, TONES } from "@plutos/app/components/AppIcon";
+import { Menu, type MenuItem } from "@plutos/app/components/Menu";
 
 /** How long typing rests before the host is asked. */
 const QUERY_MS = 60;

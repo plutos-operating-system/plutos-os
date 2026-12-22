@@ -25,7 +25,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import "./side.css";
 import type { AppGridItem } from "../../gen/AppGridItem";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
 
 /** The board's groups, in its order, by the apps' desktop ids (without
  * ".desktop"). An app that isn't installed is left out. */

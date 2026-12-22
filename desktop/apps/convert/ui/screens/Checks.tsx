@@ -2,7 +2,7 @@
 // words that end with what to do, shown as text. Next stays disabled while any
 // refusal exists (and while the checks have not run).
 import type { PreflightReply } from "../src/gen/replies";
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 export type ChecksState = { kind: "running" } | { kind: "failed"; words: string } | { kind: "done"; reply: PreflightReply };

@@ -7,13 +7,13 @@
 // asks first on the dock. While presenting, the host holds notifications.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Where } from "../../gen/Where";
-import { appCall, onHostEvent } from "../../lib/appbridge";
-import { registerUndoVerb, registerVerb, type VerbResult } from "../../lib/pap/verbs";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { registerUndoVerb, registerVerb, type VerbResult } from "@plutos/app/pap/verbs";
 import type { OfficeTemplate } from "../../gen/apps/OfficeTemplate";
-import { type AppApi, startApp } from "../_shell";
+import { type AppApi, startApp } from "@plutos/app";
 import { byteLength, CHOOSE_FIRST, MAX_BODY_BYTES, splitChunks } from "../docs/upload";
 import { OnlyOfficeButton } from "../office/OnlyOffice";
-import { documentsChanged, done, failed, Loads, refused, startPap, UndoTokens, useSettle } from "../_shell/pap";
+import { documentsChanged, done, failed, Loads, refused, startPap, UndoTokens, useSettle } from "@plutos/app/frame/pap";
 import { word } from "../office/words";
 import { Editor } from "./Editor";
 import { Present } from "./Present";

@@ -29,7 +29,7 @@
 // dock does: windows can't take the keyboard while the bar holds it.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./menubar.css";
 import { call, on, startShellProvider } from "../../lib/bridge";
 import type { Event } from "../../gen/Event";
@@ -38,11 +38,11 @@ import type { KeyboardLayoutView } from "../../gen/KeyboardLayoutView";
 import type { PapReadingView } from "../../gen/PapReadingView";
 import type { Rect } from "../../gen/Rect";
 import type { ShellTarget } from "../../gen/ShellTarget";
-import { INDICATOR_OFF, Indicator } from "../../lib/components/Indicator";
-import { BatteryIcon, Icon, WifiIcon } from "../../lib/components/Icon";
-import { Logo } from "../../lib/components/Logo";
-import { Menu } from "../../lib/components/Menu";
-import { MenuButton } from "../../lib/components/MenuButton";
+import { INDICATOR_OFF, Indicator } from "@plutos/app/components/Indicator";
+import { BatteryIcon, Icon, WifiIcon } from "@plutos/app/components/Icon";
+import { Logo } from "@plutos/app/components/Logo";
+import { Menu } from "@plutos/app/components/Menu";
+import { MenuButton } from "@plutos/app/components/MenuButton";
 import type { MenuGroup } from "../../gen/MenuGroup";
 import type { MenuItem } from "../../gen/MenuItem";
 import { AppMenuList } from "./AppMenuList";

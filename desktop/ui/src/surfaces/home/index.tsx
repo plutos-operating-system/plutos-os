@@ -16,7 +16,7 @@
 // side panel (`home_layout`): the thread only, in a column.
 import { render, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./home.css";
 import { call, on, startShellProvider } from "../../lib/bridge";
 import { PROTECTED_ATTR } from "../../lib/protect";
@@ -28,9 +28,9 @@ import type { HomeJobSpec } from "../../gen/HomeJobSpec";
 import type { Where } from "../../gen/Where";
 import { ClockRows } from "./clock";
 import { ReviewCard } from "./review";
-import { Button } from "../../lib/components/Button";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
-import { Logo, LogoMark } from "../../lib/components/Logo";
+import { Button } from "@plutos/app/components/Button";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
+import { Logo, LogoMark } from "@plutos/app/components/Logo";
 import {
   type ClockRow,
   APPS,

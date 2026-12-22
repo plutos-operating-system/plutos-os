@@ -18,7 +18,7 @@
 // Window titles, app names and summaries are outside text: text nodes only.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./overview.css";
 import { call, on } from "../../lib/bridge";
@@ -26,7 +26,7 @@ import type { AgentCard } from "../../gen/AgentCard";
 import type { SpaceTile } from "../../gen/SpaceTile";
 import type { SpaceWindow } from "../../gen/SpaceWindow";
 import type { TimelineEntry } from "../../gen/TimelineEntry";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 
 export const GROUP_BY_APP = "Group my windows by app";
 export const SORT_INTO_SPACES = "Sort my windows into spaces";

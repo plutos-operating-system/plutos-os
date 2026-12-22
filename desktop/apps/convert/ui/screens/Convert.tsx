@@ -1,6 +1,6 @@
 // Screen 4: Convert. Pressing it asks the host to start the helper; Ubuntu's own
 // window then asks for the password. This page never has a password field.
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 export function Convert({

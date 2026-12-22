@@ -9,9 +9,9 @@
 // says, including listings from the stores, is shown as text, never markup.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AppCall } from "../../gen/apps/AppCall";
-import { appCall, onHostEvent } from "../../lib/appbridge";
-import { Segmented } from "../../lib/components/Segmented";
-import { type AppApi, startApp } from "../_shell";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { Segmented } from "@plutos/app/components/Segmented";
+import { type AppApi, startApp } from "@plutos/app";
 import { Browse } from "./Browse";
 import { Detail } from "./Detail";
 import { Installed, MadeApps } from "./Installed";

@@ -8,9 +8,9 @@
 // README, so they are the same here and in the Rust reference provider
 // (`probe pap-provider APP_ID reference`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { registerVerb } from "../../../lib/pap/verbs";
-import { type AppApi, startApp } from "../../_shell";
-import { done, refused, startPap } from "../../_shell/pap";
+import { registerVerb } from "@plutos/app/pap/verbs";
+import { type AppApi, startApp } from "@plutos/app";
+import { done, refused, startPap } from "@plutos/app/frame/pap";
 
 /** What the secure field holds: it must never leave the page. */
 const SECRET = "conformance-secret-7f3a";

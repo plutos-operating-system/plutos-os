@@ -8,7 +8,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import type { ToastChoice } from "../../gen/ToastChoice";
 import { ARM_MS } from "./power";
 

@@ -1,7 +1,7 @@
 // The failure screen: what went wrong, and what was undone. The helper undoes
 // what it did when a step fails; the journal state says whether that finished.
 import type { ConvertStatus } from "../src/gen/ConvertStatus";
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 /** The words about what was put back, from the journal's state. */

@@ -24,7 +24,7 @@ import type { AiPapSwitches } from "../../../gen/apps/AiPapSwitches";
 import type { AiPrefChoice } from "../../../gen/apps/AiPrefChoice";
 import type { AiPrivacyReply } from "../../../gen/apps/AiPrivacyReply";
 import type { AiTierChoice } from "../../../gen/apps/AiTierChoice";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import { usePref } from "../../../lib/prefs";
 import { PhoneControl } from "./Phone";
 import "./ai.css";

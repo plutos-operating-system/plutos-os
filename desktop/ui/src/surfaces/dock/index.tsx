@@ -52,18 +52,18 @@
 // (`keyboard_focus`) holds the keyboard the same way, on the first app.
 import { render, type ComponentChildren, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./dock.css";
 import { call, on, startShellProvider } from "../../lib/bridge";
 import type { AgentCard } from "../../gen/AgentCard";
 import type { DockApp } from "../../gen/DockApp";
 import type { Rect } from "../../gen/Rect";
 import type { Where } from "../../gen/Where";
-import { Button } from "../../lib/components/Button";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
-import { Card } from "../../lib/components/Card";
-import { LogoMark } from "../../lib/components/Logo";
-import { Chip } from "../../lib/components/Chip";
+import { Button } from "@plutos/app/components/Button";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
+import { Card } from "@plutos/app/components/Card";
+import { LogoMark } from "@plutos/app/components/Logo";
+import { Chip } from "@plutos/app/components/Chip";
 import { cannedText } from "./canned";
 
 /** What the dock reserves (pikko_shell_core::dock::DOCK_HEIGHT). */

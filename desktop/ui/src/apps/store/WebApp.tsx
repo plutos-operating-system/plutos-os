@@ -7,9 +7,9 @@
 // launcher Pikko made, so it needs no approval.
 import { useState } from "preact/hooks";
 import type { AppCall } from "../../gen/apps/AppCall";
-import { appCall } from "../../lib/appbridge";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
-import { Button } from "../../lib/components/Button";
+import { appCall } from "@plutos/app/appbridge";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
+import { Button } from "@plutos/app/components/Button";
 import type { ReadyAppView, WebAppView, WebReply } from "./types";
 
 interface Props {

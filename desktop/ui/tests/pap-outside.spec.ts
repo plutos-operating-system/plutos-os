@@ -1,11 +1,11 @@
-// The PAP web provider on a page that isn't ours (src/lib/pap/outside.ts):
+// The PAP web provider on a page that isn't ours (packages/app/src/pap/outside.ts):
 // the fixture pages outside-* of src/surfaces/testpage/pap/fixture.ts, read
 // with &outside=1 as an outside website is, and without it as our own pages
 // are.
 import { expect, test, type Page } from "@playwright/test";
 import { mount } from "./harness";
-import { STANDARD_VERBS as V, STATE, type PapPageFrame, type PapPageNode, type PapPageResult } from "../src/lib/pap/types";
-import { BOX, MARKS, expectFromNode, type InvokeExpect } from "../src/lib/pap/outside";
+import { STANDARD_VERBS as V, STATE, type PapPageFrame, type PapPageNode, type PapPageResult } from "@plutos/app/pap/types";
+import { BOX, MARKS, expectFromNode, type InvokeExpect } from "@plutos/app/pap/outside";
 
 /** outside.ts's UNCHECKABLE: an address that can't be compared whole. */
 const UNCHECKABLE = "\u27e6uncheckable\u27e7";

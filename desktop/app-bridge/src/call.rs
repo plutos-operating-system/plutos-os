@@ -183,7 +183,7 @@ pub enum AppCall {
     /// PAP: this page's tree is gone (Office sends it, with the tab, when it
     /// closes a tab).
     PapClose,
-    /// PAP: one frame of the page's tree (`desktop/ui/src/lib/pap`). The
+    /// PAP: one frame of the page's tree (`desktop/ui/packages/app/src/pap`). The
     /// host checks it, encodes it and passes it on.
     PapFrame {
         frame: pap_page::PapPageFrame,

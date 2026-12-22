@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:test": "PIKKO_UI_TESTPAGE=1 node build.mjs",
-    "lint": "eslint src && node scripts/lint-check.mjs && node scripts/gen-appicons.mjs --check",
+    "lint": "eslint src packages && node scripts/lint-check.mjs && node scripts/gen-appicons.mjs --check",
     "typecheck": "node node_modules/typescript-7/bin/tsc -p ."
   },
   "dependencies": {

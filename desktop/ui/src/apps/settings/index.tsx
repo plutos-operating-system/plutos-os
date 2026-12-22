@@ -15,9 +15,9 @@
 // 720px the sidebar and the page take turns, with a back button on the page.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { startApp } from "../_shell";
-import { startPap } from "../_shell/pap";
-import { onHostEvent } from "../../lib/appbridge";
+import { startApp } from "@plutos/app";
+import { startPap } from "@plutos/app/frame/pap";
+import { onHostEvent } from "@plutos/app/appbridge";
 import { Accounts } from "./pages/Accounts";
 import { Ai } from "./pages/Ai";
 import { About } from "./pages/About";

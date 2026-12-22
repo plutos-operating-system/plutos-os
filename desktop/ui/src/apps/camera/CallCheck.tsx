@@ -2,7 +2,7 @@
 // dark. Nothing is recorded, saved or sent; real calls happen in the browser, which asks for the
 // camera itself. There is no link or open button here.
 import { useEffect, useState } from "preact/hooks";
-import { onHostEvent } from "../../lib/appbridge";
+import { onHostEvent } from "@plutos/app/appbridge";
 
 export function CallCheck({ ready }: { ready: boolean }) {
   const [level, setLevel] = useState(0);

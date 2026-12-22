@@ -11,7 +11,7 @@
 // - Esc closes the dialog (the bar's own listener); Cancel on the question
 //   goes back to the list.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
 
 export interface QuitApp {
   id: string;

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { InputShortcutsReply } from "../../../gen/apps/InputShortcutsReply";
 import type { ShortcutRow } from "../../../gen/apps/ShortcutRow";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type PrefState, usePref } from "../../../lib/prefs";
 import "./input.css";
 

@@ -23,7 +23,7 @@
 //!   and `pap_resync`.
 //! - Secure fields stay unread: the page's provider never reads them, and
 //!   the surface and the helper drop any value a secure node carries.
-//! - What the pages leave out (lib/pap/nodes.ts): hover titles (window
+//! - What the pages leave out (packages/app/src/pap/nodes.ts): hover titles (window
 //!   titles, app ids), a never-show app's dock item and its name in the menu
 //!   bar (marked by the host, `pikko_shell_core::nevershow`), the home's
 //!   thread, and the ask fields' drafts.

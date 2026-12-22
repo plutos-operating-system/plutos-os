@@ -9,8 +9,8 @@ import type { Event } from "../gen/Event";
 import type { Reply } from "../gen/Reply";
 import { startProtectReporter } from "./protect";
 import { applyA11y } from "./a11y";
-import { startProvider, type Provider } from "./pap/observe";
-import { MAX_PART_BYTES, type PapPageFrame } from "./pap/types";
+import { startProvider, type Provider } from "@plutos/app/pap/observe";
+import { MAX_PART_BYTES, type PapPageFrame } from "@plutos/app/pap/types";
 
 interface PikkoHandler {
   postMessage(message: string): Promise<unknown>;

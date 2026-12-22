@@ -178,9 +178,9 @@ class Palette(unittest.TestCase):
     def test_palette_matches_tokens(self):
         # Every colour is one the desktop draws: a role of tokens.css, or a value its own
         # stylesheets use (the edge of a card that lies over something, the line of a field).
-        tokens = REPO / "desktop/ui/src/lib/tokens.css"
+        tokens = REPO / "desktop/ui/packages/app/src/tokens.css"
         if not tokens.exists():
-            print("SKIP palette_matches_tokens: desktop/ui/src/lib/tokens.css does not exist yet "
+            print("SKIP palette_matches_tokens: desktop/ui/packages/app/src/tokens.css does not exist yet "
                   "(SP1 Task 8 is not on this branch); palette.toml holds the prototype-board colours")
             return
         pal = tomllib.loads((CAL / "branding/pikko/palette.toml").read_text())["colors"]

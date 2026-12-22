@@ -1,7 +1,7 @@
 // What rings on a locked computer, and what was missed.
 // One at a time: the next one shows when this
 // one is answered. It says what it is and when, and never its name, whatever the view carries.
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { LATER, useAnswers } from "../../lib/ringing";
 import type { MissedView } from "../../gen/MissedView";
 import type { RingView } from "../../gen/RingView";

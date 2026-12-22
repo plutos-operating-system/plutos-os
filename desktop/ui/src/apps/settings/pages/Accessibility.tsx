@@ -9,7 +9,7 @@
 // replies are not here: there is no voice yet.
 import { useEffect, useState } from "preact/hooks";
 import type { AccessReply } from "../../../gen/apps/AccessReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type PrefState, usePref } from "../../../lib/prefs";
 import { TEXT_STEPS } from "./Appearance";
 import "./accessibility.css";

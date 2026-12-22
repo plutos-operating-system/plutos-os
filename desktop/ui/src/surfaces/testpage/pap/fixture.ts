@@ -4,11 +4,11 @@
 // window.__papFrames, and observes at once unless &observe=0. Used by
 // tests/pap-provider.spec.ts, which registers app verbs through
 // window.__papVerbs. With &outside=1 the provider reads the page as one that
-// isn't ours (src/lib/pap/outside.ts); the outside-* fixtures are such pages
+// isn't ours (packages/app/src/pap/outside.ts); the outside-* fixtures are such pages
 // (tests/pap-outside.spec.ts).
-import { startProvider, type Provider } from "../../../lib/pap";
-import type { PapPageFrame } from "../../../lib/pap/types";
-import { registerUndoVerb, registerVerb } from "../../../lib/pap/verbs";
+import { startProvider, type Provider } from "@plutos/app/pap";
+import type { PapPageFrame } from "@plutos/app/pap/types";
+import { registerUndoVerb, registerVerb } from "@plutos/app/pap/verbs";
 
 declare global {
   interface Window {
@@ -688,7 +688,7 @@ export function mountPapFixture(name: string, observe: boolean, maxPartBytes?: n
   window.__papVerbs = { registerVerb, registerUndoVerb };
   if (carrier === "app") {
     // Loaded only here: the app bridge takes over the page's host events.
-    void import("../../../lib/appbridge").then((b) => {
+    void import("@plutos/app/appbridge").then((b) => {
       window.__papAppCall = (c) => b.appCall(c as Parameters<typeof b.appCall>[0]);
       window.__papProvider = b.startAppProvider({ root: host, maxPartBytes });
     });

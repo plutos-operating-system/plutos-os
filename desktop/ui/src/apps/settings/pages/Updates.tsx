@@ -17,7 +17,7 @@ import type { UpdateChannelReply } from "../../../gen/apps/UpdateChannelReply";
 import type { UpdateMode } from "../../../gen/apps/UpdateMode";
 import type { UpdateRecordView } from "../../../gen/apps/UpdateRecordView";
 import type { UpdatesReply } from "../../../gen/apps/UpdatesReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

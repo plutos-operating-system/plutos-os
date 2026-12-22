@@ -3,12 +3,12 @@
 // closes it 1.5 s after the last change. It takes no clicks.
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./osd.css";
 import { call, on } from "../../lib/bridge";
 import type { Event } from "../../gen/Event";
 import type { OsdKind } from "../../gen/OsdKind";
-import { Icon, type IconName } from "../../lib/components/Icon";
+import { Icon, type IconName } from "@plutos/app/components/Icon";
 
 type OsdData = Extract<Event, { event: "osd" }>["data"];
 

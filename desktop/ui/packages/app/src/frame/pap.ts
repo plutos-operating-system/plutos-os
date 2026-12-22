@@ -12,9 +12,9 @@
 // editor checks, before it takes a change back, that what the change did is
 // still there, so an undo never overwrites what the student did since.
 import { useEffect } from "preact/hooks";
-import { startAppProvider } from "../../lib/appbridge";
-import type { Provider } from "../../lib/pap/observe";
-import type { VerbResult } from "../../lib/pap/verbs";
+import { startAppProvider } from "../appbridge";
+import type { Provider } from "../pap/observe";
+import type { VerbResult } from "../pap/verbs";
 
 let provider: Provider | null = null;
 

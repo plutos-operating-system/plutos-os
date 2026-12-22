@@ -16,7 +16,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { call } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import type { Call } from "../../gen/Call";
 import type { PowerAction } from "../../gen/PowerAction";
 import type { PowerView } from "../../gen/PowerView";

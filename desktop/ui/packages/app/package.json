@@ -1,0 +1,12 @@
+{
+  "name": "@plutos/app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "The page library for Plutos apps: the app frame, the host client, PAP, components and style sheets.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  }
+}

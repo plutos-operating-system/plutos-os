@@ -17,9 +17,9 @@
 // `measure` (say the device pixel ratio again) and `stop`. To it: `scale`,
 // `frame` and `result`. When the port closes, or on `stop`, it stops for
 // good; a later injection into the same page starts a new one.
-import { startProvider, type Provider } from "../../../ui/src/lib/pap/observe";
-import type { InvokeExpect } from "../../../ui/src/lib/pap/outside";
-import type { PapPageInvoke, PapPageResult } from "../../../ui/src/lib/pap/types";
+import { startProvider, type Provider } from "@plutos/app/pap/observe";
+import type { InvokeExpect } from "@plutos/app/pap/outside";
+import type { PapPageInvoke, PapPageResult } from "@plutos/app/pap/types";
 import type { Browser, Port } from "./webext";
 
 declare const browser: Browser;

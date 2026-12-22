@@ -18,8 +18,8 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ViewerPdfInfoReply } from "../../../gen/apps/ViewerPdfInfoReply";
 import { followContrast } from "../../../lib/a11y";
-import { appCall, onAppMenu, onHostEvent } from "../../../lib/appbridge";
-import { type AppApi, startApp } from "../../_shell";
+import { appCall, onAppMenu, onHostEvent } from "@plutos/app/appbridge";
+import { type AppApi, startApp } from "@plutos/app";
 import "./pdf.css";
 
 export const ZOOM_MIN = 50;

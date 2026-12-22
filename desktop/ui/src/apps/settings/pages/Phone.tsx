@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PhoneInfoReply } from "../../../gen/apps/PhoneInfoReply";
 import type { PhoneLevel } from "../../../gen/apps/PhoneLevel";
 import type { PhoneQrReply } from "../../../gen/apps/PhoneQrReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { QUIET, clock, qrPath } from "./phoneQr";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

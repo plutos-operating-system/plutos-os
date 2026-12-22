@@ -1,5 +1,5 @@
 // Screen 1: what changes and what stays (design 3.2, in plain words).
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 export const CHANGES: string[] = [

@@ -2,9 +2,9 @@
 // JSON strings through the one `pikko` message handler and come back as a
 // Reply. Same wire as the shell's bridge (bridge.ts), with the app's own
 // call types (gen/apps).
-import type { AppCall } from "../gen/apps/AppCall";
-import type { AppEnvelope } from "../gen/apps/AppEnvelope";
-import type { Reply } from "../gen/Reply";
+import type { AppCall } from "../../../src/gen/apps/AppCall";
+import type { AppEnvelope } from "../../../src/gen/apps/AppEnvelope";
+import type { Reply } from "../../../src/gen/Reply";
 import { startProvider, type Provider, type ProviderOptions } from "./pap/observe";
 import { trackCall } from "./pap/settle";
 import type { PapHostEvent, PapPageFrame } from "./pap/types";
@@ -29,7 +29,7 @@ export const embedded = window.parent !== window;
 export interface FrameCall {
   pikko: "call";
   id: number;
-  body: AppCall;
+  body: AnyCall;
 }
 export interface FrameReply {
   pikko: "reply";
@@ -65,15 +65,25 @@ function nextCallId(): number {
   return id;
 }
 
-/** Asks the host; resolves with the reply's `ok`, rejects with its `err`.
- * While it is in flight the page is busy for the agent (pap/settle.ts). */
-export function appCall(c: AppCall): Promise<unknown> {
+/** Any app's own call: `{ call: "<ns>_<name>", args? }`. Same wire and same
+ * PAP busy tracking as `appCall`. */
+export function call<C extends { call: string; args?: unknown }>(c: C): Promise<unknown> {
   // Not embedded, it goes through hostCall, which counts it.
   return embedded ? trackCall(c.call, () => frameCall(c)) : hostCall(c, undefined);
 }
 
+/** The shape of any call on the wire. */
+type AnyCall = { call: string; args?: unknown };
+
+/** Asks the host; resolves with the reply's `ok`, rejects with its `err`.
+ * While it is in flight the page is busy for the agent (pap/settle.ts).
+ * The built-in apps' calls are typed (`AppCall`); `call` takes any. */
+export function appCall(c: AppCall): Promise<unknown> {
+  return call(c);
+}
+
 /** An embedded editor's call, through the Office page (its parent). */
-function frameCall(c: AppCall): Promise<unknown> {
+function frameCall(c: AnyCall): Promise<unknown> {
   const id = nextCallId();
   return new Promise<unknown>((ok, fail) => {
     waiting.set(id, { ok, fail });
@@ -84,16 +94,18 @@ function frameCall(c: AppCall): Promise<unknown> {
 
 /** The Office page's own way to the host: `tab` says which tab's editor the
  * call is for (the host holds each tab to its one editor), or none for Home's. */
-export function hostCall(c: AppCall, tab: number | undefined): Promise<unknown> {
+export function hostCall(c: AnyCall, tab: number | undefined): Promise<unknown> {
   return trackCall(c.call, () => postToHost(c, tab));
 }
 
-async function postToHost(c: AppCall, tab: number | undefined): Promise<unknown> {
+async function postToHost(c: AnyCall, tab: number | undefined): Promise<unknown> {
   const handler = window.webkit?.messageHandlers?.pikko;
   if (!handler) {
     throw new Error("Not running inside Plutos's app host.");
   }
-  const envelope: AppEnvelope = tab === undefined ? { id: nextCallId(), body: c } : { id: nextCallId(), body: c, tab };
+  // The host checks the call; the type here only has to carry it.
+  const body = c as AppCall;
+  const envelope: AppEnvelope = tab === undefined ? { id: nextCallId(), body } : { id: nextCallId(), body, tab };
   const reply = (await handler.postMessage(JSON.stringify(envelope))) as Reply;
   if (reply.err !== null && reply.err !== undefined) {
     throw new Error(reply.err);
@@ -150,7 +162,7 @@ export function onAppMenu(cb: (item: string) => void): () => void {
 const MAX_PAP_RESYNCS = 3;
 
 /**
- * Starts this page's PAP provider (src/lib/pap) on its bridge: frames go to
+ * Starts this page's PAP provider (packages/app/src/pap) on its bridge: frames go to
  * the host as `pap_frame` calls, and the host's `pap_invoke` and
  * `pap_observed` events reach the provider. Nothing is built until the host
  * says someone observes the page.

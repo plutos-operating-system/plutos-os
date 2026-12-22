@@ -3,8 +3,8 @@
 // while this window is hidden (the page is gone then and comes back asking where things are).
 // Mixes are made on this device. Nothing here is sent anywhere.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
-import { type AppApi, startApp } from "../_shell";
+import { appCall } from "@plutos/app/appbridge";
+import { type AppApi, startApp } from "@plutos/app";
 import { Library } from "./Library";
 import { Mixes } from "./Mixes";
 import { NowPlaying } from "./NowPlaying";

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { AccountsListReply } from "../../../gen/apps/AccountsListReply";
 import type { PasswordChangeReply } from "../../../gen/apps/PasswordChangeReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 import "./accounts.css";
 

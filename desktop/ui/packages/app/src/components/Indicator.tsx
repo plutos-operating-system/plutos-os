@@ -1,7 +1,7 @@
 // The AI indicator: where the assistant is working, exactly as agentd last
 // reported it (the host builds the state; nothing here guesses). The kind
 // sets the colour, the label is shown and read out as it comes.
-import type { IndicatorView } from "../../gen/IndicatorView";
+import type { IndicatorView } from "../../../../src/gen/IndicatorView";
 
 /** Before the host says anything, the assistant is off (never a guess). */
 export const INDICATOR_OFF: IndicatorView = { kind: "off", label: "Assistant off" };

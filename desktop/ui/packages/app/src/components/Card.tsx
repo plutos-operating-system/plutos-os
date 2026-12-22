@@ -13,7 +13,7 @@
 // there is more.
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useState } from "preact/hooks";
-import type { Where } from "../../gen/Where";
+import type { Where } from "../../../../src/gen/Where";
 
 export const WHERE_TAG: Record<Where, string> = {
   device: "on this device",

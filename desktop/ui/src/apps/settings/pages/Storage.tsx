@@ -9,7 +9,7 @@ import type { BinEmptyAsk } from "../../../gen/apps/BinEmptyAsk";
 import type { BinEmptyDone } from "../../../gen/apps/BinEmptyDone";
 import type { BinInfoReply } from "../../../gen/apps/BinInfoReply";
 import type { StorageInfoReply } from "../../../gen/apps/StorageInfoReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

@@ -8,8 +8,8 @@
 // several on one page never point at each other's.
 import { h, type VNode } from "preact";
 import { useId } from "preact/hooks";
-import "../appicon.css";
-import { APP_ICONS, type IconNode } from "../appicons/icons.gen";
+import "../../../../src/lib/appicon.css";
+import { APP_ICONS, type IconNode } from "../../../../src/lib/appicons/icons.gen";
 
 export const TONES = ["sky", "coral", "peach", "mist"] as const;
 export type Tone = (typeof TONES)[number];

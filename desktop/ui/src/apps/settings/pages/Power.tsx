@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Battery } from "../../../gen/apps/Battery";
 import type { PowerReply } from "../../../gen/apps/PowerReply";
 import type { Profile } from "../../../gen/apps/Profile";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { usePref } from "../../../lib/prefs";
 import { type Choice, LOCK_CHOICES, SCREEN_OFF_CHOICES, SLEEP_CHOICES, optionsFor } from "./powerChoices";
 import "./power.css";

@@ -14,7 +14,7 @@ import type { DefaultRow } from "../../../gen/apps/DefaultRow";
 import type { PermApp } from "../../../gen/apps/PermApp";
 import type { PermTable } from "../../../gen/apps/PermTable";
 import type { StartupRow } from "../../../gen/apps/StartupRow";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./apps.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

@@ -10,9 +10,9 @@ import type { ClockMadeReply } from "../../gen/apps/ClockMadeReply";
 import type { ClockSaidReply } from "../../gen/apps/ClockSaidReply";
 import type { ClockWhich } from "../../gen/apps/ClockWhich";
 import type { ClockView } from "../../gen/apps/ClockView";
-import { appCall, onAppMenu, onHostEvent } from "../../lib/appbridge";
-import type { AppApi } from "../_shell";
-import { focusWhenHere } from "../_shell/keyboard";
+import { appCall, onAppMenu, onHostEvent } from "@plutos/app/appbridge";
+import type { AppApi } from "@plutos/app";
+import { focusWhenHere } from "@plutos/app/frame/keyboard";
 
 export const ALARMS = 0;
 export const STOPWATCH = 1;

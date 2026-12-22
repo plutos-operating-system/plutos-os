@@ -14,7 +14,7 @@ import type { Event } from "../src/gen/Event";
 import { mount } from "./harness";
 
 const UI = resolve(import.meta.dirname, "..");
-const TOKENS = readFileSync(join(UI, "src/lib/tokens.css"), "utf8");
+const TOKENS = readFileSync(join(UI, "packages/app/src/tokens.css"), "utf8");
 const token = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(TOKENS)![1]!.trim();
 const FAST = `${Number.parseFloat(token("dur-fast")) / 1000}s`;
 const EXIT_EASING = token("ease-exit").replace(/,\s*/g, ", ");

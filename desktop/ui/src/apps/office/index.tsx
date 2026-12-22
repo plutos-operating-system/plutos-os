@@ -18,13 +18,13 @@
 // A tab that closes for good is forgotten by the host (`office_tab_closed`),
 // with what was kept for it: its number is another file's later.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { hostCall, onHostEvent } from "../../lib/appbridge";
+import { hostCall, onHostEvent } from "@plutos/app/appbridge";
 import type { AppCall } from "../../gen/apps/AppCall";
-import { type AppApi, startApp } from "../_shell";
-import { AppArt } from "../../lib/components/AppIcon";
+import { type AppApi, startApp } from "@plutos/app";
+import { AppArt } from "@plutos/app/components/AppIcon";
 import { Home, type RecentFile } from "./Home";
 import * as M from "./model";
-import { startPap } from "../_shell/pap";
+import { startPap } from "@plutos/app/frame/pap";
 import { word } from "./words";
 import "./office.css";
 

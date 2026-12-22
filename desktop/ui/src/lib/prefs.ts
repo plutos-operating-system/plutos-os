@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PrefKey } from "../gen/apps/PrefKey";
 import type { PrefValue } from "../gen/apps/PrefValue";
 import type { SettingsEvent } from "../gen/apps/SettingsEvent";
-import { appCall, onHostEvent } from "./appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 
 /** What a page works with: a boolean, a whole number, a number with a fraction, or text. */
 export type PrefJs = boolean | number | string;

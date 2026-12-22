@@ -12,7 +12,7 @@ import type { ProxyMode } from "../../../gen/apps/ProxyMode";
 import type { SettingsEvent } from "../../../gen/apps/SettingsEvent";
 import type { HiddenSecurity } from "../../../gen/apps/HiddenSecurity";
 import type { WifiListReply } from "../../../gen/apps/WifiListReply";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import "./wifi.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

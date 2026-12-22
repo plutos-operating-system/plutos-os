@@ -9,9 +9,9 @@ import { useEffect, useState } from "preact/hooks";
 import type { MonitorApp } from "../../gen/apps/MonitorApp";
 import type { MonitorPoint } from "../../gen/apps/MonitorPoint";
 import type { MonitorViewReply } from "../../gen/apps/MonitorViewReply";
-import { appCall } from "../../lib/appbridge";
-import { AppIcon, appIconKey } from "../../lib/components/AppIcon";
-import { startApp } from "../_shell";
+import { appCall } from "@plutos/app/appbridge";
+import { AppIcon, appIconKey } from "@plutos/app/components/AppIcon";
+import { startApp } from "@plutos/app";
 import "./monitor.css";
 
 export const EVERY_MS = 2000;

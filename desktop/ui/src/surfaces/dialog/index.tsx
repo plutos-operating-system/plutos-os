@@ -9,7 +9,7 @@
 // never have the keyboard.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./dialog.css";
 import { call, on } from "../../lib/bridge";

@@ -8,7 +8,7 @@
 // a text node. Nothing is a path: folders arrive as home-relative names.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import type { HomeConflict } from "../../gen/HomeConflict";
 import type { HomeReview } from "../../gen/HomeReview";
 import type { HomeReviewLine } from "../../gen/HomeReviewLine";

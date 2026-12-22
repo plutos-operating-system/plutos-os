@@ -4,7 +4,7 @@
 //
 // A row is what was true when it was said. Pressing a button asks the host, which looks first.
 import { useEffect, useRef } from "preact/hooks";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { type ClockRow, clockTitle } from "./model";
 
 type Act = "change" | "turn_off";

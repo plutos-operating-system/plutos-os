@@ -2,7 +2,7 @@
 // PDF in Documents. The pictures stay in memory until the PDF is saved; nothing is sent anywhere.
 import { useState } from "preact/hooks";
 import type { ScanEnhance } from "../../gen/apps/ScanEnhance";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { words } from "./types";
 
 interface Props {

@@ -1,6 +1,6 @@
 // Checks the lint rule that keeps outside text out of markup: every line of
 // lint-fixtures/banned.tsx marked `// banned` is flagged, no other line is,
-// and src/ is clean. Run by `npm run lint`.
+// and src/ and packages/ are clean. Run by `npm run lint`.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ESLint } from "eslint";
@@ -26,14 +26,14 @@ if (want.length === 0 || JSON.stringify(got) !== JSON.stringify(want)) {
   failed = true;
 }
 
-const src = await eslint.lintFiles(["src"]);
+const src = await eslint.lintFiles(["src", "packages"]);
 const problems = src.reduce((n, r) => n + r.errorCount + r.warningCount, 0);
 if (problems !== 0) {
   console.error((await eslint.loadFormatter("stylish")).format(src));
   failed = true;
 }
 
-// The type scale (src/lib/tokens.css): a font size in a stylesheet is one of
+// The type scale (packages/app/src/tokens.css): a font size in a stylesheet is one of
 // the scale's tokens, or carries "type-exception: why" on its line or the line
 // above. No `font:` shorthand either (it resets Inter's features and optical
 // sizing); `font: inherit` is fine.
@@ -43,8 +43,8 @@ const cssFiles = (dir) =>
     const p = join(dir, n);
     return statSync(p).isDirectory() ? cssFiles(p) : p.endsWith(".css") ? [p] : [];
   });
-for (const file of cssFiles("src")) {
-  if (file === "src/lib/tokens.css") continue;
+for (const file of [...cssFiles("src"), ...cssFiles("packages")]) {
+  if (file === "packages/app/src/tokens.css") continue;
   const lines = readFileSync(file, "utf8").split("\n");
   lines.forEach((line, i) => {
     const decl = /^\s*(font-size|font)\s*:\s*([^;]*);?/.exec(line);
@@ -59,7 +59,7 @@ for (const file of cssFiles("src")) {
     }
   });
 }
-// The motion system (src/lib/tokens.css, motion.css): a duration or an easing
+// The motion system (packages/app/src/tokens.css, motion.css): a duration or an easing
 // in a stylesheet is one of the tokens (var(--dur-*), var(--ease-*), or a
 // ready-made var(--anim-*)), or carries "motion-exception: why" on its line or
 // the line above (a loop that pulses a dot, say). Only compositor properties
@@ -68,8 +68,8 @@ for (const file of cssFiles("src")) {
 // on a small control, never a size, a position or `all`. The `animation` and
 // `transition` shorthands and their -duration, -timing-function and -delay
 // longhands are all read.
-for (const file of cssFiles("src")) {
-  if (file === "src/lib/tokens.css") continue;
+for (const file of [...cssFiles("src"), ...cssFiles("packages")]) {
+  if (file === "packages/app/src/tokens.css") continue;
   for (const problem of motionProblems(file, readFileSync(file, "utf8"))) {
     console.error(problem);
     failed = true;
@@ -89,4 +89,4 @@ for (const file of cssFiles("src")) {
 if (failed) {
   process.exit(1);
 }
-console.log(`lint rule flags all ${want.length} banned lines of ${fixture}, the motion rule flags its fixture, and src/ is clean`);
+console.log(`lint rule flags all ${want.length} banned lines of ${fixture}, the motion rule flags its fixture, and src/ and packages/ are clean`);

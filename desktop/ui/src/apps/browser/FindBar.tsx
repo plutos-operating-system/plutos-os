@@ -2,7 +2,7 @@
 // tab; the bar sends the text and shows how many there are.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { FindView } from "../../gen/apps/FindView";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./tools.css";
 
 const find = (text: string, backwards: boolean) =>

@@ -1,8 +1,8 @@
 //! The page contract: the JSON frames a page's provider
-//! (`desktop/ui/src/lib/pap`) sends its host, the invoke results it answers
+//! (`desktop/ui/packages/app/src/pap`) sends its host, the invoke results it answers
 //! with, and the events the host sends it.
 //!
-//! These are the Rust twins of `desktop/ui/src/lib/pap/types.ts` (F13), field
+//! These are the Rust twins of `desktop/ui/packages/app/src/pap/types.ts` (F13), field
 //! for field; ts-rs generates them into `desktop/ui/src/gen/apps/` and
 //! types.ts re-exports them. Every host of pages checks a frame with these
 //! types and [`check_frame`] before [`crate::encode`] turns it into PAP.

@@ -4,7 +4,7 @@
 // page's address and nothing else. When it can't ("Firefox isn't
 // installed."), the host's words show under the button.
 import { useState } from "preact/hooks";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 
 /** What the site needs (the host's `pikko_browser_core::handoff::Needs`).
  * The generated type replaces this once the browser's state carries it

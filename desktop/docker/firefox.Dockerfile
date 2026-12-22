@@ -13,7 +13,7 @@ COPY core/ /src/core/
 WORKDIR /src/core
 RUN cargo build --release --locked -p pikko-browser-host
 
-# The add-on's PAP scripts (TypeScript, bundled with the UI's lib/pap and not
+# The add-on's PAP scripts (TypeScript, bundled with the UI's @plutos/app pap folder and not
 # minified): desktop/ui/dist-addon/pap.
 FROM ubuntu:26.04 AS addon
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates nodejs npm && rm -rf /var/lib/apt/lists/*
@@ -22,6 +22,7 @@ COPY desktop/ui/package.json desktop/ui/package-lock.json /src/desktop/ui/
 RUN npm ci
 COPY desktop/ui/build.mjs desktop/ui/tsconfig.json /src/desktop/ui/
 COPY desktop/ui/src/ /src/desktop/ui/src/
+COPY desktop/ui/packages/ /src/desktop/ui/packages/
 COPY desktop/browser/extension/ /src/desktop/browser/extension/
 RUN PIKKO_UI_ONLY=addon node build.mjs
 

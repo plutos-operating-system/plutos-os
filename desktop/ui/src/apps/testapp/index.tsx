@@ -16,10 +16,10 @@
 // window doesn't show yet was sent with the wrong picture. A few thousand
 // spots change colour with it, so that a picture takes a while to paint.
 import { useEffect, useState } from "preact/hooks";
-import { onHostEvent } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
-import { type AppApi, startApp } from "../_shell";
-import { startPap } from "../_shell/pap";
+import { onHostEvent } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
+import { type AppApi, startApp } from "@plutos/app";
+import { startPap } from "@plutos/app/frame/pap";
 
 const CHANGES: Record<string, number> = { F8: 100, F9: 400 };
 const SPOTS = 3000;

@@ -6,7 +6,7 @@
 // 300 ms, and a late answer to an older edit is dropped.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PhotoEdits } from "../../gen/apps/PhotoEdits";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { isIdentity, type OpenReply, PREVIEW_DEBOUNCE_MS, words } from "./types";
 
 interface Props {

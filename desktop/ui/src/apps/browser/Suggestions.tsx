@@ -3,7 +3,7 @@
 // and bookmarks only: nothing is sent anywhere while typing.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Suggestion } from "../../gen/apps/Suggestion";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 
 export const SUGGESTIONS_ID = "browser-suggestions";
 export const optionId = (i: number) => `browser-suggestion-${i}`;

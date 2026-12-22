@@ -11,7 +11,7 @@
 //
 // A key is 1 to 40 lowercase letters, digits, "-" or "_". Every call is a
 // typed message to the host, which checks it again; nothing here is trusted.
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 
 /** The most JSON a value may take, in bytes (the host's limit). */
 export const MAX_VALUE_BYTES = 256 * 1024;

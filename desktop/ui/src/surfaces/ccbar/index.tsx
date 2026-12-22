@@ -7,10 +7,10 @@
 // Esc stops the session; Esc at any other time does nothing.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./ccbar.css";
 import { call, on } from "../../lib/bridge";
-import { LogoMark } from "../../lib/components/Logo";
+import { LogoMark } from "@plutos/app/components/Logo";
 import type { Event } from "../../gen/Event";
 import type { Rect } from "../../gen/Rect";
 

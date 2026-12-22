@@ -1,7 +1,7 @@
 // Now Playing: the picture (from the song's own tags, when it has one), the tag text, a
 // seek slider, the controls and the queue. Tag text is drawn as text nodes, never markup.
 import { useEffect, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { clock, NEXT_REPEAT, type PlayerState, REPEAT_WORDS, spoken, words } from "./types";
 
 interface Props {

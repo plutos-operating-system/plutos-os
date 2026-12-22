@@ -3,8 +3,8 @@
 // it is chosen until the person picks another.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { EngineView } from "../../gen/apps/EngineView";
-import { appCall } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
+import { appCall } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 
 export const FIRST_RUN_QUESTION = "Which search engine should Plutos Browser use?";
 

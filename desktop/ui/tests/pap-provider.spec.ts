@@ -1,4 +1,4 @@
-// The PAP web provider (src/lib/pap): the page <-> host JSON contract (the
+// The PAP web provider (packages/app/src/pap): the page <-> host JSON contract (the
 // app bridge's types, generated into src/gen/apps) against
 // core/pap-schema/proto/pap-v1.proto, the frames it sends for the fixture pages in
 // src/surfaces/testpage/pap/fixture.ts (window.__papFrames), and how it runs
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { appCalls, clearCalls, emitApp, mount, mountApp } from "./harness";
-import * as pap from "../src/lib/pap/types";
+import * as pap from "@plutos/app/pap/types";
 import type {
   PapPageFrame,
   PapPageNode,
@@ -17,12 +17,12 @@ import type {
   PapDiffFrame,
   PapPageInvoke,
   PapPageResult,
-} from "../src/lib/pap/types";
-import { cpLength, cpToUtf16, splitText, textDelta, utf16ToCp } from "../src/lib/pap/text";
+} from "@plutos/app/pap/types";
+import { cpLength, cpToUtf16, splitText, textDelta, utf16ToCp } from "@plutos/app/pap/text";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 const PROTO = readFileSync(resolve(REPO, "core/pap-schema/proto/pap-v1.proto"), "utf8");
-const TYPES = readFileSync(resolve(import.meta.dirname, "../src/lib/pap/types.ts"), "utf8");
+const TYPES = readFileSync(resolve(import.meta.dirname, "../packages/app/src/pap/types.ts"), "utf8");
 const GEN = resolve(import.meta.dirname, "../src/gen/apps");
 const SCHEMA_LIB = readFileSync(resolve(REPO, "core/pap-schema/src/lib.rs"), "utf8");
 

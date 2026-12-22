@@ -1,6 +1,6 @@
 // The timers that run, and the box a new one is made in.
 import type { ClockTimer } from "../../gen/apps/ClockTimer";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { leftText, MAX_NAME, MAX_TIMER_S } from "./entry";
 import { ems, UndoAdded, useAdded, useNext, Words } from "./parts";
 import type { Clock, TimerBox } from "./state";

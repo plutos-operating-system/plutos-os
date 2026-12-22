@@ -4,8 +4,8 @@
 // here passes while its limit is still there.
 import { expect, test, type Page } from "@playwright/test";
 import { mount } from "./harness";
-import { STANDARD_VERBS as V, type PapPageFrame, type PapPageNode, type PapPageResult } from "../src/lib/pap/types";
-import { BOX, MARKS, expectFromNode, type InvokeExpect } from "../src/lib/pap/outside";
+import { STANDARD_VERBS as V, type PapPageFrame, type PapPageNode, type PapPageResult } from "@plutos/app/pap/types";
+import { BOX, MARKS, expectFromNode, type InvokeExpect } from "@plutos/app/pap/outside";
 
 async function open(page: Page, fixture: string) {
   await mount(page, "testpage", [], { query: `?probe=pap&fixture=${fixture}&outside=1` });

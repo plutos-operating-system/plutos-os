@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ClockCity } from "../../gen/apps/ClockCity";
 import type { ClockFound } from "../../gen/apps/ClockFound";
 import type { ClockFoundReply } from "../../gen/apps/ClockFoundReply";
-import { appCall } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
+import { appCall } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 import { Figures, GoneRow, Page, RowText, UndoAdded, useAdded, Words } from "./parts";
 import { type Clock, withGone } from "./state";
 

@@ -55,7 +55,7 @@ const EXIT_CANNOT_LOCK: u8 = 2;
 const PAGE_AGAIN: Duration = Duration::from_secs(60);
 // Square corners: a rounded window shows what is behind it at (5,5). While something rings the
 // page is blue (ui/src/surfaces/lock/lock.css), and the password field is a white bar on it. The
-// colours are the page's roles (ui/src/lib/tokens.css): --ground, then --page, --ink and --quiet.
+// colours are the page's roles (ui/packages/app/src/tokens.css): --ground, then --page, --ink and --quiet.
 const CSS: &str = "
 window.pikko-lock { background-color: #0E1116; border-radius: 0; box-shadow: none; }
 window.ringing entry {

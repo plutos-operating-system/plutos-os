@@ -14,7 +14,12 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": [],
-    "paths": { "preact": ["./node_modules/preact"], "preact/*": ["./node_modules/preact/*"] }
+    "paths": {
+      "preact": ["./node_modules/preact"],
+      "preact/*": ["./node_modules/preact/*"],
+      "@plutos/app": ["./packages/app/src/index.ts"],
+      "@plutos/app/*": ["./packages/app/src/*"]
+    }
   },
-  "include": ["src", "../apps/convert/ui", "../apps/hwcheck/ui", "../browser/extension/pap"]
+  "include": ["src", "packages", "../apps/convert/ui", "../apps/hwcheck/ui", "../browser/extension/pap"]
 }

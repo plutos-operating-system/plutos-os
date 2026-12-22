@@ -6,7 +6,7 @@
    Light surfaces: text is --ink, second text --quiet, a soft fill behind a
    chosen row --soft-fill, lines --hairline, and the one main button --brand
    with white text, and a chosen row --chosen-fill. The built-in apps are
-   light from step two (startApp's look "light", apps/_shell). Dark surfaces (the bars, panels and apps): --ground is the
+   light from step two (startApp's look "light", the frame in packages/app). Dark surfaces (the bars, panels and apps): --ground is the
    page, --surface-dark a card on it, lines --hairline-dark, text --on-dark and
    --quiet-on-dark, and the main button --brand-on-dark with --ink text.
    --working means the assistant is working, or on this device; --needs-you

@@ -4,7 +4,7 @@
 // from anything the page says; the answer goes to the site that asked.
 import { useState } from "preact/hooks";
 import type { PermissionAsk } from "../../gen/apps/PermissionAsk";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./tools.css";
 
 export function PermissionBar({ ask }: { ask: PermissionAsk }) {

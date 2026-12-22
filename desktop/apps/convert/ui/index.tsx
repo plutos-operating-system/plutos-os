@@ -7,7 +7,7 @@
 // page then reads the helper's progress (Status, once a second). Everything the
 // host says is shown as text, never as markup.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { startApp } from "../../../ui/src/apps/_shell";
+import { startApp } from "@plutos/app";
 import { convertCall } from "./src/bridge";
 import type { ConvertStatus } from "./src/gen/ConvertStatus";
 import type { PreflightReply, Progress, StatusReply } from "./src/gen/replies";

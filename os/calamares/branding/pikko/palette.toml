@@ -1,5 +1,5 @@
 # Installer colours, by what each one does: the blue look as drawn (KB boards InstYou to InstDone).
-# Every value is one the desktop already draws: desktop/ui/src/lib/tokens.css, or the desktop's own
+# Every value is one the desktop already draws: desktop/ui/packages/app/src/tokens.css, or the desktop's own
 # stylesheets for `edge` and `field_line` (tests/t_unit.py checks both).
 [colors]
 surround = "#1F4FC4"     # around the installer's window (the drawn Sunrise ground)

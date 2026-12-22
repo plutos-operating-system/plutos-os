@@ -1,5 +1,5 @@
 // The PAP page <-> host JSON contract (F13): what a web page's provider
-// (src/lib/pap) sends its host, and what the host sends it. The types are
+// (packages/app/src/pap) sends its host, and what the host sends it. The types are
 // pap-page's (core/pap-page/src/types.rs, exported by ts-rs to src/gen/apps),
 // which every host of pages checks frames with, so the page and the host
 // share one source; this file re-exports them under the provider's names and
@@ -24,15 +24,15 @@
 // field set, and the tables here against the proto's enums and pap-schema;
 // the checks at the end of this file hold the tables to the generated types.
 
-import type { PapPageFrame as GenPageFrame } from "../../gen/apps/PapPageFrame";
-import type { PapRole as GenRole } from "../../gen/apps/PapRole";
-import type { PapParamKind } from "../../gen/apps/PapParamKind";
-import type { PapRisk } from "../../gen/apps/PapRisk";
-import type { PapUndoKind } from "../../gen/apps/PapUndoKind";
-import type { PapInvokeStatus } from "../../gen/apps/PapInvokeStatus";
-import type { PapRelationKind } from "../../gen/apps/PapRelationKind";
-import type { VerbDescriptorView } from "../../gen/apps/VerbDescriptorView";
-import type { ParamSpecView } from "../../gen/apps/ParamSpecView";
+import type { PapPageFrame as GenPageFrame } from "../../../../src/gen/apps/PapPageFrame";
+import type { PapRole as GenRole } from "../../../../src/gen/apps/PapRole";
+import type { PapParamKind } from "../../../../src/gen/apps/PapParamKind";
+import type { PapRisk } from "../../../../src/gen/apps/PapRisk";
+import type { PapUndoKind } from "../../../../src/gen/apps/PapUndoKind";
+import type { PapInvokeStatus } from "../../../../src/gen/apps/PapInvokeStatus";
+import type { PapRelationKind } from "../../../../src/gen/apps/PapRelationKind";
+import type { VerbDescriptorView } from "../../../../src/gen/apps/VerbDescriptorView";
+import type { ParamSpecView } from "../../../../src/gen/apps/ParamSpecView";
 
 /** No frame is larger than this as JSON, in UTF-8 bytes. */
 export const MAX_PART_BYTES = 64 * 1024;
@@ -284,21 +284,21 @@ export type RelationKind = (typeof RELATION_KINDS)[number];
 
 /** A node's value: text or a number, at most one set. `{}` (in a diff) means
  * the node has no value now. Never sent on a node with STATE.SECURE. */
-export type { PapValueJson } from "../../gen/apps/PapValueJson";
+export type { PapValueJson } from "../../../../src/gen/apps/PapValueJson";
 /** Layout points (CSS px, whatever the screen's scale), relative to the surface's
  * top-left corner; x and y may be negative, w and h never are. */
-export type { PapRect } from "../../gen/apps/PapRect";
-export type { PapRelationJson } from "../../gen/apps/PapRelationJson";
+export type { PapRect } from "../../../../src/gen/apps/PapRect";
+export type { PapRelationJson } from "../../../../src/gen/apps/PapRelationJson";
 /** Caret and selection of a text value, in code points; sent whole when any
  * of it changes. `{}` means no caret now. */
-export type { PapTextInfoJson } from "../../gen/apps/PapTextInfoJson";
+export type { PapTextInfoJson } from "../../../../src/gen/apps/PapTextInfoJson";
 /** One node. In a snapshot it has every field that is not at its default;
  * in a diff it is an upsert: the id plus only the fields that changed (a
  * field back at its default is sent as "", 0, [] or {}). On a list, grid or
  * table sent viewport-only, `rowCount` is the total row count, of which only
  * the visible rows are children; it is also set to the original child count
  * when a children list too long for a frame is cut. */
-export type { PapPageNode } from "../../gen/apps/PapPageNode";
+export type { PapPageNode } from "../../../../src/gen/apps/PapPageNode";
 
 export type ParamSpecJson = ParamSpecView;
 export type ActionDescriptorJson = VerbDescriptorView;
@@ -326,14 +326,14 @@ export type U64String = string;
  * has passed, so a repeat before then gets the first invoke's reply (the
  * action runs once) and one after it is refused "late". `deadlineUnixMs` is
  * a U64String; see isLate. */
-export type { PapPageInvoke } from "../../gen/apps/PapPageInvoke";
+export type { PapPageInvoke } from "../../../../src/gen/apps/PapPageInvoke";
 /** How an invoke went (`pap_result`). `resultSeq` is the page's own seq of
  * the frame that shows the result, 0 when nothing changed; an `undoToken` is
  * at most 256 bytes (UTF-8); `message` says why it was refused or failed
  * ("late" for a late invoke). */
-export type { PapPageResult } from "../../gen/apps/PapPageResult";
+export type { PapPageResult } from "../../../../src/gen/apps/PapPageResult";
 /** What the host tells a page: `pap_invoke` and `pap_observed`. */
-export type { PapHostEvent } from "../../gen/apps/PapHostEvent";
+export type { PapHostEvent } from "../../../../src/gen/apps/PapHostEvent";
 
 const U64_MAX = (1n << 64n) - 1n;
 

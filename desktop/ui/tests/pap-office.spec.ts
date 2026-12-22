@@ -7,8 +7,8 @@
 // src/lib/mock-appbridge.ts, with a small workbook for the Sheets calls.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { appCalls, emitApp, mountApp, type MockBook, fileCommand } from "./harness";
-import * as pap from "../src/lib/pap/types";
-import type { PapPageFrame, PapPageNode, PapPageResult } from "../src/lib/pap/types";
+import * as pap from "@plutos/app/pap/types";
+import type { PapPageFrame, PapPageNode, PapPageResult } from "@plutos/app/pap/types";
 import { hasRowRange, insertRowPlan, namesSheet, parseA1, sheetNamesIn, shiftRefs } from "../src/apps/sheets/pap";
 
 // A document's Export is a menu (as drawn in PvOffice); its items carry

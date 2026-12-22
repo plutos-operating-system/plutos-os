@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AlertSound } from "../../../gen/apps/AlertSound";
 import type { SettingsEvent } from "../../../gen/apps/SettingsEvent";
 import type { SoundReply } from "../../../gen/apps/SoundReply";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import "./sound.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

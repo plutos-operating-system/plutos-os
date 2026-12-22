@@ -12,7 +12,7 @@ import type { BtKind } from "../../../gen/apps/BtKind";
 import type { BtListReply } from "../../../gen/apps/BtListReply";
 import type { BtPromptView } from "../../../gen/apps/BtPromptView";
 import type { SettingsEvent } from "../../../gen/apps/SettingsEvent";
-import { appCall, onHostEvent } from "../../../lib/appbridge";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import "./wifi.css";
 import "./bluetooth.css";
 

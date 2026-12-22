@@ -63,7 +63,7 @@ function main() {
     if (list) console.log(`${String(found.length).padStart(5)}  ${f}`);
     else for (const { line, colour } of found) console.log(`${f}:${line}: ${colour}`);
   }
-  console.log(total === 0 ? "No old colours." : `${total} old colours. Use a role from desktop/ui/src/lib/tokens.css, or its value.`);
+  console.log(total === 0 ? "No old colours." : `${total} old colours. Use a role from desktop/ui/packages/app/src/tokens.css, or its value.`);
   if (total > 0 && !list) process.exit(1);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

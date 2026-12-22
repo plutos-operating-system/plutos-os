@@ -1,4 +1,4 @@
-// The Plutos logo and its motion (src/lib/components/Logo.tsx, logo.css): it
+// The Plutos logo and its motion (packages/app/src/components/Logo.tsx, logo.css): it
 // writes itself once in 1.5 s where it plays (greeter, first run, About),
 // rests everywhere else, writes itself again and again while the assistant
 // works ("thinking"), and with reduced motion it is the finished logo, still.
@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Event } from "../src/gen/Event";
 import { emit, mount } from "./harness";
 
-const TOKENS = readFileSync(join(resolve(import.meta.dirname, ".."), "src/lib/tokens.css"), "utf8");
+const TOKENS = readFileSync(join(resolve(import.meta.dirname, ".."), "packages/app/src/tokens.css"), "utf8");
 const tokenMs = (name: string) => Number.parseFloat(new RegExp(`--${name}:\\s*([^;]+);`).exec(TOKENS)![1]!);
 
 const A11Y = (reduce: boolean): Event => ({

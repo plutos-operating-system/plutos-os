@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { NotifyAppView } from "../../../gen/apps/NotifyAppView";
 import type { NotifyRule } from "../../../gen/apps/NotifyRule";
 import type { NotifyRulesReply } from "../../../gen/apps/NotifyRulesReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { usePref } from "../../../lib/prefs";
 import "./notifications.css";
 

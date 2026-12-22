@@ -360,7 +360,7 @@ function nearbyWords(el: Element): string[] {
  * not "spinner"); the others count anywhere ("user_password",
  * "loginPasswd"). Words are compared in NFKC, in lower case. One list with
  * the helper's bridge: core/pap-tree/src/secret_words.rs, generated into
- * src/lib/pap/secretWords.ts. */
+ * packages/app/src/pap/secretWords.ts. */
 const SECRET_WORDS = new RegExp(SECRET_WORDS_SOURCE, "iu");
 
 /** What may say what a field is for: its autocomplete, name, id,

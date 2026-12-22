@@ -10,7 +10,7 @@
 // "through the day" shows none. The lock screen's clock style row is built but
 // hidden until the lock screen reads the setting (LOCK_OPTIONS in pages.ts).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { usePref } from "../../../lib/prefs";
 import { LOCK_OPTIONS } from "../pages";
 import "./appearance.css";

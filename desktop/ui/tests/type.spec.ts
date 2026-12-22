@@ -1,4 +1,4 @@
-// Type: the rules the scale in src/lib/tokens.css sets, checked on the pages
+// Type: the rules the scale in packages/app/src/tokens.css sets, checked on the pages
 // as drawn (computed styles), plus goldens of two pages whose type matters
 // most: Settings (the Wi-Fi page) and first run.
 //   - every text size is one of the seven steps (or the lock/greeter clock);

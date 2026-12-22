@@ -1,4 +1,4 @@
-// The motion system (src/lib/tokens.css, motion.css, motion.ts): the tokens
+// The motion system (packages/app/src/tokens.css, motion.css, motion.ts): the tokens
 // are what surfaces use, reduced motion fades instead of travelling, and
 // nothing that lays out is animated. Every test here lets the page's own
 // motion run (`motion: true`); the other specs mount with it off.
@@ -10,7 +10,7 @@ import type { NotificationView } from "../src/gen/NotificationView";
 import { emit, mount, mountApp, rawCalls } from "./harness";
 
 const UI = resolve(import.meta.dirname, "..");
-const TOKENS = readFileSync(join(UI, "src/lib/tokens.css"), "utf8");
+const TOKENS = readFileSync(join(UI, "packages/app/src/tokens.css"), "utf8");
 
 const token = (name: string) => {
   const m = new RegExp(`--${name}:\\s*([^;]+);`).exec(TOKENS);

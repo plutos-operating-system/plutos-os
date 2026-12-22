@@ -7,7 +7,7 @@
 import type { RefObject } from "preact";
 import { useRef } from "preact/hooks";
 import { call } from "../../lib/bridge";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 
 type Props = {
   text: string;

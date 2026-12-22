@@ -1,6 +1,6 @@
 //! PAP for web pages: the host side of a page's tree (F14).
 //!
-//! A page's provider (`desktop/ui/src/lib/pap`) sends JSON frames through its
+//! A page's provider (`desktop/ui/packages/app/src/pap`) sends JSON frames through its
 //! bridge. A [`PapSurface`] takes them, checks them, interns their strings,
 //! encodes them as PAP protobuf frames with `pap-schema` and hands them to its
 //! [`Carrier`] (a ring the helper reads, [`WaylandCarrier`]). Invokes come

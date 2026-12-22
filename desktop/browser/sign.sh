@@ -33,16 +33,16 @@ desktop/browser/stage-extension.sh "$WORK/extension" || {
 # The page tools' source, for Mozilla: what the PAP scripts are built from,
 # and how.
 SOURCE=$WORK/pikko-browser-source.zip
-mkdir -p "$WORK/source/desktop/ui/src/lib" "$WORK/source/desktop/ui/src/gen" "$WORK/source/desktop/browser"
+mkdir -p "$WORK/source/desktop/ui/packages/app/src" "$WORK/source/desktop/ui/src/gen" "$WORK/source/desktop/browser"
 cp -R desktop/browser/extension "$WORK/source/desktop/browser/"
-cp -R desktop/ui/src/lib/pap "$WORK/source/desktop/ui/src/lib/"
+cp -R desktop/ui/packages/app/src/pap "$WORK/source/desktop/ui/packages/app/src/"
 cp -R desktop/ui/src/gen/apps "$WORK/source/desktop/ui/src/gen/"
 cp desktop/ui/build.mjs desktop/ui/package.json desktop/ui/package-lock.json desktop/ui/tsconfig.json "$WORK/source/desktop/ui/"
 cat >"$WORK/source/README.txt" <<'EOT'
 Plutos page tools: how pap/background.js and pap/page.js are built.
 
 They are bundled, not minified, by esbuild from
-desktop/browser/extension/pap/{background,page}.ts and desktop/ui/src/lib/pap.
+desktop/browser/extension/pap/{background,page}.ts and desktop/ui/packages/app/src/pap.
 With Node.js 22 or later:
 
   cd desktop/ui

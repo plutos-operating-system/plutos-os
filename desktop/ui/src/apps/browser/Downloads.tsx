@@ -3,7 +3,7 @@
 // opens a file that runs or installs something (it shows its folder instead).
 import type { DownloadItem } from "../../gen/apps/DownloadItem";
 import type { DownloadOp } from "../../gen/apps/DownloadOp";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./tools.css";
 
 const send = (op: DownloadOp) => appCall({ call: "browser_downloads", args: { op } }).catch(() => undefined);

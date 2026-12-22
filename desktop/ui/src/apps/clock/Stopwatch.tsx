@@ -1,7 +1,7 @@
 // The stopwatch. The host counts; this page counts on from what it said last.
 import { useEffect, useRef } from "preact/hooks";
 import type { ClockPress } from "../../gen/apps/ClockPress";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { watchText } from "./entry";
 import { Figures, Page, RowText, useNext, Words } from "./parts";
 import type { Clock } from "./state";

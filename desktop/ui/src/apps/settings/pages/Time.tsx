@@ -4,7 +4,7 @@
 // computer's permission, which the system shows itself.
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import type { TimeInfoReply } from "../../../gen/apps/TimeInfoReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { usePref } from "../../../lib/prefs";
 import "./small.css";
 

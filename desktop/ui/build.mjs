@@ -1,8 +1,8 @@
 // Bundles each surface in src/surfaces/<name>/index.tsx into
 // dist/<name>/{index.html,index.js,index.css}, and each built-in app in
 // src/apps/<name>/index.tsx into dist/apps/<name>/{…} (pikko-app embeds only
-// dist/apps, pikko-shell only the surfaces; src/apps/_shell is the apps'
-// shared frame, imported, never an entry point). The HTML has no inline script
+// dist/apps, pikko-shell only the surfaces; the apps' shared frame is
+// packages/app (@plutos/app), imported, never an entry point). The HTML has no inline script
 // or style (the CSP forbids them): it links index.css and index.js only.
 // dist/inputs.sha256 records what the build was made from (see inputsHash),
 // so the rig, which has no npm, can tell a stale dist/ (session-tests/shell.sh).
@@ -66,11 +66,14 @@ const TITLES = {
 };
 
 // The Firefox add-on's PAP scripts (Task 44d): desktop/browser/extension/pap/
-// {background,page}.ts, bundled with lib/pap into dist-addon/pap/, outside
+// {background,page}.ts, bundled with @plutos/app's pap into dist-addon/pap/, outside
 // dist/ (the shell embeds dist/ and must never serve them). Not minified:
 // Mozilla reviews what ships, and wants to read it. desktop/browser/
 // stage-extension.sh puts them into the add-on. PIKKO_UI_ONLY=addon builds
 // these alone (the Firefox test image, the signing job).
+// @plutos/app (packages/app) is found by name: tsconfig.json's paths say the
+// same for tsc and Playwright.
+const ALIAS = { "@plutos/app": resolve("packages/app/src") };
 const ADDON_SRC = "../browser/extension/pap";
 const ADDON_OUT = "dist-addon/pap";
 async function buildAddon() {
@@ -83,6 +86,7 @@ async function buildAddon() {
     format: "iife",
     target: "firefox140",
     minify: false,
+    alias: ALIAS,
     nodePaths: [resolve("node_modules")],
     legalComments: "inline",
     charset: "utf8",
@@ -104,7 +108,7 @@ const folders = (dir, keep) =>
         .sort()
     : [];
 const surfaces = folders("src/surfaces", (name) => withTestPage || name !== "testpage");
-// An app is a folder with an index.tsx; _shell (the frame) is not one.
+// An app is a folder with an index.tsx; the frame is in packages/app, not here.
 const apps = folders(
   "src/apps",
   (name) => !name.startsWith("_") && (withTestPage || name !== "testapp") && existsSync(`src/apps/${name}/index.tsx`),
@@ -161,6 +165,7 @@ for (const { name, entry, outdir, extra } of pages) {
     jsxImportSource: "preact",
     // The convert page lives outside this folder: its bare imports (preact)
     // resolve here too.
+    alias: ALIAS,
     nodePaths: [resolve("node_modules")],
     legalComments: "none",
     charset: "utf8",
@@ -209,7 +214,7 @@ writeFileSync("dist/inputs.sha256", `${inputsHash()}\n`);
 console.log(`built ${surfaces.length} surface(s): ${surfaces.join(", ")}; ${apps.length + EXTERNAL_APPS.length} app(s): ${[...apps, ...EXTERNAL_APPS.map((a) => a.name)].join(", ")}`);
 
 // sha256 of `sha256sum` over the inputs in C-locale path order, the same as
-// `find src ../apps/convert/ui ../apps/hwcheck/ui build.mjs package-lock.json tsconfig.json -type f
+// `find src packages ../apps/convert/ui ../apps/hwcheck/ui build.mjs package-lock.json tsconfig.json -type f
 //  | LC_ALL=C sort | xargs sha256sum | sha256sum` (those folders only when they exist).
 function inputsHash() {
   const files = [];
@@ -221,6 +226,7 @@ function inputsHash() {
     }
   };
   walk("src");
+  walk("packages");
   for (const { dir } of EXTERNAL_APPS) walk(dir);
   files.push("build.mjs", "package-lock.json", "tsconfig.json");
   files.sort((a, b) => (Buffer.from(a) < Buffer.from(b) ? -1 : 1));

@@ -25,11 +25,11 @@ import type { CalcTab } from "../../gen/apps/CalcTab";
 import type { ConvCategory } from "../../gen/apps/ConvCategory";
 import type { HistoryRow } from "../../gen/apps/HistoryRow";
 import type { UnitGroup } from "../../gen/apps/UnitGroup";
-import { appCall, onAppMenu } from "../../lib/appbridge";
-import { Segmented } from "../../lib/components/Segmented";
-import { registerVerb, type VerbResult } from "../../lib/pap/verbs";
-import { type AppApi, startApp } from "../_shell";
-import { failed, refused, startPap } from "../_shell/pap";
+import { appCall, onAppMenu } from "@plutos/app/appbridge";
+import { Segmented } from "@plutos/app/components/Segmented";
+import { registerVerb, type VerbResult } from "@plutos/app/pap/verbs";
+import { type AppApi, startApp } from "@plutos/app";
+import { failed, refused, startPap } from "@plutos/app/frame/pap";
 import "./calc.css";
 import { append, backspace, continuesAnswer, type Grouping, groupExpr, KEYBOARD_TOKENS, negate, plainAnswer } from "./entry";
 

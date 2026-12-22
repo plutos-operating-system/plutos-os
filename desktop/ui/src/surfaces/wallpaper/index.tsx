@@ -10,7 +10,7 @@
 // change. A screen's label is outside text: text nodes only.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./wallpaper.css";
 import { call, on } from "../../lib/bridge";

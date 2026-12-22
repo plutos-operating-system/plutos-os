@@ -4,7 +4,7 @@
 // ask sent through the ask bar; the page sends no text.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { DevInfoReply } from "../../../gen/apps/DevInfoReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

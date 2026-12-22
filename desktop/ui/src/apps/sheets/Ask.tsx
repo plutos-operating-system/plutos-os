@@ -5,7 +5,7 @@
 // assistant's plain refusal. Everything is shown as text.
 import { useState } from "preact/hooks";
 import type { Where } from "../../gen/Where";
-import { WHERE_TAG } from "../../lib/components/Card";
+import { WHERE_TAG } from "@plutos/app/components/Card";
 import { cellRef, type Edit } from "./types";
 
 export const MAX_INSTRUCTION = 1000;

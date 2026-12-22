@@ -40,7 +40,7 @@ pub const MAX_OBSERVED_SITES: usize = 1024;
 
 /// What the host judged of a node of an outside page, sent with an invoke
 /// on it: the page does the action only if the element still shows exactly
-/// this when the action starts (`desktop/ui/src/lib/pap/outside.ts`,
+/// this when the action starts (`desktop/ui/packages/app/src/pap/outside.ts`,
 /// `InvokeExpect`). A press without one is refused there.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

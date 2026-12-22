@@ -1,5 +1,5 @@
 // Screen 6: done. Restart into Pikko.
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 import { snapshotWords } from "./Snapshot";
 

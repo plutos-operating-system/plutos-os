@@ -1,4 +1,4 @@
-/* One notification card (lib/components/Notification.tsx), for the
+/* One notification card (@plutos/app components/Notification.tsx), for the
    banners and the history panel. Over windows: a solid ink tint, no blur.
    Type: Inter for the interface, IBM Plex Mono for the app's name (a
    label). Outside text wraps anywhere and keeps its line breaks. */

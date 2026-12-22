@@ -12,7 +12,7 @@ import type { PrinterStateView } from "../../../gen/apps/PrinterStateView";
 import type { PrinterView } from "../../../gen/apps/PrinterView";
 import type { ScanDoneReply } from "../../../gen/apps/ScanDoneReply";
 import type { ScanListReply } from "../../../gen/apps/ScanListReply";
-import { appCall } from "../../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import "./small.css";
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));

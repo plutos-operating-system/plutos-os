@@ -19,7 +19,7 @@ cd "$(dirname "$0")/../../.."
 . desktop/docker/session-tests/shell.sh
 trap rig_down EXIT
 
-INK="$(sed -n 's/^ *--ground: *\(#[0-9A-Fa-f]\{6\}\);.*/\1/p' desktop/ui/src/lib/tokens.css | tr 'a-f' 'A-F')"
+INK="$(sed -n 's/^ *--ground: *\(#[0-9A-Fa-f]\{6\}\);.*/\1/p' desktop/ui/packages/app/src/tokens.css | tr 'a-f' 'A-F')"
 rig_assert_eq "$INK" "#0E1116" "tokens.css defines --ground as the dark ground"
 
 shell_build

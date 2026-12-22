@@ -14,7 +14,7 @@
 // thicker lines (hc.css and teach.css).
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./teach.css";
 import { call, on } from "../../lib/bridge";
 import type { TeachMark } from "../../gen/TeachMark";

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppCall } from "../../gen/apps/AppCall";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import type { Clock, Gone } from "./state";
 
 /** Draws again when its result is called. */

@@ -9,7 +9,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { TabOp } from "../../gen/apps/TabOp";
 import type { TabView } from "../../gen/apps/TabView";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 
 /** What a tab is called: its title, else its site, else "New tab". */
 export function tabLabel(t: Pick<TabView, "title" | "url">): string {

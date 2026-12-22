@@ -78,6 +78,7 @@ function initScript(ground?: string): string {
     write: false,
     format: "iife",
     target: "es2023",
+    alias: { "@plutos/app": join(UI, "packages/app/src") },
   }).outputFiles[0]!.text;
   // The wallpaper is an <img> from 'self', styled through the CSSOM (which
   // the CSP allows), under everything the surface draws.
@@ -177,9 +178,9 @@ export function clearCalls(page: Page) {
   return page.evaluate(() => window.__mockBridge!.clear());
 }
 
-/** A token's value from src/lib/tokens.css, as `rgb(r, g, b)`; from hc.css for the high-contrast one. */
+/** A token's value from packages/app/src/tokens.css, as `rgb(r, g, b)`; from hc.css for the high-contrast one. */
 export function tokenRgb(name: string, file: "tokens.css" | "hc.css" = "tokens.css"): string {
-  const css = readFileSync(join(UI, "src/lib", file), "utf8");
+  const css = readFileSync(join(UI, "packages/app/src", file), "utf8");
   const m = new RegExp(`--${name}:\\s*#([0-9a-fA-F]{6})`).exec(css);
   if (!m) throw new Error(`no colour token --${name}`);
   const n = Number.parseInt(m[1]!, 16);
@@ -227,6 +228,7 @@ export async function mountApp(page: Page, app: string, opts: MountAppOptions = 
     write: false,
     format: "iife",
     target: "es2023",
+    alias: { "@plutos/app": join(UI, "packages/app/src") },
   }).outputFiles[0]!.text;
   await page.setViewportSize(
     app === "notes" || app === "viewer"

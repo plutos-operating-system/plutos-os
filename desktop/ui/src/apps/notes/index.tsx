@@ -26,11 +26,11 @@ import type { NotesSummary } from "../../gen/apps/NotesSummary";
 import type { NoteView } from "../../gen/apps/NoteView";
 import type { Recovered } from "../../gen/apps/Recovered";
 import { followContrast } from "../../lib/a11y";
-import { appCall, onAppMenu, onHostEvent } from "../../lib/appbridge";
-import { WHERE_TAG } from "../../lib/components/Card";
-import { registerUndoVerb, registerVerb, type VerbResult } from "../../lib/pap/verbs";
-import { type AppApi, startApp } from "../_shell";
-import { done, failed, refused, startPap, UndoTokens } from "../_shell/pap";
+import { appCall, onAppMenu, onHostEvent } from "@plutos/app/appbridge";
+import { WHERE_TAG } from "@plutos/app/components/Card";
+import { registerUndoVerb, registerVerb, type VerbResult } from "@plutos/app/pap/verbs";
+import { type AppApi, startApp } from "@plutos/app";
+import { done, failed, refused, startPap, UndoTokens } from "@plutos/app/frame/pap";
 import { appendTo, type Change, retitle, takeBack, titleProblem } from "./pap";
 import "./notes.css";
 

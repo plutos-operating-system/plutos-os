@@ -3,7 +3,7 @@
 //   node render-frames.mjs <outdir>        writes <outdir>/frame-00.png ... frame-NN.png
 //   node render-frames.mjs --svg <dir>     writes the SVG frames only (no rsvg-convert)
 // The timings, easings and shapes are those of the desktop's logo
-// (desktop/ui/src/lib/components/Logo.tsx and logo.css, the 1.5 s build): one
+// (desktop/ui/packages/app/src/components/Logo.tsx and logo.css, the 1.5 s build): one
 // stroke goes up the stem and round the bowl, the heart beats once, and
 // "lutos" rises in, a letter every 60 ms. Needs rsvg-convert (librsvg2-bin);
 // the Unbounded font comes from desktop/fonts/unbounded through a throwaway

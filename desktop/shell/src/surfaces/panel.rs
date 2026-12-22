@@ -34,7 +34,7 @@ pub const NAMESPACE: &str = "pikko-control-centre";
 pub const WALLPAPER_NAMESPACE: &str = "pikko-wallpaper-picker";
 
 /// How long a closing panel stays up for its exit animation before it is
-/// hidden: `--dur-fast` in ui/src/lib/tokens.css (120 ms) and a frame.
+/// hidden: `--dur-fast` in ui/packages/app/src/tokens.css (120 ms) and a frame.
 /// Change the two together; ui/tests/motion.spec.ts checks the CSS side.
 pub const EXIT: Duration = Duration::from_millis(140);
 

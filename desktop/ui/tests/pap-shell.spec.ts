@@ -7,7 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Call } from "../src/gen/Call";
 import type { Event } from "../src/gen/Event";
-import type { PapPageFrame, PapPageNode } from "../src/lib/pap/types";
+import type { PapPageFrame, PapPageNode } from "@plutos/app/pap/types";
 import { calls, emit, mount } from "./harness";
 
 const ID = "6f1c2b9e-3d4a-4f5b-8c7d-9e0f1a2b3c4d";

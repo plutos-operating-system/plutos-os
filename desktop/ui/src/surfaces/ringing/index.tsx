@@ -10,12 +10,12 @@
 // - A name is the person's own text, a text node only.
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./ringing.css";
 import { call, on } from "../../lib/bridge";
-import { AppIcon } from "../../lib/components/AppIcon";
-import { Button } from "../../lib/components/Button";
+import { AppIcon } from "@plutos/app/components/AppIcon";
+import { Button } from "@plutos/app/components/Button";
 import { LATER, useAnswers } from "../../lib/ringing";
 import type { RingingView } from "../../gen/RingingView";
 import type { RingView } from "../../gen/RingView";

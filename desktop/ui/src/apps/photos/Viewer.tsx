@@ -3,7 +3,7 @@
 // text, Rotate and Edit open the editor, Delete moves the photo to the Bin.
 // Nothing here changes the original file. A name or place is drawn as text.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { Editor } from "./Editor";
 import type { Pages } from "./Library";
 import { fmtDate, fmtSize, type OpenReply, words } from "./types";

@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { BrowserTools } from "../../gen/apps/BrowserTools";
 import type { MenuItem } from "../../gen/apps/MenuItem";
-import { appCall } from "../../lib/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { OPEN_IN_FIREFOX } from "./CompatBar";
 import "./tools.css";
 

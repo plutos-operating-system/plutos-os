@@ -14,7 +14,7 @@
 // the host is shown as a text node.
 import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./firstrun.css";
 import type { FirstRunStep } from "../../gen/FirstRunStep";
 import type { FirstRunView } from "../../gen/FirstRunView";
@@ -23,7 +23,7 @@ import { BringOver, BRING_OVER_TITLE } from "./steps/BringOver";
 import { Key, KEY_TITLE } from "./steps/Key";
 import { Model, MODEL_TITLE } from "./steps/Model";
 import { Privacy, PRIVACY_TITLE } from "./steps/Privacy";
-import { Logo } from "../../lib/components/Logo";
+import { Logo } from "@plutos/app/components/Logo";
 import type { StepProps } from "./steps/types";
 import { Where, WHERE_TITLE } from "./steps/Where";
 

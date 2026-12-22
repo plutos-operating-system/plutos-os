@@ -12,7 +12,7 @@
 // still. The same drawing is brand/plutos-mark.svg: keep them together.
 import { h } from "preact";
 import { useId } from "preact/hooks";
-import "../logo.css";
+import "../../../../src/lib/logo.css";
 
 /** The p: the stem and the bowl, as one shape. */
 const SHAPE = "M26 10H54A34 34 0 1 1 38 74V88A10 10 0 0 1 18 88V18A8 8 0 0 1 26 10Z";

@@ -8,9 +8,9 @@
 // the page was gone while the app was hidden, and this is how it comes back.
 import { type ComponentChildren, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "../base.css";
 import "./app.css";
-import { appCall, embedded } from "../../lib/appbridge";
+import { appCall, embedded } from "../appbridge";
 
 /** What the host gives an app's body. */
 export interface AppApi {

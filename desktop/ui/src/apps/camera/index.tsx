@@ -2,8 +2,8 @@
 // itself, above this page, so no video passes through here: this page holds only the controls.
 // The camera is on only while this window is showing. Everything stays on this device.
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { appCall, onHostEvent } from "../../lib/appbridge";
-import { type AppApi, startApp } from "../_shell";
+import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { type AppApi, startApp } from "@plutos/app";
 import { CallCheck } from "./CallCheck";
 import { Controls } from "./Controls";
 import { Scan } from "./Scan";

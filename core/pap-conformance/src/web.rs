@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 pub const DOC_SHIFT: u32 = 48;
 
 /// The names Plutos gives what it can't read on a page
-/// (`desktop/ui/src/lib/pap/outside.ts`, `BOX`).
+/// (`desktop/ui/packages/app/src/pap/outside.ts`, `BOX`).
 pub const BOX_FRAME: &str = "Part of this page belongs to ";
 pub const BOX_UNREADABLE: &str = "A part of this page that can't be read";
 pub const BOX_LEFT_OUT: &str = "Something here was left out by the page";

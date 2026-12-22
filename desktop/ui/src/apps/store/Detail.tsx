@@ -4,8 +4,8 @@
 // when the app is in several sources). The question itself appears on the
 // dock, never here.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { appCall } from "../../lib/appbridge";
-import { Button } from "../../lib/components/Button";
+import { appCall } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 import {
   type Ask,
   type DetailView,

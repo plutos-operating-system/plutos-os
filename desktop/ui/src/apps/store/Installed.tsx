@@ -1,6 +1,6 @@
 // Installed apps and the apps Pikko made. Removing either one is a question
 // on the dock, not a button that deletes.
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { type Ask, type InstalledApp, type MadeAppView, type Pending, sourceKey, WAITING_WORDS } from "./types";
 
 function Waiting({ pending, id }: { pending: Pending | null; id: string }) {

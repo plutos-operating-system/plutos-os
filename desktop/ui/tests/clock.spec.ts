@@ -1008,7 +1008,7 @@ test("high contrast comes from the host, as the system's setting doesn't reach t
   await expect(quiet).toHaveCSS("color", tokenRgb("quiet"));
   await emitApp(page, { event: "contrast", data: { high: true } });
   await expect(html).toHaveAttribute("data-hc", "");
-  // High contrast deepens the quiet colour (lib/hc.css), as everywhere else on the desktop.
+  // High contrast deepens the quiet colour (@plutos/app's hc.css), as everywhere else on the desktop.
   await expect(quiet).toHaveCSS("color", tokenRgb("quiet", "hc.css"));
   await emitApp(page, { event: "contrast", data: { high: false } });
   await expect(html).not.toHaveAttribute("data-hc");

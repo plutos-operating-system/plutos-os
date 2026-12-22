@@ -1,7 +1,7 @@
 // The box an alarm is changed or made in, where its row is.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button } from "../../lib/components/Button";
-import { Segmented } from "../../lib/components/Segmented";
+import { Button } from "@plutos/app/components/Button";
+import { Segmented } from "@plutos/app/components/Segmented";
 import { DAYS, inHour, MAX_NAME, readTime, step, timeText } from "./entry";
 import { ems, Switch, Words } from "./parts";
 import { type AlarmBox, changed, type Clock, inBox } from "./state";

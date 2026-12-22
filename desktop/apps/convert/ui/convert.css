@@ -1,4 +1,4 @@
-/* "Make Pikko your desktop". Colours and type from lib/tokens.css. */
+/* "Make Pikko your desktop". Colours and type from @plutos/app tokens.css. */
 .cv-screen {
   flex: 1;
   overflow-y: auto;

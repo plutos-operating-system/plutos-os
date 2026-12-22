@@ -15,12 +15,12 @@
 //   before any picture is taken, so it is never in one.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import { startMotion } from "../../lib/motion";
 import "./shotbar.css";
 import { call, on } from "../../lib/bridge";
 import type { CaptureMode } from "../../gen/CaptureMode";
-import { Button } from "../../lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 
 /** A drag shorter than this (in pixels, either way) is a click, not a choice. */
 export const MIN_DRAG = 4;

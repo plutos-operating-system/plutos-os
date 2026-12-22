@@ -1,7 +1,7 @@
 // Screen 3: the snapshot. Before the switch we only know whether this computer's
 // disk can take one (the host's `snapshots`); the exact "was taken" words are
 // shown once it exists (the Done and Failed screens, from ConvertStatus.snapshot).
-import { Button } from "../../../../ui/src/lib/components/Button";
+import { Button } from "@plutos/app/components/Button";
 import { Heading } from "./Heading";
 
 export const SNAPSHOT_TAKEN = "A snapshot was taken";

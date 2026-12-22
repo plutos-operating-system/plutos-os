@@ -8,7 +8,7 @@
 // (pap/fixture.ts, tests/pap-provider.spec.ts).
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import "../../lib/base.css";
+import "@plutos/app/base.css";
 import "./testpage.css";
 import { call } from "../../lib/bridge";
 import { mountPapFixture } from "./pap/fixture";

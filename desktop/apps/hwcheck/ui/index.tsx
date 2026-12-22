@@ -7,9 +7,9 @@
 // chooses (the page sends no path), and "Test sleep and wake" asks first,
 // because the computer goes to sleep for a few seconds.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { startApp } from "../../../ui/src/apps/_shell";
-import { onHostEvent } from "../../../ui/src/lib/appbridge";
-import { Button } from "../../../ui/src/lib/components/Button";
+import { startApp } from "@plutos/app";
+import { onHostEvent } from "@plutos/app/appbridge";
+import { Button } from "@plutos/app/components/Button";
 import { hwCall } from "./src/bridge";
 import type { RunReply, Row, SaveReply, VerdictKey } from "./src/replies";
 import "./hwcheck.css";
