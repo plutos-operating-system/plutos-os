@@ -403,12 +403,12 @@ jobs:
       # files (no GTK, WebKit or Wayland, so they build on macOS too), apps-gen,
       # and each framework app's backend, which desktop/apps/apps.gen.sh lists
       # (without its host feature it has no GLib either). The list may be empty.
-      - run: tools/ci-run.sh bash -c '. desktop/apps/apps.gen.sh; set --; for c in $APPS_GEN_CRATES; do set -- "$@" -p "$c"; done; cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core -p pikko-apps-gen "$@"'
+      - run: tools/ci-run.sh bash -c '. desktop/apps/apps.gen.sh || exit 1; set --; for c in $APPS_GEN_CRATES; do set -- "$@" -p "$c"; done; cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core -p pikko-apps-gen "$@"'
       # The registries are generated from desktop/apps/*/app.toml and
       # committed: this fails, naming each file, when running apps-gen would
       # change one (run `npm run apps:gen` in desktop/ui and commit).
       - run: tools/ci-run.sh cargo run --manifest-path desktop/Cargo.toml --locked -p pikko-apps-gen -- --check
-      - run: tools/ci-run.sh bash -c '. desktop/apps/apps.gen.sh; set --; for c in $APPS_GEN_CRATES; do set -- "$@" -p "$c"; done; cargo clippy --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core -p pikko-apps-gen "$@" --all-targets -- -D warnings'
+      - run: tools/ci-run.sh bash -c '. desktop/apps/apps.gen.sh || exit 1; set --; for c in $APPS_GEN_CRATES; do set -- "$@" -p "$c"; done; cargo clippy --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core -p pikko-apps-gen "$@" --all-targets -- -D warnings'
       # Every workspace is rustfmt-clean (formatting only; once, on Linux).
       - if: matrix.os == 'ubuntu-24.04'
         run: tools/ci-run.sh bash -c 'for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check; done'
@@ -420,8 +420,8 @@ jobs:
       - name: The bridge's and the apps' TypeScript is committed (self-hosted)
         if: runner.environment == 'self-hosted'
         run: |
-          git diff --exit-code -- desktop/ui/src/gen 'desktop/apps/*/ui/gen' || { echo "run desktop/bridge/run-tests.sh and the apps' backend tests, and commit desktop/ui/src/gen and desktop/apps/*/ui/gen" >&2; exit 1; }
-          untracked="$(git ls-files --others --exclude-standard -- desktop/ui/src/gen 'desktop/apps/*/ui/gen')"
+          git diff --exit-code -- desktop/ui/src/gen ':(glob)desktop/apps/*/ui/gen/**' || { echo "run desktop/bridge/run-tests.sh and the apps' backend tests, and commit desktop/ui/src/gen and desktop/apps/*/ui/gen" >&2; exit 1; }
+          untracked="$(git ls-files --others --exclude-standard -- desktop/ui/src/gen ':(glob)desktop/apps/*/ui/gen/**')"
           [ -z "$untracked" ] || { echo "not committed: $untracked" >&2; exit 1; }
       - name: Give back the checkout, mark the caches used (self-hosted)
         if: always() && runner.environment == 'self-hosted'

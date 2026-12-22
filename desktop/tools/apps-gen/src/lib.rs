@@ -77,6 +77,7 @@ pub fn generate(
         }
     };
     let stale = stale_entries(root, &apps, &mut errors);
+    check_hand_written(root, &apps, &mut errors);
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -92,10 +93,7 @@ pub fn generate(
         ),
     ];
     for app in &apps {
-        out.push((
-            Path::new(DATA_DIR).join(format!("{}.desktop", app.manifest.id)),
-            Some(outputs::desktop_entry(app)),
-        ));
+        out.push((entry_path(app), Some(outputs::desktop_entry(app))));
     }
     out.extend(stale.into_iter().map(|path| (path, None)));
     out.push((PathBuf::from(HOST_TOML), host));
@@ -426,15 +424,20 @@ fn once<'a>(
 /// No app owns a namespace that the old central path (`AppCall` in
 /// pikko-app-bridge) still decodes: the two would both answer it.
 fn check_legacy(root: &Path, apps: &[App], errors: &mut Vec<String>) {
-    let read = |rel: &str, errors: &mut Vec<String>| match fs::read_to_string(root.join(rel)) {
-        Ok(text) => text,
-        Err(e) => {
-            errors.push(format!("{rel}: can't read it: {e}"));
-            String::new()
-        }
-    };
-    let namespaces = quoted_after(&read(APP_NS_TS, errors), "export type AppNs");
-    let calls = call_names(&read(APP_CALL_TS, errors));
+    let namespaces = legacy_names(
+        root,
+        APP_NS_TS,
+        app_namespaces,
+        "`export type AppNs = \"…\" | …`",
+        errors,
+    );
+    let calls = legacy_names(
+        root,
+        APP_CALL_TS,
+        call_names,
+        "`\"call\": \"<name>\"`",
+        errors,
+    );
     for app in apps {
         for ns in &app.owns {
             let at = format!("{APPS_DIR}/{}/app.toml", app.dir);
@@ -451,6 +454,38 @@ fn check_legacy(root: &Path, apps: &[App], errors: &mut Vec<String>) {
             }
         }
     }
+}
+
+/// The names in one of the old path's files. It must read and give at
+/// least one: a parse that finds none (the file's form changed) would let
+/// every namespace through.
+fn legacy_names(
+    root: &Path,
+    rel: &str,
+    parse: fn(&str) -> Vec<String>,
+    shape: &str,
+    errors: &mut Vec<String>,
+) -> Vec<String> {
+    match fs::read_to_string(root.join(rel)) {
+        Ok(text) => {
+            let found = parse(&text);
+            if found.is_empty() {
+                errors.push(format!(
+                    "{rel}: no names found; apps-gen reads them as {shape}, so if the file's form changed, change apps-gen to match"
+                ));
+            }
+            found
+        }
+        Err(e) => {
+            errors.push(format!("{rel}: can't read it: {e}"));
+            Vec::new()
+        }
+    }
+}
+
+/// The namespaces in `AppNs.ts`.
+fn app_namespaces(text: &str) -> Vec<String> {
+    quoted_after(text, "export type AppNs")
 }
 
 /// Every `"…"` in `text` after `start` (a ts-rs union of strings).
@@ -486,6 +521,29 @@ fn call_names(text: &str) -> Vec<String> {
     names
 }
 
+/// `desktop/apps/data/<id>.desktop`.
+fn entry_path(app: &App) -> PathBuf {
+    Path::new(DATA_DIR).join(format!("{}.desktop", app.manifest.id))
+}
+
+/// A hand-written `.desktop` file where an app's generated one goes is
+/// refused, not overwritten: it may hold lines the manifest doesn't.
+fn check_hand_written(root: &Path, apps: &[App], errors: &mut Vec<String>) {
+    for app in apps {
+        let rel = entry_path(app);
+        let Ok(text) = fs::read_to_string(root.join(&rel)) else {
+            continue;
+        };
+        if !text.starts_with(outputs::DESKTOP_MARK) {
+            errors.push(format!(
+                "{}: written by hand, where apps-gen writes {}'s entry; remove the hand-written file in the same change",
+                rel.display(),
+                app.manifest.id
+            ));
+        }
+    }
+}
+
 /// The `.desktop` files in `desktop/apps/data` that apps-gen made (their
 /// first line says so) and that no manifest makes now.
 fn stale_entries(root: &Path, apps: &[App], errors: &mut Vec<String>) -> Vec<PathBuf> {
@@ -502,12 +560,8 @@ fn stale_entries(root: &Path, apps: &[App], errors: &mut Vec<String>) -> Vec<Pat
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.ends_with(".desktop"))
-        .filter(|name| {
-            !apps
-                .iter()
-                .any(|a| *name == format!("{}.desktop", a.manifest.id))
-        })
         .map(|name| Path::new(DATA_DIR).join(name))
+        .filter(|rel| !apps.iter().any(|a| *rel == entry_path(a)))
         .filter(|rel| {
             fs::read_to_string(root.join(rel))
                 .is_ok_and(|text| text.starts_with(outputs::DESKTOP_MARK))
