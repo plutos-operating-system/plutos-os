@@ -1,0 +1,4 @@
+# The hand-written rights: which apps get built-in PAP rights, and which namespaces each app may own.
+/core/pikko-ipc/src/pap_rights.rs @Arunachalamkalimuthu
+/core/pikko-ipc/src/app_rights.rs @Arunachalamkalimuthu
+/.github/CODEOWNERS @Arunachalamkalimuthu

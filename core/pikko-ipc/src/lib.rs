@@ -27,6 +27,7 @@ pub const PROTOCOL_VERSION: u32 = 6;
 /// ordinary `do`, and act.
 pub const FEATURE_SHOW_ME: &str = "show_me";
 
+pub mod app_rights;
 pub mod pap_rights;
 pub use pap_rights::GrantUntil;
 
