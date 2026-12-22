@@ -100,14 +100,22 @@ pub fn unit_app_id(unit: &str) -> Option<String> {
         return None;
     }
     let id = unescape(escaped)?;
-    let plain = !id.is_empty()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'+'));
-    if !plain || never(&id) {
+    if !plain(&id) || never(&id) {
         return None;
     }
     Some(format!("{id}.desktop"))
+}
+
+fn plain(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'+'))
+}
+
+/// Whether `id` (with `.desktop`) is one the dialog could list.
+pub fn listable(id: &str) -> bool {
+    id.len() <= 255 && id.strip_suffix(".desktop").is_some_and(plain) && !never(id)
 }
 
 /// Whether `id` (with or without `.desktop`) is on the never list.
@@ -319,6 +327,30 @@ mod tests {
             ]
         );
         assert!(running(&[], names).is_empty());
+    }
+
+    #[test]
+    fn only_a_plain_app_id_is_listable() {
+        for id in [
+            "org.pikkoos.Notes.desktop",
+            "firefox_firefox.desktop",
+            "org.gnome.gedit-x.desktop",
+        ] {
+            assert!(listable(id), "{id}");
+        }
+        let long = format!("{}.desktop", "x".repeat(300));
+        for id in [
+            "",
+            ".desktop",
+            "firefox",
+            "pikko-shell.desktop",
+            "../firefox.desktop",
+            "fire fox.desktop",
+            "firefox.desktop\n",
+            long.as_str(),
+        ] {
+            assert!(!listable(id), "{id:?}");
+        }
     }
 
     #[test]

@@ -11,8 +11,9 @@ use gtk4::glib::prelude::ToVariant;
 use gtk4::{gio, glib};
 use pikko_bridge::CannedAsk;
 use pikko_shell_core::shellctl::{
-    CANNED_ASK, HEADS, INTERFACE, PATH, REAPPLY_DISPLAYS, SET_PRESENTING, SET_RIGHTS,
-    SHARE_PICKER_EXE, SHARE_PICKER_OPEN, SHOW_APPROVAL, Shell1, XML, parse_show_approval,
+    CANNED_ASK, FORCE_QUIT_APP, HEADS, INTERFACE, PATH, REAPPLY_DISPLAYS, SET_PRESENTING,
+    SET_RIGHTS, SHARE_PICKER_EXE, SHARE_PICKER_OPEN, SHOW_APPROVAL, Shell1, XML,
+    parse_show_approval,
 };
 
 use crate::host::Host;
@@ -253,6 +254,20 @@ pub fn register(
                 });
                 return;
             }
+            // The system monitor's Force quit: the dialog, with that app picked.
+            if method == FORCE_QUIT_APP {
+                match params.try_child_value(0).and_then(|v| v.get::<String>()) {
+                    Some(id) if pikko_shell_core::forcequit::listable(&id) => {
+                        host.force_quit_dialog(Some(id));
+                        invocation.return_value(None);
+                    }
+                    _ => invocation.return_dbus_error(
+                        "org.freedesktop.DBus.Error.InvalidArgs",
+                        "not an app's id",
+                    ),
+                }
+                return;
+            }
             if method == REAPPLY_DISPLAYS {
                 host.reapply_displays();
                 invocation.return_value(None);
@@ -339,7 +354,7 @@ pub fn register(
                 }
                 // Ctrl+Alt+Esc: the menu bar's Force quit dialog.
                 Some(Shell1::ForceQuit) => {
-                    host.force_quit_dialog();
+                    host.force_quit_dialog(None);
                     invocation.return_value(None);
                 }
                 // Super+L: the lock manager.

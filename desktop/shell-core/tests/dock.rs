@@ -646,6 +646,7 @@ fn shellctl_verbs_are_fixed_shell1_calls() {
             "FocusCard",
             "OpenSettings",
             "ForceQuit",
+            "ForceQuitApp",
             "ShowApproval",
             "SetPresenting",
             "ToggleOverview",
@@ -659,9 +660,11 @@ fn shellctl_verbs_are_fixed_shell1_calls() {
     );
     // The two step methods take one i32 each; ShowApproval a strict, size-capped JSON
     // payload, SetPresenting a bool, CannedAsk a kind from a closed set, Heads returns
-    // one string, SetRights (pikko-app only) an app id and a byte, and SharePickerOpen
-    // a bool (the screen-share card opened or closed). The rest take nothing.
-    assert_eq!(shellctl::XML.matches("<arg ").count(), 9);
+    // one string, SetRights (pikko-app only) an app id and a byte, SharePickerOpen
+    // a bool (the screen-share card opened or closed), and ForceQuitApp an app id.
+    // The rest take nothing.
+    assert_eq!(shellctl::XML.matches("<arg ").count(), 10);
+    assert_eq!(shellctl::FORCE_QUIT_APP, "ForceQuitApp");
     assert_eq!(shellctl::SHARE_PICKER_OPEN, "SharePickerOpen");
     assert_eq!(
         shellctl::XML
@@ -743,6 +746,7 @@ fn shellctl_verbs_are_fixed_shell1_calls() {
     // display tools, Settings' rights for apps, the screen-share card), never by a
     // `pikko-shellctl` verb.
     let not_verbs = [
+        "ForceQuitApp",
         "ShowApproval",
         "SetPresenting",
         "CannedAsk",

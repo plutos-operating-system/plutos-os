@@ -35,6 +35,9 @@ pub const XML: &str = r#"<node>
     <method name="FocusCard"/>
     <method name="OpenSettings"/>
     <method name="ForceQuit"/>
+    <method name="ForceQuitApp">
+      <arg name="app_id" type="s" direction="in"/>
+    </method>
     <method name="ShowApproval">
       <arg name="json" type="s" direction="in"/>
     </method>
@@ -131,6 +134,9 @@ pub fn parse_show_approval(json: &str) -> Result<pikko_ipc::Response, &'static s
 /// backend calls it, and the shell accepts only a kind in
 /// [`pikko_bridge::CannedAsk`]; anything else is `InvalidArgs`.
 pub const CANNED_ASK: &str = "CannedAsk";
+
+/// Opens the Force quit dialog with one app picked; nothing is quit by it.
+pub const FORCE_QUIT_APP: &str = "ForceQuitApp";
 
 /// `Heads() -> s` returns the screens connected now as JSON
 /// (`pikko_shell_core::outputs::heads_to_json`); `ReapplyDisplays()` makes

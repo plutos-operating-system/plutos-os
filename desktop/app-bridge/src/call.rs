@@ -1579,9 +1579,11 @@ pub enum AppCall {
     /// the last few minutes (a [`MonitorViewReply`]). The page asks every 2
     /// seconds; rates are worked out between two asks.
     MonitorView,
-    /// System monitor: opens the menu bar's Force quit dialog, which lists
-    /// the open apps and asks before one is quit. Nothing is quit here.
-    MonitorForceQuit,
+    /// System monitor: opens the menu bar's Force quit dialog with this app
+    /// (a desktop id) picked. The dialog asks first; nothing is quit here.
+    MonitorForceQuit {
+        id: String,
+    },
 }
 
 /// The Office-style copies an app can write beside a document.
@@ -2574,7 +2576,7 @@ impl AppCall {
             | AppCall::PrintRemove { .. }
             | AppCall::ScanList
             | AppCall::ScanToPdf { .. } => AppNs::Print,
-            AppCall::MonitorView | AppCall::MonitorForceQuit => AppNs::Monitor,
+            AppCall::MonitorView | AppCall::MonitorForceQuit { .. } => AppNs::Monitor,
             AppCall::ViewerInfo | AppCall::ViewerText { .. } | AppCall::ViewerPdfInfo => {
                 AppNs::Viewer
             }

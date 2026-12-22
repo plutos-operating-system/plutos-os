@@ -6,7 +6,7 @@
 //! rule Force quit uses; everything else is the background.
 //!
 //! Nothing is quit here: `MonitorForceQuit` opens the menu bar's Force quit
-//! dialog (`Shell1.ForceQuit`), which asks first.
+//! dialog with that app picked (`Shell1.ForceQuitApp`), which asks first.
 //!
 //! `MonitorCore` has no toolkit in it, so its tests need no display.
 
@@ -233,7 +233,7 @@ impl SystemMonitor {
     }
 }
 
-async fn open_force_quit() -> Result<(), String> {
+async fn open_force_quit(id: &str) -> Result<(), String> {
     let conn = gio::bus_get_future(gio::BusType::Session)
         .await
         .map_err(|_| CANT_OPEN.to_owned())?;
@@ -241,8 +241,8 @@ async fn open_force_quit() -> Result<(), String> {
         Some(pikko_shell_core::shellctl::BUS_NAME),
         pikko_shell_core::shellctl::PATH,
         pikko_shell_core::shellctl::INTERFACE,
-        "ForceQuit",
-        None,
+        pikko_shell_core::shellctl::FORCE_QUIT_APP,
+        Some(&(id,).to_variant()),
         None,
         gio::DBusCallFlags::NONE,
         5000,
@@ -264,7 +264,7 @@ impl AppBackend for SystemMonitor {
                 .core
                 .view()
                 .map(|v| serde_json::to_value(v).unwrap_or(Value::Null)),
-            AppCall::MonitorForceQuit => open_force_quit().await.map(|()| Value::Null),
+            AppCall::MonitorForceQuit { id } => open_force_quit(&id).await.map(|()| Value::Null),
             _ => Err("That isn't something the system monitor does.".into()),
         }
     }

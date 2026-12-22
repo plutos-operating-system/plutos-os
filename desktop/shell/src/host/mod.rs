@@ -3762,14 +3762,15 @@ impl Host {
     /// Ctrl+Alt+Esc: the keyboard goes to the main screen's menu bar (as
     /// Super+M gives it) and the bar opens its Force quit dialog, the one the
     /// Plutos menu opens. The page asks the host for the list and for each
-    /// quit, so what may be ended is decided there, not here.
-    pub fn force_quit_dialog(&self) {
+    /// quit, so what may be ended is decided there, not here. `pick` is the
+    /// app picked when it opens, if it is in the list.
+    pub fn force_quit_dialog(&self, pick: Option<String>) {
         if self.menubar_engaged.borrow().is_none() {
             self.focus_menu_bar();
         }
         let view = self.main_menubar().and_then(|(_, v)| v);
         if let Some(v) = &view {
-            view::emit(v, &Event::ForceQuitOpen);
+            view::emit(v, &Event::ForceQuitOpen { id: pick });
         }
     }
 

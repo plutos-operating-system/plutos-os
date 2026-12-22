@@ -757,11 +757,32 @@ test("Ctrl+Alt+Esc (force_quit_open from the host) opens the Force quit dialog w
     replies: { power_force_quit_list: { ok: APPS } },
   });
   await emit(page, { event: "keyboard_focus" });
-  await emit(page, { event: "force_quit_open" });
+  await emit(page, { event: "force_quit_open", data: { id: null } });
   const dialog = page.getByRole("dialog", { name: "Force quit an app" });
   await expect(dialog.getByRole("list", { name: "Open apps" }).getByRole("button")).toHaveCount(2);
   // The list came from the host's own call, and nothing is ended yet.
   expect((await calls(page)).filter((c) => c.call === "power_force_quit_list")).toHaveLength(1);
+  expect((await calls(page)).filter((c) => c.call === "power_force_quit")).toEqual([]);
+});
+
+test("Force quit opens with the system monitor's app picked, and picks nothing when it is gone", async ({ page }) => {
+  await mount(page, "menubar", [BAR, indicator("device")], {
+    replies: { power_force_quit_list: { ok: APPS } },
+  });
+  await emit(page, { event: "keyboard_focus" });
+  await emit(page, { event: "force_quit_open", data: { id: "firefox.desktop" } });
+  const dialog = page.getByRole("dialog", { name: "Force quit an app" });
+  const firefox = dialog.locator('[data-app="firefox.desktop"]');
+  await expect(firefox).toHaveAttribute("aria-pressed", "true");
+  await expect(firefox).toBeFocused();
+  // Asked for again while it is up: the new app is the one picked.
+  await emit(page, { event: "force_quit_open", data: { id: "org.pikkoos.Notes.desktop" } });
+  await expect(dialog.locator('[data-app="org.pikkoos.Notes.desktop"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(firefox).toHaveAttribute("aria-pressed", "false");
+  // One that isn't open any more: nothing is picked, and nothing was ended.
+  await emit(page, { event: "force_quit_open", data: { id: "gone.desktop" } });
+  await expect(dialog.locator('[aria-pressed="true"]')).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Force quit", exact: true })).toBeDisabled();
   expect((await calls(page)).filter((c) => c.call === "power_force_quit")).toEqual([]);
 });
 

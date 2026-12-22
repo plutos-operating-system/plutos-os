@@ -67,10 +67,7 @@ h2 {
   vector-effect: non-scaling-stroke;
 }
 
-.apps-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.apps h2 {
   margin-bottom: 8px;
 }
 
@@ -85,6 +82,9 @@ button {
 }
 button:hover {
   background: var(--soft-fill);
+}
+.quit {
+  padding: 3px 10px;
 }
 button:focus-visible {
   outline: var(--focus-ring);

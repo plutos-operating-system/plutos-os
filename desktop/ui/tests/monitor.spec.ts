@@ -35,9 +35,9 @@ test("the apps, busiest first, then the background", async ({ page }) => {
   await expect(rows).toHaveCount(5);
   const names = await page.locator("tbody th span[dir]").allTextContents();
   expect(names).toEqual(["Firefox", "Notes", "Calculator", "Background"]);
-  await expect(page.locator('tr[data-app="firefox_firefox.desktop"] td')).toHaveText(["37%", "1.4 GB", "1.2 MB/s"]);
-  await expect(page.locator('tr[data-app="org.pikkoos.Notes.desktop"] td')).toHaveText(["4.2%", "312 MB", "0 KB/s"]);
-  await expect(page.locator('tr[data-app="org.pikkoos.Calculator.desktop"] td')).toHaveText(["0%", "640 KB", "0 KB/s"]);
+  await expect(page.locator('tr[data-app="firefox_firefox.desktop"] td')).toHaveText(["37%", "1.4 GB", "1.2 MB/s", "Force quit…"]);
+  await expect(page.locator('tr[data-app="org.pikkoos.Notes.desktop"] td')).toHaveText(["4.2%", "312 MB", "0 KB/s", "Force quit…"]);
+  await expect(page.locator('tr[data-app="org.pikkoos.Calculator.desktop"] td')).toHaveText(["0%", "640 KB", "0 KB/s", "Force quit…"]);
   await expect(page.locator('tr[data-app="background"]')).toContainText("Parts of the system that run without a window");
 });
 
@@ -67,14 +67,18 @@ test("it asks again every 2 seconds, and not while hidden", async ({ page }) => 
   await expect.poll(() => views(page)).toBeGreaterThan(hidden);
 });
 
-test("Force quit opens the menu bar's dialog, and says so when it can't", async ({ page }) => {
+test("Force quit opens the menu bar's dialog on that app, and says so when it can't", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Force quit an app…" }).click();
-  await expect.poll(async () => (await appCalls(page)).some((c) => c.call === "monitor_force_quit")).toBe(true);
+  // One for each app, and none for the background.
+  await expect(page.getByRole("button", { name: /^Force quit / })).toHaveCount(VIEW.apps.length);
+  await page.getByRole("button", { name: "Force quit Notes…" }).click();
+  await expect
+    .poll(async () => (await appCalls(page)).filter((c) => c.call === "monitor_force_quit"))
+    .toEqual([{ call: "monitor_force_quit", args: { id: "org.pikkoos.Notes.desktop" } }]);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   await setReply(page, "monitor_force_quit", { err: "I couldn't open Force quit. Try Ctrl+Alt+Esc." });
-  await page.getByRole("button", { name: "Force quit an app…" }).click();
+  await page.getByRole("button", { name: "Force quit Firefox…" }).click();
   await expect(page.getByRole("alert")).toHaveText("I couldn't open Force quit. Try Ctrl+Alt+Esc.");
 });
 

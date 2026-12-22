@@ -2,7 +2,8 @@
 # App test: the system monitor, its own page and the real backend.
 #   - the rig has no user manager, so the backend reads a made-up cgroup tree
 #     (PIKKO_TEST_MONITOR_CGROUP, test builds only) and the real /proc;
-#   - the page is up: its totals and its Force quit button;
+#   - the page is up: its totals and an app's Force quit button;
+#   - monitor_force_quit reaches the shell, which refuses what isn't an app's id;
 #   - monitor_view sums an app's units, and works out its processor share
 #     between two readings;
 #   - the monitor may not call the agent, and other apps may not use its calls;
@@ -57,7 +58,7 @@ print("\n".join(walk(json.load(sys.stdin))))'
 shows() { names | grep -q -- "$1"; }
 
 APP_PAGE="" app_start monitor
-rig_wait 'shows "^button:Force quit an app…$" && shows "^landmark:This computer$"' 60 || {
+rig_wait 'shows "^button:Force quit .*Calculator…$" && shows "^landmark:This computer$"' 60 || {
   cat "$RIG_OUT/app-monitor.log"
   names >&2 || true
   rig_assert_eq "no page" "the monitor's page" "the monitor's own page is up"
@@ -70,6 +71,12 @@ rig_assert_eq "$(json_get "$reply" '[a["id"] for a in j["ok"]["apps"]]')" "['org
 rig_assert_eq "$(json_get "$reply" 'j["ok"]["apps"][0]["memory"]')" 53477376 "its units' memory added up"
 rig_assert_eq "$(json_get "$reply" 'j["ok"]["background"]["memory"], j["ok"]["background"]["name"]')" "(2097152, 'Background')" "the rest is the background"
 rig_assert_eq "$(json_get "$reply" 'j["ok"]["memory_total"] > 0')" True "the computer's memory, from /proc"
+
+app="$(json_get "$reply" 'j["ok"]["apps"][0]["name"]')"
+
+quit() { app_call_as monitor "{\"id\":5,\"body\":{\"call\":\"monitor_force_quit\",\"args\":{\"id\":\"$1\"}}}"; }
+rig_assert_eq "$(json_get "$(quit org.pikkoos.Calculator.desktop)" 'j["err"]')" None "the shell opens Force quit for an app"
+rig_assert_eq "$(json_get "$(quit "not an app")" 'j["err"]')" "I couldn't open Force quit. Try Ctrl+Alt+Esc." "and refuses what isn't an app's id"
 
 # The page asks too, so a reading may land between ours: keep the unit busy
 # until one reading sees it.
@@ -90,6 +97,6 @@ for other in notes files calculator; do
 done
 
 python3 desktop/docker/rig/atspi_check.py --app pikko-app --allow-webkit-input \
-  --require "push button:Force quit an app…"
+  --require "push button:Force quit $app…"
 
 echo "monitor ok"

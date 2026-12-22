@@ -840,8 +840,11 @@ pub enum Event {
     /// second press (`keyboard_released`).
     KeyboardFocus,
     /// Ctrl+Alt+Esc: open the Force quit dialog (the menu bar's; the
-    /// keyboard has just been given to it, as for `KeyboardFocus`).
-    ForceQuitOpen,
+    /// keyboard has just been given to it, as for `KeyboardFocus`). `id` is
+    /// the app to pick in it, when the system monitor asked for one.
+    ForceQuitOpen {
+        id: Option<String>,
+    },
     /// Who is using the camera and the microphone now, for the menu bar's
     /// privacy dots (the shell reads PipeWire; these are app names, plain
     /// text, at most six each, and nothing else about what is captured).

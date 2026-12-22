@@ -459,8 +459,8 @@ fn dock_events_have_the_documented_shape() {
     );
     // Ctrl+Alt+Esc: the menu bar opens its Force quit dialog.
     assert_eq!(
-        serde_json::to_value(Event::ForceQuitOpen).unwrap(),
-        serde_json::json!({"event":"force_quit_open"})
+        serde_json::to_value(Event::ForceQuitOpen { id: None }).unwrap(),
+        serde_json::json!({"event":"force_quit_open","data":{"id":null}})
     );
     // The privacy dots: app names only, both lists empty for no dot.
     assert_eq!(

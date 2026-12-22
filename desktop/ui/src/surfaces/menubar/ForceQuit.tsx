@@ -20,13 +20,15 @@ export interface QuitApp {
 
 interface Props {
   apps: QuitApp[];
+  /** The app picked when it opens, if it is in the list. */
+  pick: string | null;
   /** The one confirmed answer: force quit the app with this id. */
   onQuit(id: string): void;
   onClose(): void;
 }
 
-export function ForceQuit({ apps, onQuit, onClose }: Props) {
-  const [picked, setPicked] = useState<string | null>(null);
+export function ForceQuit({ apps, pick, onQuit, onClose }: Props) {
+  const [picked, setPicked] = useState<string | null>(apps.some((a) => a.id === pick) ? pick : null);
   const [asking, setAsking] = useState(false);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   const cancel = useRef<HTMLButtonElement>(null);

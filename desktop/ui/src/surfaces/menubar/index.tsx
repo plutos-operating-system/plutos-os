@@ -58,7 +58,7 @@ type Popup =
   | { kind: "appmenu"; index: number; start: "first" | "last"; left: number }
   | { kind: "about"; name: string; version: string }
   /** Force quit an app…: the apps open now. */
-  | { kind: "forcequit"; apps: QuitApp[] }
+  | { kind: "forcequit"; apps: QuitApp[]; pick: string | null; opened: number }
   /** The keyboard layout picker. */
   | { kind: "layouts" }
   /** Which apps are using the camera or the microphone. */
@@ -209,7 +209,7 @@ function MenuBar() {
       }),
       // Ctrl+Alt+Esc: the host has given the bar the keyboard (above), and the
       // Force quit dialog opens, as if chosen from the menu.
-      on("force_quit_open", () => void forceQuitRef.current()),
+      on("force_quit_open", (d) => void forceQuitRef.current(d.id)),
       // The host took the keyboard back (Esc, seen there first; Super+M
       // again): an open menu goes too, so the Esc that follows finds
       // nothing to close and focus stays off the bar.
@@ -429,7 +429,7 @@ function MenuBar() {
   // Force quit an app…: like About, the menu stays until the host's list is
   // here, then turns into the dialog (the surface never shrinks and grows
   // again in between).
-  const forceQuit = async () => {
+  const forceQuit = async (pick: string | null = null) => {
     const token = ++menuToken.current;
     const r = await settle(call({ call: "power_force_quit_list" }));
     if (token !== menuToken.current) return;
@@ -439,7 +439,7 @@ function MenuBar() {
       notice(r.err);
       return;
     }
-    setPopup({ kind: "forcequit", apps: quitApps(r.ok) });
+    setPopup({ kind: "forcequit", apps: quitApps(r.ok), pick, opened: token });
   };
 
   const forceQuitRef = useRef(forceQuit);
@@ -926,7 +926,13 @@ function MenuBar() {
               ]}
             />
           ) : shown.kind === "forcequit" ? (
-            <ForceQuit apps={shown.apps} onQuit={(id) => void forceQuitApp(id)} onClose={close} />
+            <ForceQuit
+              key={shown.opened}
+              apps={shown.apps}
+              pick={shown.pick}
+              onQuit={(id) => void forceQuitApp(id)}
+              onClose={close}
+            />
           ) : (
             <AboutCard name={shown.name} version={shown.version} leaving={leavingPopup !== null} onClose={close} />
           )}

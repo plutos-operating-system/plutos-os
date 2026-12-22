@@ -1112,7 +1112,10 @@ fn the_monitor_calls_belong_to_the_monitor_alone() {
     assert_eq!(AppId::Monitor.app_id(), "org.pikkoos.Monitor");
     for raw in [
         call("monitor_view", "null"),
-        call("monitor_force_quit", "null"),
+        call(
+            "monitor_force_quit",
+            r#"{"id":"org.pikkoos.Notes.desktop"}"#,
+        ),
     ] {
         let raw = raw.replace(r#","args":null"#, "");
         let env = decode(AppId::Monitor, &raw).unwrap_or_else(|e| panic!("{raw}: {e:?}"));

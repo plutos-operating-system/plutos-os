@@ -3,8 +3,8 @@
 // and the computer's totals over the last five minutes.
 //
 // The page asks `monitor_view` every 2 seconds while it is shown; the host
-// reads the numbers and works out the rates. Nothing is quit from here: "Force
-// quit an app…" opens the menu bar's dialog, which asks first.
+// reads the numbers and works out the rates. Nothing is quit from here: an
+// app's "Force quit…" opens the menu bar's dialog with it picked, which asks.
 import { useEffect, useState } from "preact/hooks";
 import type { MonitorApp } from "../../gen/apps/MonitorApp";
 import type { MonitorPoint } from "../../gen/apps/MonitorPoint";
@@ -85,16 +85,17 @@ function Totals({ view }: { view: MonitorViewReply }) {
   );
 }
 
-function Row({ app }: { app: MonitorApp }) {
-  const background = app.id === null;
+function Row({ app, onQuit }: { app: MonitorApp; onQuit(id: string): void }) {
+  const { id } = app;
+  const background = id === null;
   return (
-    <tr data-app={app.id ?? "background"} class={background ? "background" : undefined}>
+    <tr data-app={id ?? "background"} class={background ? "background" : undefined}>
       <th scope="row">
         <span class="name">
           {background ? (
             <span class="icon bg" aria-hidden="true" />
           ) : (
-            <AppIcon class="icon" name={app.name} icon={appIconKey(app.id, app.name)} />
+            <AppIcon class="icon" name={app.name} icon={appIconKey(id, app.name)} />
           )}
           <span dir="auto">{app.name}</span>
         </span>
@@ -103,6 +104,13 @@ function Row({ app }: { app: MonitorApp }) {
       <td>{percent(app.cpu)}</td>
       <td>{size(app.memory)}</td>
       <td>{rate(app.disk)}</td>
+      <td>
+        {background ? null : (
+          <button type="button" class="quit" aria-label={`Force quit ${app.name}…`} onClick={() => onQuit(id)}>
+            Force quit…
+          </button>
+        )}
+      </td>
     </tr>
   );
 }
@@ -141,9 +149,9 @@ function Monitor() {
     };
   }, []);
 
-  const forceQuit = (): void => {
+  const forceQuit = (id: string): void => {
     setQuitError(null);
-    appCall({ call: "monitor_force_quit" }).catch((e: unknown) => setQuitError(words(e)));
+    appCall({ call: "monitor_force_quit", args: { id } }).catch((e: unknown) => setQuitError(words(e)));
   };
 
   return (
@@ -163,12 +171,7 @@ function Monitor() {
         <>
           <Totals view={view} />
           <section class="apps" aria-labelledby="apps-title">
-            <div class="apps-head">
-              <h2 id="apps-title">Apps</h2>
-              <button type="button" class="quit" onClick={forceQuit}>
-                Force quit an app…
-              </button>
-            </div>
+            <h2 id="apps-title">Apps</h2>
             {quitError !== null ? (
               <p class="error" role="alert">
                 {quitError}
@@ -181,13 +184,16 @@ function Monitor() {
                   <th scope="col">Processor</th>
                   <th scope="col">Memory</th>
                   <th scope="col">Disk</th>
+                  <th scope="col">
+                    <span class="sr">Force quit</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {view.apps.map((a) => (
-                  <Row key={a.id} app={a} />
+                  <Row key={a.id} app={a} onQuit={forceQuit} />
                 ))}
-                <Row app={view.background} />
+                <Row app={view.background} onQuit={forceQuit} />
               </tbody>
             </table>
             {view.apps.length === 0 ? <p class="note">No apps are open.</p> : null}
