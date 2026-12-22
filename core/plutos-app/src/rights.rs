@@ -2,6 +2,8 @@
 //! (`pikko_ipc::app_rights`). Rights are never generated: this check is
 //! how a build learns that a manifest asked for more than it was given.
 
+use crate::route::is_hosts;
+
 /// The hand-written table.
 pub struct Grants<'a> {
     /// Each built-in id and the namespaces it may own.
