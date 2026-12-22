@@ -25,6 +25,7 @@ unset RIG_LABWC RIG_TRUSTED
 trap rig_down EXIT
 
 exe_of() { readlink -f "/proc/$1/exe"; }
+mkdir -p "$RIG_OUT"
 
 rig_up 2>"$RIG_OUT/rig-labwc.err"
 rig_assert_eq "$(exe_of "$RIG_LABWC_PID")" "$(readlink -f "$STOCK")" "rig_default_is_the_fixed_stock_build"
