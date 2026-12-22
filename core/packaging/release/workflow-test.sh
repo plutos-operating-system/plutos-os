@@ -302,7 +302,7 @@ done
 # together run every cc-test and every SP1 session test once,
 # t_pap_conformance.sh among them.
 job_text os-labwc | grep -qx '        shard: \[1, 2, 3\]' || fail "ci.yml: os-labwc is not split into shards 1, 2 and 3"
-job_text os-labwc | grep -qx "      - run: RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh --shard \${{ matrix.shard }}/3" \
+job_text os-labwc | grep -qx "      - run: PIKKO_DOCKER_MEMORY=8g RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/cc-tests/run.sh --shard \${{ matrix.shard }}/3" \
     || fail "ci.yml: os-labwc no longer runs every cc-test (pap_conformance among them)"
 cc="$root/desktop/docker/cc-tests"
 want=$( { for f in "$cc"/t_*.sh; do n=${f##*/t_}; n=${n%.sh}; [ "$n" = sp1_on_pikko_labwc ] || echo "cc $n"; done
