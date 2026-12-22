@@ -1,0 +1,13 @@
+# A fixture: the app host's manifest, cut down to its deb assets.
+[package]
+name = "fixture-app-host"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.deb]
+assets = [
+  ["target/release/pikko-app", "usr/bin/", "755"],
+  # apps-gen: begin (generated from desktop/apps/*/app.toml; don't edit)
+  # apps-gen: end
+  ["../apps/data/org.example.Hand.desktop", "usr/share/applications/", "644"],
+]

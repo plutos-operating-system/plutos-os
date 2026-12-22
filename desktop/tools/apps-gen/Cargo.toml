@@ -1,0 +1,23 @@
+[package]
+name = "pikko-apps-gen"
+description = "apps-gen: writes every registry of the framework apps (the host's, the .desktop files, the deb assets, the page list) from desktop/apps/*/app.toml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "apps-gen"
+path = "src/main.rs"
+
+[dependencies]
+plutos-app = { path = "../../../core/plutos-app" }
+# The hand-written rights table it checks the manifests against.
+pikko-ipc = { path = "../../../core/pikko-ipc" }
+serde.workspace = true
+serde_json.workspace = true
+toml = "~1.2"
+
+[dev-dependencies]
+tempfile = "3"

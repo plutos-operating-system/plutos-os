@@ -1,0 +1,6 @@
+id = "org.example.Beta"
+name = "Beta pad"
+command = "beta-pad"
+window = { width = 400, height = 300 }
+categories = ["Utility"]
+owns = []

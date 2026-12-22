@@ -1,0 +1,9 @@
+# A fixture: apps-gen reads this file; nothing builds it.
+[package]
+name = "example-alpha"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+host = []
