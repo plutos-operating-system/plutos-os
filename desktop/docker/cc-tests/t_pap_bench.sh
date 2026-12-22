@@ -2,12 +2,15 @@
 # The PAP benchmark harness on CI (Task 7): run_bench.sh with agentd's
 # scripted pretend model, one run of every task on each path, then report.py.
 #   cloud_never_runs_here
+#   rig_cloud_only_when_asked (the real model in the rig: refusals, and a
+#     dry run that hands agentd a pretend key and starts no session)
 #   report_self_test
 #   scripted_bench_prints_every_stage1_row
 #   both_paths_logged_every_task
 #   bench_log_holds_no_screen_text
 #   helper_sampled_working_and_idle
 #   wait_for_latency_in_a_built_in_app (stage 4, Task 30)
+#   max_sessions_stops_the_run
 # Whether each task succeeds is the benchmark's finding, not this test's: the
 # runs and the report are printed for the log.
 # shellcheck source-path=SCRIPTDIR
@@ -32,6 +35,49 @@ said="$(env -u CI -u GITHUB_ACTIONS "$BENCH/run_bench.sh" --model cloud --runs 1
 rig_assert_eq "$rc" 2 "--model cloud refuses in the rig's container too ($said)"
 rig_assert_eq "$([ -e "$TMP/cloud" ] && echo made || echo none)" none "nothing was written"
 echo "ok: cloud_never_runs_here"
+
+# ---- rig_cloud_only_when_asked
+# A pretend key: the real one is never in CI.
+KEY="$TMP/key"
+printf 'sk-or-v1-bench-pretend-%s' "$RANDOM$RANDOM$RANDOM" >"$KEY"
+chmod 600 "$KEY"
+refuses() { # WHY OUT ARGS...: run_bench.sh ARGS exits 2 and writes nothing
+  local why="$1" out="$2" rc=0 said
+  shift 2
+  said="$("$@" --out "$out" 2>&1)" || rc=$?
+  rig_assert_eq "$rc" 2 "$why ($said)"
+  rig_assert_eq "$([ -e "$out" ] && echo made || echo none)" none "$why: nothing was written"
+}
+refuses "--allow-rig-cloud goes with --model cloud" "$TMP/rc1" \
+  env RIG_MODEL_KEY="$KEY" RIG_CI_RUNNER= "$BENCH/run_bench.sh" --allow-rig-cloud --max-sessions 1
+refuses "no key, no run" "$TMP/rc2" \
+  env -u RIG_MODEL_KEY RIG_CI_RUNNER= "$BENCH/run_bench.sh" --model cloud --allow-rig-cloud --max-sessions 1
+refuses "no --max-sessions, no run" "$TMP/rc3" \
+  env RIG_MODEL_KEY="$KEY" RIG_CI_RUNNER= "$BENCH/run_bench.sh" --model cloud --allow-rig-cloud
+refuses "never on GitHub's own runners" "$TMP/rc4" \
+  env RIG_MODEL_KEY="$KEY" RIG_CI_RUNNER=github-hosted "$BENCH/run_bench.sh" --model cloud --allow-rig-cloud --max-sessions 1
+refuses "a router is not one model" "$TMP/rc5" \
+  env RIG_MODEL_KEY="$KEY" RIG_CI_RUNNER= "$BENCH/run_bench.sh" --model cloud --allow-rig-cloud --max-sessions 1 --vision-model openrouter/auto
+# A dry run: the whole setup, the key handed to agentd, no session, no model
+# call. It says how many sessions a real run would make.
+said="$(RIG_MODEL_KEY="$KEY" RIG_CI_RUNNER='' "$BENCH/run_bench.sh" --model cloud --allow-rig-cloud \
+  --max-sessions 3 --runs 2 --idle-s 0 --dry-run --out "$TMP/dry" 2>&1)" || { echo "$said" >&2; exit 1; }
+echo "$said" | grep -v '^warning' | tail -n 5
+case "$said" in *"this bench makes 3 real model sessions (20 planned, --max-sessions 3)"*) ;;
+  *) rig_assert_eq "$said" "makes 3 real model sessions (20 planned)" "it says the sessions first" ;; esac
+case "$said" in *"dry run: agentd has the key"*) ;; *) rig_assert_eq "$said" "agentd has the key" "agentd took the key" ;; esac
+rig_assert_eq "$(jq -r '.where + " " + .vision_model' "$TMP/dry/meta.json" | grep -c '^rig [a-z0-9-]*/')" 1 \
+  "meta.json says the rig and a named model"
+if grep -rqF -f "$KEY" "$TMP/dry"; then
+  echo "a file the dry run left holds the key: $(grep -rlF -f "$KEY" "$TMP/dry")" >&2
+  exit 1
+fi
+if printf '%s' "$said" | grep -qF -f "$KEY"; then
+  echo "the dry run printed the key" >&2
+  exit 1
+fi
+rig_assert_eq "$(jq -s length "$TMP/dry/runs.jsonl" 2>/dev/null || echo 0)" 0 "no session started"
+echo "ok: rig_cloud_only_when_asked"
 
 # ---- report_self_test
 python3 "$BENCH/report.py" --self-test
@@ -128,8 +174,9 @@ echo "ok: helper_sampled_working_and_idle"
 # times its wakes from the app's idle frames, and report.py --stage 4 prints
 # them against the settles where the helper looked again.
 OUT4="$TMP/out4"
-"$BENCH/run_bench.sh" --stage 4 --tasks notes-trip --paths pap --runs 1 --model script --idle-s 0 \
-  --out "$OUT4" >"$TMP/report4.md"
+# Two runs asked for, one allowed (max_sessions_stops_the_run, below).
+"$BENCH/run_bench.sh" --stage 4 --tasks notes-trip --paths pap --runs 2 --max-sessions 1 --model script --idle-s 0 \
+  --out "$OUT4" >"$TMP/report4.md" 2>"$TMP/stage4.err" || { cat "$TMP/stage4.err" >&2; exit 1; }
 echo "--- stage 4 runs"
 cat "$OUT4/runs.jsonl"
 echo "--- stage 4 report"
@@ -148,5 +195,13 @@ if grep -qF "placeholder" "$TMP/report4.md"; then
   exit 1
 fi
 echo "ok: wait_for_latency_in_a_built_in_app"
+
+# ---- max_sessions_stops_the_run
+grep -qF "this bench makes 1 sessions (2 planned, --max-sessions 1)" "$TMP/stage4.err" \
+  || { echo "no session count before the run" >&2; cat "$TMP/stage4.err" >&2; exit 1; }
+grep -qF "stopped at 1 of 2 sessions (--max-sessions 1)" "$TMP/stage4.err" \
+  || { echo "it didn't say it stopped" >&2; cat "$TMP/stage4.err" >&2; exit 1; }
+rig_assert_eq "$(wc -l <"$OUT4/runs.jsonl" | tr -d ' ')" 1 "one run, not two"
+echo "ok: max_sessions_stops_the_run"
 
 echo "pap_bench OK"

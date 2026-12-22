@@ -66,6 +66,19 @@ desktop/docker/rig-run.sh desktop/docker/rig/bench/run_bench.sh --runs 5 --model
 The report is printed at the end and saved as `out/<time>-script/report.md`,
 with the per-task table beside it in `per-task.md`.
 
+### Sized like the reference laptop, on a bigger computer
+
+`PIKKO_DOCKER_MEMORY` and `RIG_CPUS` cap the rig's container. Both are off
+unless set. With 8 GB (swap included, so none) and 4 cores, a bigger
+computer stands in for the 8 GB reference laptop:
+
+```sh
+PIKKO_DOCKER_MEMORY=8g RIG_CPUS=4 desktop/docker/rig-run.sh desktop/docker/rig/bench/run_bench.sh --stage 4 --runs 5 --model script
+```
+
+Its numbers are an estimate, not the laptop: another processor, another
+disk, and no other programs running. Say so wherever they are written down.
+
 ### Stage 4: wait-for latency (Task 30)
 
 ```sh
@@ -88,7 +101,8 @@ rig's way of starting it; that run is still to do.
 ### With the real model, on the 8 GB reference laptop (Task 8)
 
 This run spends real money, so the founder approves the spend first. It never
-runs in CI or in a container; the script refuses there.
+runs in CI or in a container; the script refuses there. The one way into a
+container is the rig run below, asked for by name.
 
 The practice pages are not one of Plutos's apps, so the first pap run on a
 laptop gets their first-use question ("Let Plutos see and use CcPractice?").
@@ -120,6 +134,47 @@ the `[pap]` table yourself, then restart agentd.
 The practice app needs Python's GTK 4 and WebKitGTK 6 bindings
 (`python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-webkit-6.0`).
 
+### With the real model, in the rig (opt-in)
+
+`--allow-rig-cloud` runs `--model cloud` inside the rig: the scripted run's
+setup (the rig's desktop, the practice pages, Notes), with agentd on its
+cloud address (OpenRouter) and the screen read by a real model. It spends
+real money, so the founder approves the spend first.
+
+```sh
+RIG_MODEL_KEY_FILE=/path/to/openrouter.key PIKKO_DOCKER_MEMORY=8g RIG_CPUS=4 \
+  desktop/docker/rig-run.sh desktop/docker/rig/bench/run_bench.sh \
+  --model cloud --allow-rig-cloud --max-sessions 55 --stage 4 --runs 5
+```
+
+- **Where the key comes from.** `RIG_MODEL_KEY_FILE` is a file holding only
+  the key. It may be root's own, mode 600, in a closed folder: Docker reads
+  it, and rig-run.sh never looks at it itself. It is mounted read-only, and
+  copied, before the command starts, to a file in the container's memory
+  that only the rig's user can read (`RIG_MODEL_KEY` names the copy). Each
+  run's agentd gets the key over its socket, into its in-memory store. The
+  key is never in an argument, a log, the report or `OUT`; at the end, any
+  file in `OUT` or `RIG_OUT` that holds it is deleted and named.
+- **Where it may run.** Only in the rig. Never on GitHub's own runners:
+  rig-run.sh refuses to mount a key there, and run_bench.sh refuses when
+  rig-run.sh says it is on one. On the project's own computers anyone whose
+  job can use Docker can read the key file, so keep only a capped key there,
+  and delete it after the run.
+- **How much it spends.** `--max-sessions N` is required. Before the first
+  session the script prints how many sessions it will make (one per run of
+  each task on each path), and it stops at N. Each session is several model
+  calls. The key's own credit limit, set where the key was made, is the
+  last stop; agentd's monthly cap (5 US dollars by default) counts per run,
+  as each run starts a fresh agentd.
+- **Which model.** `--vision-model ID` is the model that reads the screen
+  (`cloud_vision_model`); the default is agentd's default cloud model. A
+  router (`openrouter/…`) is refused, as agentd refuses it.
+- **Trying it first.** `--dry-run` does the whole setup, hands agentd the
+  key, checks agentd is ready for the cloud, prints the plan, and stops
+  before the first session: no model call.
+
+The built-in app task (Notes) runs here too, as in the scripted run.
+
 ### Options
 
 | Option | Default | What it does |
@@ -131,6 +186,10 @@ The practice app needs Python's GTK 4 and WebKitGTK 6 bindings
 | `--stage N` | 1 | Run the tasks of stages 1 to N, and print stage N's rows |
 | `--out DIR` | `bench/out/<time>-<model>` | Where everything goes; it must be new |
 | `--idle-s S` | 60 | Seconds of the idle sample after each path; 0 skips it |
+| `--max-sessions N` | none | Stop after N sessions; the count is printed first. Required with `--allow-rig-cloud` |
+| `--allow-rig-cloud` | off | With `--model cloud`: the real model inside the rig (above) |
+| `--vision-model ID` | agentd's default cloud model | With `--allow-rig-cloud`: the model that reads the screen |
+| `--dry-run` | off | Set everything up, print the plan, start no session |
 
 `PAP_BENCH_RUN_TIMEOUT` (seconds, default 240) stops a run that never ends; it
 is recorded as `Timeout`.
