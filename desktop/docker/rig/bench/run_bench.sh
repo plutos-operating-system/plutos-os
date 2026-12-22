@@ -5,6 +5,8 @@
 #
 #   run_bench.sh [--runs 5] [--paths screenshot,pap] [--model cloud|script]
 #                [--tasks id,id] [--stage N] [--out DIR] [--idle-s 60]
+#                [--max-sessions N] [--dry-run]
+#                [--allow-rig-cloud --max-sessions N [--vision-model ID]]
 #
 #   --model script  (the default) the rig and agentd's scripted pretend model
 #                   (cc-tests/scripts/bench-<task>-<path>.json): no tokens, no
@@ -12,9 +14,23 @@
 #                     desktop/docker/rig-run.sh desktop/docker/rig/bench/run_bench.sh
 #                   after the cc tests' builds (README.md).
 #   --model cloud   the running Plutos session and whatever model its agentd
-#                   already uses. It spends real money: never in CI or the rig,
-#                   and only with the founder's yes. This script never reads,
+#                   already uses. It spends real money: never in CI or the rig
+#                   (unless --allow-rig-cloud), and only with the founder's yes. This script never reads,
 #                   prints or logs a key.
+#   --allow-rig-cloud  with --model cloud: the real model, but inside the rig
+#                   (a scripted run's setup, agentd on OpenRouter) instead of
+#                   a person's session. Only in the rig, never on GitHub's own
+#                   runners, and only with --max-sessions. The key comes from
+#                   the file rig-run.sh mounts read-only (RIG_MODEL_KEY_FILE);
+#                   it goes straight to agentd's in-memory store and is never
+#                   printed, logged or written to OUT. It spends real money.
+#   --vision-model  with --allow-rig-cloud: the model that reads the screen
+#                   (cloud_vision_model; default agentd's default cloud model)
+#   --max-sessions N  stop after N sessions (each run is one `pikko do`
+#                   session). The number of sessions is printed before the
+#                   first one starts.
+#   --dry-run       set everything up, print the plan, and stop before the
+#                   first session (no model call)
 #   --paths         screenshot (today's loop), pap (the text-first loop), or both
 #   --tasks         only these task ids (default: every task up to --stage)
 #   --stage N       run the tasks of stages 1 to N, and print stage N's rows
@@ -50,6 +66,7 @@ usage() {
 }
 
 runs=5 paths=screenshot,pap model=script tasks="" stage=1 out="" idle_s=60
+rig_cloud=0 max_sessions="" vision_model="" dry_run=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --runs) runs="${2:-}"; shift 2 ;;
@@ -59,6 +76,10 @@ while [ "$#" -gt 0 ]; do
     --stage) stage="${2:-}"; shift 2 ;;
     --out) out="${2:-}"; shift 2 ;;
     --idle-s) idle_s="${2:-}"; shift 2 ;;
+    --allow-rig-cloud) rig_cloud=1; shift ;;
+    --max-sessions) max_sessions="${2:-}"; shift 2 ;;
+    --vision-model) vision_model="${2:-}"; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
     -h | --help) usage ;;
     *) echo "run_bench: unknown option $1" >&2; usage ;;
   esac
@@ -67,6 +88,8 @@ num() { [[ "$1" =~ ^[0-9]+$ ]]; }
 num "$runs" && [ "$runs" -ge 1 ] || { echo "run_bench: --runs takes a number from 1" >&2; exit 2; }
 num "$stage" && [ "$stage" -ge 1 ] || { echo "run_bench: --stage takes a stage number" >&2; exit 2; }
 num "$idle_s" || { echo "run_bench: --idle-s takes seconds" >&2; exit 2; }
+[ -z "$max_sessions" ] || { num "$max_sessions" && [ "$max_sessions" -ge 1 ]; } \
+  || { echo "run_bench: --max-sessions takes a number from 1" >&2; exit 2; }
 IFS=, read -r -a PATHS <<<"$paths"
 [ "${#PATHS[@]}" -gt 0 ] || { echo "run_bench: --paths is empty" >&2; exit 2; }
 for p in "${PATHS[@]}"; do
@@ -75,16 +98,46 @@ done
 
 in_container() { [ -e /.dockerenv ] || [ -e /run/.containerenv ]; }
 case "$model" in
-  script) ;;
+  script)
+    [ "$rig_cloud" = 0 ] || { echo "run_bench: --allow-rig-cloud goes with --model cloud" >&2; exit 2; }
+    [ -z "$vision_model" ] || { echo "run_bench: --vision-model goes with --allow-rig-cloud" >&2; exit 2; }
+    ;;
   cloud)
-    # Real tokens cost real money: never on CI, never in the rig.
-    if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ] || in_container; then
-      echo "run_bench: --model cloud never runs in CI or in a container; it spends real money. Use --model script here." >&2
-      exit 2
+    if [ "$rig_cloud" = 1 ]; then
+      # The real model in the rig: asked for by name, never on GitHub's own
+      # runners (rig-run.sh says which runner it is on, and mounts no key
+      # there), and only with a limit on the sessions.
+      in_container || { echo "run_bench: --allow-rig-cloud runs only inside the rig (desktop/docker/rig-run.sh)" >&2; exit 2; }
+      if [ "${RIG_CI_RUNNER:-}" = github-hosted ] || [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+        echo "run_bench: --allow-rig-cloud never runs on GitHub's own runners; it spends real money." >&2
+        exit 2
+      fi
+      [ -n "$max_sessions" ] || { echo "run_bench: --allow-rig-cloud needs --max-sessions N, the most sessions it may start" >&2; exit 2; }
+      [ -n "${RIG_MODEL_KEY:-}" ] && [ -f "$RIG_MODEL_KEY" ] && [ -r "$RIG_MODEL_KEY" ] && [ -s "$RIG_MODEL_KEY" ] || {
+        echo "run_bench: no model key in the rig: start it with RIG_MODEL_KEY_FILE=<file> desktop/docker/rig-run.sh" >&2
+        exit 2
+      }
+      if [ -z "$vision_model" ]; then
+        # agentd's own default cloud model (pikko-agent's model.rs).
+        vision_model="$(sed -n 's/^pub const DEFAULT_CLOUD_MODEL: &str = "\([^"]*\)";$/\1/p' "$REPO/core/pikko-agent/src/model.rs")"
+        [ -n "$vision_model" ] || { echo "run_bench: no default cloud model found; give --vision-model ID" >&2; exit 2; }
+      fi
+      [[ "$vision_model" =~ ^[A-Za-z0-9._:/-]{1,200}$ ]] || { echo "run_bench: --vision-model takes a model id, such as vendor/model" >&2; exit 2; }
+      case "$vision_model" in openrouter/*) echo "run_bench: --vision-model takes one named model, not a router" >&2; exit 2 ;; esac
+    else
+      [ -z "$vision_model" ] || { echo "run_bench: --vision-model goes with --allow-rig-cloud" >&2; exit 2; }
+      # Real tokens cost real money: never on CI, never in the rig unless
+      # --allow-rig-cloud asks for it.
+      if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ] || in_container; then
+        echo "run_bench: --model cloud never runs in CI or in a container; it spends real money. Use --model script here." >&2
+        exit 2
+      fi
     fi
     ;;
   *) echo "run_bench: --model is cloud or script" >&2; exit 2 ;;
 esac
+# The rig's own setup: the scripted model, or the real one in the rig.
+in_rig_mode() { [ "$model" = script ] || [ "$rig_cloud" = 1 ]; }
 
 # The tasks to run, as id<TAB>page<TAB>goal<TAB>paths lines (paths: the
 # paths it runs on, comma-separated).
@@ -120,13 +173,28 @@ APPS="$(printf '%s\n' "$TASK_LINES" | cut -f2 | sed -n 's/^app://p' | sort -u | 
 for a in $APPS; do
   case "$a" in notes) ;; *) echo "run_bench: no built-in app task for $a (notes)" >&2; exit 2 ;; esac
 done
-if [ -n "$APPS" ] && [ "$model" = cloud ]; then
+if [ -n "$APPS" ] && ! in_rig_mode; then
   # An installed app sends no idle stamps, and the person's own notes are
   # never touched: built-in app tasks run in the rig only.
   echo "run_bench: skipping the built-in app tasks ($APPS): they run in the rig only (--model script)" >&2
   TASK_LINES="$(printf '%s\n' "$TASK_LINES" | awk -F '\t' '$2 !~ /^app:/')"
   APPS=""
   [ -n "$TASK_LINES" ] || { echo "run_bench: no tasks to run" >&2; exit 2; }
+fi
+
+# The sessions this bench will start: one per run of each task on each path.
+planned=0
+for p in "${PATHS[@]}"; do
+  n="$(printf '%s\n' "$TASK_LINES" | awk -F '\t' -v p="$p" 'index("," $4 ",", "," p ",") > 0' | wc -l)"
+  planned=$((planned + n * runs))
+done
+[ "$planned" -gt 0 ] || { echo "run_bench: no tasks run on --paths $paths" >&2; exit 2; }
+will="$planned"
+if [ -n "$max_sessions" ] && [ "$max_sessions" -lt "$will" ]; then will="$max_sessions"; fi
+if [ "$model" = cloud ]; then
+  echo "run_bench: this bench makes $will real model sessions ($planned planned${max_sessions:+, --max-sessions $max_sessions}); each session is several paid model calls" >&2
+else
+  echo "run_bench: this bench makes $will sessions ($planned planned${max_sessions:+, --max-sessions $max_sessions}) with the scripted model" >&2
 fi
 
 if [ -z "$out" ]; then
@@ -157,9 +225,10 @@ cleanup() {
   stop_pid "$CC_WATCH_PID"
   stop_pid "$PAGE_PID"
   stop_pid "$APP_PID"
-  if [ "$model" = script ]; then
+  if in_rig_mode; then
     stop_pid "$AGENTD_PID"
     rig_down 2>/dev/null || true
+    [ "$rig_cloud" = 0 ] || key_sweep
   elif [ -n "$CONFIG_BACKUP" ]; then
     # The person's own config, as it was.
     if [ -s "$CONFIG_BACKUP" ] || [ -e "$CONFIG_BACKUP.had" ]; then
@@ -170,6 +239,30 @@ cleanup() {
   fi
   rm -rf "$TMP"
 }
+# key_sweep: with the real model in the rig, no file the bench leaves may
+# hold the key. A file that does is removed, and only its name is said.
+key_sweep() {
+  python3 -I - "$RIG_MODEL_KEY" "$OUT" "${RIG_OUT:-}" <<'PY' || true
+import os, sys
+key = open(sys.argv[1], "rb").read().strip()
+if len(key) < 8:
+    sys.exit(0)
+for top in sys.argv[2:]:
+    if not top or not os.path.isdir(top):
+        continue
+    for root, _, files in os.walk(top):
+        for f in files:
+            path = os.path.join(root, f)
+            try:
+                with open(path, "rb") as fh:
+                    hit = key in fh.read()
+            except OSError:
+                continue
+            if hit:
+                os.remove(path)
+                print(f"run_bench: removed {path}: it held the model key", file=sys.stderr)
+PY
+}
 trap cleanup EXIT
 # Ctrl-C or a kill still puts the person's config back (EXIT runs cleanup).
 trap 'exit 130' INT
@@ -177,7 +270,7 @@ trap 'exit 143' TERM
 
 # ---------------------------------------------------------------- setup
 
-if [ "$model" = script ]; then
+if in_rig_mode; then
   : "${RIG_LABWC:=/src/os/pikko-labwc/out/test/usr/bin/labwc}"
   export RIG_LABWC RIG_TRUSTED=1
   [ -x "$RIG_LABWC" ] || {
@@ -227,6 +320,13 @@ if [ "$model" = script ]; then
   CONFIG="$XDG_RUNTIME_DIR/pikko/config.toml"
   mkdir -p "$(dirname "$CONFIG")"
   "$PIKKO" screen-access on >/dev/null
+  if [ "$rig_cloud" = 1 ]; then
+    # agentd's debug build would send the key wherever PIKKO_CLOUD_URL says:
+    # here it goes to agentd's own cloud address only.
+    unset PIKKO_CLOUD_URL
+    # The model that reads the screen, in this run's own models.toml.
+    "$PIKKO" models set cloud_vision_model "$vision_model" >/dev/null
+  fi
 else
   PIKKO="${PIKKO:-$(command -v pikko || true)}"
   [ -n "$PIKKO" ] || { echo "run_bench: no pikko on PATH (set PIKKO=/path/to/pikko)" >&2; exit 1; }
@@ -249,9 +349,10 @@ fi
 export PIKKO
 
 # meta.json: how this bench ran (no names, no keys).
-python3 - "$OUT/meta.json" "$model" "$runs" "$paths" "$stage" "$idle_s" "$CONFIG" "$(printf '%s\n' "$TASK_LINES" | cut -f1 | paste -sd, -)" <<'PY'
+python3 - "$OUT/meta.json" "$model" "$runs" "$paths" "$stage" "$idle_s" "$CONFIG" "$(printf '%s\n' "$TASK_LINES" | cut -f1 | paste -sd, -)" \
+  "$rig_cloud" "$vision_model" "$max_sessions" <<'PY'
 import datetime, json, re, sys
-out, model, runs, paths, stage, idle, config, tasks = sys.argv[1:]
+out, model, runs, paths, stage, idle, config, tasks, rig_cloud, vision, max_sessions = sys.argv[1:]
 cpu = mem = None
 try:
     for line in open("/proc/cpuinfo"):
@@ -277,10 +378,16 @@ try:
 except OSError:
     pass
 machine = ", ".join(x for x in (cpu, f"{mem} GB RAM" if mem else None) if x)
-json.dump({"model": model, "runs": int(runs), "paths": paths.split(","), "stage": int(stage),
-           "idle_s": int(idle), "tasks": tasks.split(","), "pap_tuning": kept,
-           "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-           "machine": machine}, open(out, "w"), indent=1)
+meta = {"model": model, "runs": int(runs), "paths": paths.split(","), "stage": int(stage),
+        "idle_s": int(idle), "tasks": tasks.split(","), "pap_tuning": kept,
+        "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "machine": machine}
+if rig_cloud == "1":
+    meta["where"] = "rig"
+    meta["vision_model"] = vision
+if max_sessions:
+    meta["max_sessions"] = int(max_sessions)
+json.dump(meta, open(out, "w"), indent=1)
 PY
 
 # ---------------------------------------------------------------- one run
@@ -390,6 +497,57 @@ start_agentd() { # SCRIPT DUMP: a fresh scripted agentd (the script mode)
   rig_wait '[ "$(shell_json "s[\"indicator\"]")" != "Assistant off" ]' 20 || true
 }
 
+start_agentd_cloud() { # a fresh agentd on the real model (--allow-rig-cloud)
+  stop_pid "$AGENTD_PID"
+  rm -f "$XDG_RUNTIME_DIR/pikko/agentd.sock"
+  # The fake system (no real commands, a pretend home), with no pretend
+  # model: the screen is read by the cloud model in models.toml.
+  PIKKO_CC_IDLE_CLOSE_MS="$(((idle_s + 60) * 1000))" "$AGENTD_BIN" --fake-system >>"$OUT/agentd.log" 2>&1 &
+  AGENTD_PID=$!
+  rig_wait '[ -S "$XDG_RUNTIME_DIR/pikko/agentd.sock" ]' 15 || { echo "run_bench: agentd did not start" >&2; exit 1; }
+  rig_wait '[ "$(shell_json "s[\"indicator\"]")" != "Assistant off" ]' 20 || true
+  "$PIKKO" device-only off >/dev/null
+  # The key, from the rig's copy straight to agentd's in-memory store: never
+  # in an argument, the environment, a log or OUT.
+  python3 -I - "$RIG_MODEL_KEY" <<'PY'
+import json, os, socket, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    msg = json.dumps({"type": "set_cloud_key", "key": f.read().strip()}) + "\n"
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "pikko", "agentd.sock"))
+s.sendall(msg.encode())
+del msg
+buf = b""
+while b"\n" not in buf:
+    data = s.recv(65536)
+    if not data:
+        break
+    buf += data
+try:
+    kind = json.loads(buf.split(b"\n", 1)[0]).get("type")
+except ValueError:
+    kind = None
+if kind != "done":
+    sys.exit(f"run_bench: agentd did not take the model key (it answered {kind})")
+PY
+  # Ready for the cloud: a key, and "This device only" off.
+  python3 -I - <<'PY'
+import json, os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "pikko", "agentd.sock"))
+s.sendall(b'{"type":"status"}\n')
+buf = b""
+while b"\n" not in buf:
+    data = s.recv(65536)
+    if not data:
+        break
+    buf += data
+st = json.loads(buf.split(b"\n", 1)[0]).get("data") or {}
+if not st.get("cloud_configured") or st.get("device_only"):
+    sys.exit(f"run_bench: agentd isn't ready for the cloud (key: {bool(st.get('cloud_configured'))}, this device only: {st.get('device_only')})")
+PY
+}
+
 secs_now() { python3 -c 'import time; print(time.monotonic())'; }
 
 # The practice app's first-use question (Task 24), as `pikko pending` shows
@@ -440,6 +598,8 @@ run_one() { # TASK PAGE GOAL PATH RUN
   if [ "$model" = script ]; then
     # What the pretend model saw last (practice-app text only), for debugging a script.
     start_agentd "$SCRIPTS/bench-$task-$path.json" "$OUT/dump/$path-$task-$run"
+  elif [ "$rig_cloud" = 1 ]; then
+    start_agentd_cloud
   fi
   cc_watch "$events"
   t0="$(secs_now)"
@@ -505,15 +665,33 @@ idle_sample() { # PATH: the helper with no session, for --idle-s seconds
 
 # ---------------------------------------------------------------- the runs
 
+if [ "$dry_run" = 1 ]; then
+  if [ "$rig_cloud" = 1 ]; then
+    # The whole setup, the key included, and no session: no model call.
+    start_agentd_cloud
+    echo "run_bench: dry run: agentd has the key and the cloud vision model $vision_model" >&2
+  fi
+  echo "run_bench: dry run: $will sessions would start; none did" >&2
+  exit 0
+fi
+
+sessions=0
 for path in "${PATHS[@]}"; do
   while IFS=$'\t' read -r task page goal on; do
     case ",$on," in *",$path,"*) ;; *) continue ;; esac
     for ((run = 1; run <= runs; run++)); do
+      if [ -n "$max_sessions" ] && [ "$sessions" -ge "$max_sessions" ]; then
+        break 3
+      fi
+      sessions=$((sessions + 1))
       run_one "$task" "$page" "$goal" "$path" "$run"
     done
   done <<<"$TASK_LINES"
   idle_sample "$path"
 done
+if [ "$sessions" -lt "$planned" ]; then
+  echo "run_bench: stopped at $sessions of $planned sessions (--max-sessions $max_sessions)" >&2
+fi
 
 python3 "$HERE/report.py" "$OUT" --stage "$stage" | tee "$OUT/report.md"
 # One line per task and path, beside the table (not part of it).

@@ -112,9 +112,13 @@ start_browser() { # [proxy]
   BROWSER_PID=$RIG_LAST_PID
   rig_wait '[ -f "$CTL/state.json" ]' 60 || { echo "the browser did not start" >&2; exit 1; }
 }
-stop_browser() {
+stop_browser() { # the browser and its web processes are gone
   kill "$BROWSER_PID" 2>/dev/null || true
   wait "$BROWSER_PID" 2>/dev/null || true
+  # WebKit's processes end after the browser, and may still write into its
+  # profile: fresh_profile's rm -rf then finds a folder not empty.
+  rig_wait '! pgrep -f "WebKit(Web|Network)Process" >/dev/null' 20 \
+    || { echo "WebKit's processes outlived the browser" >&2; pgrep -af WebKit >&2; exit 1; }
 }
 call() { # JSON → the reply's JSON
   # The count lives in a file: call runs in a subshell ($(...)).

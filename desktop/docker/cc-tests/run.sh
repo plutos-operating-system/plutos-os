@@ -73,6 +73,9 @@ for name in "${names[@]}"; do
   # pap_bench runs the scripted bench twice (stage 1, then Notes for stage 4,
   # which builds pikko-app first): about 12 minutes on CI.
   [ "$name" = pap_bench ] && this="${CC_PAP_BENCH_TIMEOUT:-1500}"
+  # browser_mem makes the browser's release build, then opens heavy tabs one
+  # by one, ten of them for its budget: 10 to 17 minutes on CI.
+  [ "$name" = browser_mem ] && this="${CC_BROWSER_MEM_TIMEOUT:-1800}"
   # Traced into a file (through BASH_ENV, so stderr stays the test's own and only
   # this one shell is traced, on fd 99: the tests use the low ones): a test cut off by the limit has nothing else to say
   # where it was stuck, so the last lines of its trace are printed below.

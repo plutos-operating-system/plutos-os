@@ -80,11 +80,32 @@ while todo:
 print(total * 1000 // os.sysconf("SC_CLK_TCK"))
 PY
 }
+# Another window in front while Notes is measured, so Notes's caret doesn't
+# blink. WebKit blinks a caret for as long as its window is in front (GTK's
+# cursor-blink setting doesn't stop it), and each blink draws the whole
+# window again: about 16 frames in 10 s, which cost 80 to 140 ms on GitHub's
+# runners and 270 to 300 ms on a busy 16-core one. What is measured is
+# Notes's own work.
+cat >"$TMP/front.py" <<'PY'
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gio, Gtk
+app = Gtk.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
+app.connect("activate", lambda a: Gtk.ApplicationWindow(application=a, title="In front").present())
+app.run([])
+PY
 idle_cpu() { # SECONDS: ms of processor time in that long, doing nothing
-  local before
+  local before front
+  env GTK_A11Y=none python3 "$TMP/front.py" >/dev/null 2>&1 &
+  front=$!
+  sleep 2
   before="$(cpu_ms)"
   sleep "$1"
   echo $(($(cpu_ms) - before))
+  kill "$front" 2>/dev/null || true
+  wait "$front" 2>/dev/null || true
+  # Notes is in front again, its caret where it was.
+  sleep 1
 }
 
 # ---- no_tree_work_while_unobserved
@@ -99,7 +120,8 @@ sleep 3
 rig_assert_eq "$(pap_rings | sort -u)" "0 4096" "typing writes nothing into a ring, and each takes one page"
 UNOBSERVED="$(idle_cpu 10)"
 echo "unobserved: $UNOBSERVED ms of processor time in 10 s, $(rig_mem "$APP_PID") KiB (Pss) in the host"
-# What is left is the caret's blinking; 2% of one processor allows for it.
+# Nothing is drawn (see idle_cpu); 2% of one processor allows for the
+# app's own timers.
 [ "$UNOBSERVED" -le 200 ] || fail "Notes works while nobody reads it: $UNOBSERVED ms in 10 s"
 echo "ok: no_tree_work_while_unobserved"
 

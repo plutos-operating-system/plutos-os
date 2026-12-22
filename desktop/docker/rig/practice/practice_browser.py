@@ -12,6 +12,8 @@ a `document web` named TITLE (or, with no TITLE, after its address, as
 Firefox names an untitled page) whose address is URL, holding a "Compose"
 button and an untitled frame of the same site, named after its address
 (`<origin>/frame/7?token=SECRET`). Pressing it (`Action.DoAction`) appends `pressed:Compose` to FILE.
+Each object answers the hit test (`Component.GetAccessibleAtPoint`) from
+its children's boxes, as Firefox does.
 The page's own words never name its site: only its address does.
 
 The app id is ID (default "firefox", a browser to the helper); its unit is
@@ -124,6 +126,19 @@ class Node(dbus.service.Object):
     def GetExtents(self, _coords):
         x, y, w, h = self.extents()
         return dbus.Struct((x, y, w, h), signature="iiii")
+
+    @dbus.service.method(COMP, in_signature="iiu", out_signature="(so)")
+    def GetAccessibleAtPoint(self, x, y, _coords):
+        """The child under (x, y), the last one drawn on top; the null object
+        when none is. A browser answers its hit test this way, which the
+        helper asks before it presses a page's button (Task 44f)."""
+        for kid in reversed(self.kids):
+            if COMP not in kid.ifaces:
+                continue
+            kx, ky, kw, kh = kid.extents()
+            if kx <= x < kx + kw and ky <= y < ky + kh:
+                return self.ref(kid)
+        return self.ref()
 
     @dbus.service.method(COMP, in_signature="", out_signature="b")
     def GrabFocus(self):

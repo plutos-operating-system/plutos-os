@@ -80,6 +80,36 @@ fi
 if [ -n "${RIG_TRUSTED:-}" ]; then
   ENVS+=(-e "RIG_TRUSTED=$RIG_TRUSTED")
 fi
+# Which kind of GitHub runner this is, for scripts that must never run on
+# GitHub's own (run_bench.sh --allow-rig-cloud).
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  ENVS+=(-e "RIG_CI_RUNNER=${RUNNER_ENVIRONMENT:-unknown}")
+fi
+# RIG_MODEL_KEY_FILE=/path: a file holding a model key, for the bench's real
+# model run in the rig (run_bench.sh --model cloud --allow-rig-cloud). Off
+# unless set; never on GitHub's own runners. It is mounted read-only, and
+# copied, as root before the command starts, to a file in the container's
+# memory (/dev/shm) that only the rig's user can read: RIG_MODEL_KEY names
+# that copy. The file may be root's own (mode 600): Docker reads it, and the
+# path is never checked from this side, so its folder may be closed too.
+# Nothing here prints it.
+KEY=()
+if [ -n "${RIG_MODEL_KEY_FILE:-}" ]; then
+  if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ]; then
+    echo "rig-run: RIG_MODEL_KEY_FILE is never used on GitHub's own runners" >&2
+    exit 2
+  fi
+  case "$RIG_MODEL_KEY_FILE" in
+    /*) ;;
+    *) echo "rig-run: RIG_MODEL_KEY_FILE is an absolute path" >&2; exit 2 ;;
+  esac
+  case "$RIG_MODEL_KEY_FILE" in
+    *,* | *=*) echo "rig-run: RIG_MODEL_KEY_FILE has no commas or equals signs" >&2; exit 2 ;;
+  esac
+  # --mount (not -v): a missing file is an error, not a new folder.
+  KEY=(--mount "type=bind,source=$RIG_MODEL_KEY_FILE,target=/run/rig-model-key,readonly"
+    -e RIG_MODEL_KEY=/dev/shm/rig-model/key)
+fi
 
 # For this repository's code, locally or on throwaway CI runners: the container's seccomp and /proc masks are lifted.
 # Commands run as the unprivileged `ubuntu` user, like a desktop session.
@@ -110,12 +140,21 @@ fi
 # included (the test box keeps the rest of its memory for its owner).
 MEM=()
 [ -n "${PIKKO_DOCKER_MEMORY:-}" ] && MEM=(--memory "$PIKKO_DOCKER_MEMORY" --memory-swap "$PIKKO_DOCKER_MEMORY")
+# RIG_CPUS (e.g. 4): the most processor cores the container may use. Off
+# unless set. With PIKKO_DOCKER_MEMORY=8g it stands in for the 8 GB reference
+# laptop on a bigger computer (the bench, README.md); it is an estimate, not
+# the laptop.
+if [ -n "${RIG_CPUS:-}" ]; then
+  [[ "$RIG_CPUS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "rig-run: RIG_CPUS is a number of cores, such as 4" >&2; exit 2; }
+  MEM+=(--cpus "$RIG_CPUS")
+fi
 # RIG_NETWORK=none: the container gets no network at all, only its own
 # loopback (the offline test, t_pap_offline.sh). Nothing can be downloaded
 # then, so build first in a container with the network.
 NET=()
 [ -n "${RIG_NETWORK:-}" ] && NET=(--network "$RIG_NETWORK")
 exec docker run --rm ${MEM[@]+"${MEM[@]}"} ${NET[@]+"${NET[@]}"} ${TTY[@]+"${TTY[@]}"} ${ENVS[@]+"${ENVS[@]}"} ${CONFINE[@]+"${CONFINE[@]}"} \
+  ${KEY[@]+"${KEY[@]}"} \
   --security-opt seccomp=unconfined \
   --security-opt systempaths=unconfined \
   --security-opt no-new-privileges \
@@ -129,6 +168,11 @@ exec docker run --rm ${MEM[@]+"${MEM[@]}"} ${NET[@]+"${NET[@]}"} ${TTY[@]+"${TTY
     for d in /src/desktop/target /src/core/target /usr/local/cargo/registry; do
       [ "$(stat -c %U "$d")" = ubuntu ] || chown -R ubuntu:ubuntu "$d"
     done
+    if [ -e /run/rig-model-key ]; then
+      [ -f /run/rig-model-key ] && [ -s /run/rig-model-key ] || { echo "rig-run: RIG_MODEL_KEY_FILE is not a file with a key in it" >&2; exit 2; }
+      install -d -m 700 -o ubuntu -g ubuntu /dev/shm/rig-model
+      install -m 400 -o ubuntu -g ubuntu /run/rig-model-key /dev/shm/rig-model/key
+    fi
     export HOME=/home/ubuntu USER=ubuntu LOGNAME=ubuntu
     exec setpriv --reuid=ubuntu --regid=ubuntu --init-groups -- "$@"
   ' rig-run "$@"
