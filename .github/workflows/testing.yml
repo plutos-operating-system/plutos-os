@@ -117,7 +117,7 @@ jobs:
           . "$RUNNER_TEMP/latest.env"
           sh core/packaging/release/verify-apt-site.sh site site/pikko-archive-keyring.gpg --require-version "${latest#v}"
           sh core/packaging/release/verify-apt-site.sh site site/pikko-archive-keyring.gpg --suite testing --require-version "$VERSION"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment

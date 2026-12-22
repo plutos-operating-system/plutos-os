@@ -259,7 +259,7 @@ jobs:
         run: |
           sh core/packaging/release/verify-apt-site.sh site site/pikko-archive-keyring.gpg --require-version "$VERSION"
           if [ -d site/dists/testing ]; then sh core/packaging/release/verify-apt-site.sh site site/pikko-archive-keyring.gpg --suite testing; fi
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: needs.version.outputs.prerelease == 'false'
         with:
           path: site
