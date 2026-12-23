@@ -59,12 +59,23 @@ fn main() {
         None => {
             for f in [
                 "src",
+                "packages",
+                "../apps/apps.gen.json",
                 "package.json",
                 "package-lock.json",
                 "build.mjs",
                 "tsconfig.json",
             ] {
                 println!("cargo:rerun-if-changed={}", ui.join(f).display());
+            }
+            // The pages of the apps in their own folders (desktop/apps/<dir>/ui).
+            if let Ok(dirs) = fs::read_dir(ui.join("../apps")) {
+                for dir in dirs.flatten() {
+                    let page = dir.path().join("ui");
+                    if page.is_dir() {
+                        println!("cargo:rerun-if-changed={}", page.display());
+                    }
+                }
             }
             run(Command::new("npm").arg("ci").current_dir(&ui));
             run(Command::new("node").arg("build.mjs").current_dir(&ui));
