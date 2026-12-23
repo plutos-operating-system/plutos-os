@@ -121,6 +121,29 @@ pub const SETTINGS_PAGES: [&str; 20] = [
     "developers",
 ];
 
+/// The words `pikko-app` runs an old app by (`pikko-app files`), its
+/// aliases (`docs`, `sheets`, `slides`) included. The host's command line
+/// knows no other old words, and apps-gen refuses an app in its own folder
+/// whose command or alias is one of these.
+pub const LEGACY_COMMANDS: [&str; 16] = [
+    "calculator",
+    "notes",
+    "files",
+    "viewer",
+    "convert",
+    "hwcheck",
+    "store",
+    "office",
+    "docs",
+    "sheets",
+    "slides",
+    "photos",
+    "music",
+    "made",
+    "settings",
+    "clock",
+];
+
 /// One request from an app page: `{"id": 1, "body": {"call": "...", "args": {...}}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

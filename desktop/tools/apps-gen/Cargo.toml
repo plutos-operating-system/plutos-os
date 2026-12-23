@@ -15,6 +15,8 @@ path = "src/main.rs"
 plutos-app = { path = "../../../core/plutos-app" }
 # The hand-written rights table it checks the manifests against.
 pikko-ipc = { path = "../../../core/pikko-ipc" }
+# The old apps' command words, which an app here can't take.
+pikko-app-bridge = { path = "../../app-bridge" }
 serde.workspace = true
 serde_json.workspace = true
 toml = "~1.2"

@@ -14,7 +14,7 @@
 //! The file and URI arguments are the user's own act (the OS or Files hands
 //! them over); the host turns each into a token before any page sees it.
 
-use pikko_app_bridge::{AppId, SETTINGS_PAGES};
+use pikko_app_bridge::{AppId, LEGACY_COMMANDS, SETTINGS_PAGES};
 use pikko_appsrc::{AppRef, Source};
 
 use crate::apps::office::{Kind, alias_kind};
@@ -106,8 +106,12 @@ pub fn app_of(name: &str) -> Option<HostApp> {
 /// The old app a command-line word runs. `docs`, `sheets` and `slides` are the
 /// old apps' words: they run Office (existing shortcuts, pinned dock items and
 /// MIME defaults call them), and the page folders of the same names are only
-/// the editors Office's tabs host.
+/// the editors Office's tabs host. Only the words in [`LEGACY_COMMANDS`] run
+/// one, so apps-gen can keep the apps in their own folders off them.
 pub fn legacy_app_of(name: &str) -> Option<AppId> {
+    if !LEGACY_COMMANDS.contains(&name) {
+        return None;
+    }
     if alias_kind(name).is_some() {
         return Some(AppId::Office);
     }
@@ -404,6 +408,13 @@ mod tests {
             &["files", ""][..],
         ] {
             assert!(p(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn every_old_word_runs_an_old_app() {
+        for word in LEGACY_COMMANDS {
+            assert!(legacy_app_of(word).is_some(), "{word}");
         }
     }
 

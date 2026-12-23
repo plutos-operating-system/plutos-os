@@ -10,14 +10,14 @@ use pikko_apps_gen::{Grants, cli, generate, write};
 use plutos_app::rights::RightsError;
 
 /// The fixture's rights table: Alpha owns `alpha`, Beta (page only) owns
-/// nothing, and Old has no manifest on purpose.
+/// nothing, and Old has no manifest on purpose. Both apps are built in.
 const NAMESPACES: &[(&str, &[&str])] = &[
     ("org.example.Alpha", &["alpha"]),
     ("org.example.Beta", &[]),
     ("org.example.Old", &["old"]),
 ];
 const EXEMPT: &[(&str, &str)] = &[("org.example.Old", "not a framework app")];
-const BUILTIN: &[&str] = &["org.example.Alpha"];
+const BUILTIN: &[&str] = &["org.example.Alpha", "org.example.Beta"];
 
 fn grants() -> Grants<'static> {
     Grants {
@@ -190,7 +190,7 @@ fn writes_every_registry() {
          Type=Application\n\
          Name=Alpha\n\
          Comment=Opens what it is given\n\
-         Exec=pikko-app alpha %U\n\
+         Exec=pikko-app alpha\n\
          Icon=org.example.Alpha\n\
          Terminal=false\n\
          Categories=Utility;Viewer;\n\
@@ -229,7 +229,7 @@ fn writes_every_registry() {
         serde_json::json!([
             {
                 "dir": "alpha", "id": "org.example.Alpha", "name": "Alpha", "command": "alpha",
-                "aliases": ["al"], "width": 640, "height": 480, "targets": true,
+                "aliases": ["al"], "width": 640, "height": 480, "targets": false,
                 "owns": ["alpha"], "page": "../apps/alpha/ui/index.tsx",
                 "icon": "../apps/alpha/icon.svg"
             },
@@ -466,11 +466,12 @@ fn refuses_phase_two_fields() {
         root,
         "desktop/apps/beta/app.toml",
         &format!(
-            "{beta}flags = [\"--alarm <id>\"]\nframed_pages = true\ntop_tabs = true\ncsp = \"made-app\"\n"
+            "{beta}flags = [\"--alarm <id>\"]\nframed_pages = true\ntop_tabs = true\ncsp = \"made-app\"\n\
+             targets = true\n"
         ),
     );
     let errors = errors_of(root, &grants(), BUILTIN);
-    for field in ["flags", "framed_pages", "top_tabs", "csp"] {
+    for field in ["flags", "framed_pages", "top_tabs", "csp", "targets"] {
         assert!(
             has(
                 &errors,
@@ -483,7 +484,34 @@ fn refuses_phase_two_fields() {
             "{field}: {errors:#?}"
         );
     }
-    assert_eq!(errors.len(), 4, "{errors:#?}");
+    assert_eq!(errors.len(), 5, "{errors:#?}");
+}
+
+#[test]
+fn refuses_old_apps_words() {
+    let dir = fixture();
+    let root = dir.path();
+    let beta = read(root, "desktop/apps/beta/app.toml").replace(
+        "command = \"beta-pad\"",
+        "command = \"files\"\naliases = [\"docs\"]",
+    );
+    put(root, "desktop/apps/beta/app.toml", &beta);
+    let before = snapshot(root);
+    let errors = errors_of(root, &grants(), BUILTIN);
+    for word in ["files", "docs"] {
+        let said = format!("`pikko-app {word}` runs an old app");
+        assert!(
+            has(
+                &errors,
+                &["desktop/apps/beta/app.toml", &said, "LEGACY_COMMANDS"]
+            ),
+            "{word}: {errors:#?}"
+        );
+    }
+    assert_eq!(errors.len(), 2, "{errors:#?}");
+    let (code, _, _) = run(root, false, &grants(), BUILTIN);
+    assert_eq!(code, 1);
+    assert_eq!(snapshot(root), before, "nothing is written");
 }
 
 #[test]
@@ -660,25 +688,40 @@ fn refuses_to_overwrite_a_hand_written_entry() {
 }
 
 #[test]
-fn builtin_mark_follows_builtin_apps() {
+fn refuses_an_app_builtin_apps_doesnt_list() {
     let dir = fixture();
     let root = dir.path();
     write(root, &generate(root, &grants(), BUILTIN).unwrap()).unwrap();
     let mark = "\nX-Pikko-Builtin=true\n";
     assert!(read(root, "desktop/apps/data/org.example.Alpha.desktop").contains(mark));
-    assert!(!read(root, "desktop/apps/data/org.example.Beta.desktop").contains(mark));
-
-    write(
-        root,
-        &generate(root, &grants(), &["org.example.Beta"]).unwrap(),
-    )
-    .unwrap();
-    assert!(!read(root, "desktop/apps/data/org.example.Alpha.desktop").contains(mark));
     assert!(read(root, "desktop/apps/data/org.example.Beta.desktop").contains(mark));
+
+    // Without its BUILTIN_APPS line, an app isn't written unmarked (and so
+    // hidden from the Apps grid): generation stops and says why.
+    let before = snapshot(root);
+    let only_beta: &[&str] = &["org.example.Beta"];
+    let errors = errors_of(root, &grants(), only_beta);
+    assert!(
+        has(
+            &errors,
+            &[
+                "desktop/apps/alpha/app.toml",
+                "org.example.Alpha",
+                "BUILTIN_APPS",
+                "core/pikko-ipc/src/pap_rights.rs",
+                "built-in PAP rights"
+            ]
+        ),
+        "{errors:#?}"
+    );
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    let (code, _, _) = run(root, false, &grants(), only_beta);
+    assert_eq!(code, 1);
+    assert_eq!(snapshot(root), before, "nothing is written");
 }
 
 #[test]
-fn a_new_app_needs_only_its_folder_and_one_rights_line() {
+fn a_new_app_needs_only_its_folder_and_two_rights_lines() {
     let dir = real_copy();
     let root = dir.path();
     let before = snapshot(root);
@@ -712,31 +755,59 @@ fn a_new_app_needs_only_its_folder_and_one_rights_line() {
     );
     let with_folder = snapshot(root);
 
-    // Without its rights line, nothing is written.
+    // Without its rights lines, nothing is written.
     let errors = errors_of(root, &real, builtin);
     let not_granted = RightsError::NotGranted {
         app: "org.pikkoos.Hello".into(),
         ns: "hello".into(),
     };
-    assert_eq!(errors, [not_granted.to_string()]);
+    assert!(errors.contains(&not_granted.to_string()), "{errors:#?}");
+    assert!(
+        has(&errors, &["org.pikkoos.Hello", "BUILTIN_APPS"]),
+        "{errors:#?}"
+    );
+    assert_eq!(errors.len(), 2, "{errors:#?}");
     assert_eq!(snapshot(root), with_folder);
 
-    // With it, every output names the app.
+    // With its namespaces line only, the tables disagree and nothing is
+    // written either: BUILTIN_APPS is the second, separate review.
     let mut table = real.namespaces.to_vec();
     table.push(("org.pikkoos.Hello", &["hello"]));
     let granted = Grants {
         namespaces: &table,
         exempt: real.exempt,
     };
-    write(root, &generate(root, &granted, builtin).unwrap()).unwrap();
+    assert!(!pikko_ipc::app_rights::table_problems(&table, real.exempt, builtin).is_empty());
+    let errors = errors_of(root, &granted, builtin);
+    assert!(
+        has(
+            &errors,
+            &[
+                "desktop/apps/hello/app.toml",
+                "org.pikkoos.Hello",
+                "BUILTIN_APPS",
+                "core/pikko-ipc/src/pap_rights.rs"
+            ]
+        ),
+        "{errors:#?}"
+    );
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert_eq!(snapshot(root), with_folder);
+
+    // With both, the tables agree and every output names the app.
+    let mut listed = builtin.to_vec();
+    listed.push("org.pikkoos.Hello");
+    let problems = pikko_ipc::app_rights::table_problems(&table, real.exempt, &listed);
+    assert!(problems.is_empty(), "{problems:#?}");
+    write(root, &generate(root, &granted, &listed).unwrap()).unwrap();
     assert!(read(root, REGISTRY_TOML).contains("pikko-hello = { path = \"../apps/hello/backend\""));
     // It has no test hooks, so the registry's don't name it.
     assert!(!read(root, REGISTRY_TOML).contains("pikko-hello/test-hooks"));
     assert!(read(root, REGISTRY_RS).contains("command: \"hello\""));
-    assert!(
-        read(root, "desktop/apps/data/org.pikkoos.Hello.desktop")
-            .contains("\nExec=pikko-app hello\n")
-    );
+    let entry = read(root, "desktop/apps/data/org.pikkoos.Hello.desktop");
+    assert!(entry.contains("\nExec=pikko-app hello\n"));
+    // The Apps grid lists it with the other built-in apps.
+    assert!(entry.contains("\nX-Pikko-Builtin=true\n"));
     assert!(region(&read(root, HOST_TOML)).contains("\"../apps/hello/icon.svg\""));
     assert!(read(root, JSON).contains("\"command\":\"hello\""));
     let sh = read(root, SH);

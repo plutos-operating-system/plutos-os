@@ -3,7 +3,6 @@ name = "Alpha"
 command = "alpha"
 comment = "Opens what it is given"
 window = { width = 640, height = 480 }
-targets = true
 categories = ["Utility", "Viewer"]
 keywords = ["first", "letter"]
 aliases = ["al"]

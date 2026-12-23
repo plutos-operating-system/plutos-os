@@ -1,31 +1,39 @@
 //! The namespace table is written by hand; this keeps it in step with
 //! itself and with the built-in apps.
 
-use std::collections::BTreeSet;
-
-use pikko_ipc::app_rights::{APP_NAMESPACES, NOT_FRAMEWORK_APPS};
+use pikko_ipc::app_rights::{APP_NAMESPACES, NOT_FRAMEWORK_APPS, table_problems};
 use pikko_ipc::pap_rights::BUILTIN_APPS;
 
 #[test]
 fn the_real_table_is_consistent() {
-    let mut ids = BTreeSet::new();
-    let mut granted = BTreeSet::new();
-    for (id, namespaces) in APP_NAMESPACES {
-        assert!(BUILTIN_APPS.contains(id), "{id} is a built-in app");
-        assert!(ids.insert(*id), "{id} has one line");
-        for ns in *namespaces {
-            assert!(granted.insert(*ns), "{ns} is given to one app only");
-            let first_word = ns.split('_').next();
-            assert!(
-                first_word != Some("app") && first_word != Some("pap"),
-                "{ns} is the host's"
-            );
-        }
-    }
-    let mut exempt = BTreeSet::new();
-    for (id, why) in NOT_FRAMEWORK_APPS {
-        assert!(ids.contains(id), "{id} has a line in APP_NAMESPACES");
-        assert!(exempt.insert(*id), "{id} is exempt once");
-        assert!(!why.is_empty(), "{id} says why it is exempt");
-    }
+    let problems = table_problems(APP_NAMESPACES, NOT_FRAMEWORK_APPS, BUILTIN_APPS);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn each_problem_is_found() {
+    let namespaces: &[(&str, &[&str])] = &[
+        ("org.example.A", &["a", "app_x"]),
+        ("org.example.A", &[]),
+        ("org.example.B", &["a", "pap"]),
+    ];
+    let exempt = &[
+        ("org.example.B", ""),
+        ("org.example.B", "why"),
+        ("org.example.C", "why"),
+    ];
+    let problems = table_problems(namespaces, exempt, &["org.example.A"]);
+    assert_eq!(
+        problems,
+        [
+            "app_x is the host's",
+            "org.example.A has more than one line",
+            "org.example.B has a line in APP_NAMESPACES but not in BUILTIN_APPS",
+            "a is given to more than one app",
+            "pap is the host's",
+            "org.example.B doesn't say why it has no manifest",
+            "org.example.B is in NOT_FRAMEWORK_APPS more than once",
+            "org.example.C is in NOT_FRAMEWORK_APPS but has no line in APP_NAMESPACES",
+        ]
+    );
 }

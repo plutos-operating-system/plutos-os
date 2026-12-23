@@ -11,6 +11,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use pikko_app_bridge::LEGACY_COMMANDS;
 use plutos_app::manifest::Manifest;
 pub use plutos_app::rights::Grants;
 
@@ -269,11 +270,30 @@ fn read_apps(root: &Path, builtin: &[&str], errors: &mut Vec<String>) -> (Vec<Ap
             ("framed_pages", manifest.framed_pages),
             ("top_tabs", manifest.top_tabs),
             ("csp", manifest.csp != "default"),
+            // The host has no way yet to hand the files to the app.
+            ("targets", manifest.targets),
         ];
         for (field, set) in phase_two {
             if set {
                 errors.push(format!(
                     "{at}: {field}: not supported in phase 1; leave it out"
+                ));
+            }
+        }
+
+        if !builtin.contains(&manifest.id.as_str()) {
+            errors.push(format!(
+                "{at}: id: {} has no line in BUILTIN_APPS (core/pikko-ipc/src/pap_rights.rs); \
+                 every app here needs one, as well as its APP_NAMESPACES line. That line gives \
+                 the app built-in PAP rights: a separate choice, reviewed on its own",
+                manifest.id
+            ));
+        }
+        for word in std::iter::once(&manifest.command).chain(&manifest.aliases) {
+            if LEGACY_COMMANDS.contains(&word.as_str()) {
+                errors.push(format!(
+                    "{at}: `pikko-app {word}` runs an old app (LEGACY_COMMANDS, in \
+                     desktop/app-bridge/src/call.rs); pick another word"
                 ));
             }
         }

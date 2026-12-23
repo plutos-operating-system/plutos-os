@@ -2,8 +2,9 @@
 
 A built-in app can live in one folder here, `desktop/apps/<dir>/`, with its
 manifest, icon, backend, page and tests together. The build finds it from that
-folder: nothing else names it by hand except one line of rights. The System
-monitor (`monitor/`) is the first app made this way; copy it.
+folder: nothing else names it by hand except two reviewed lines of rights
+(below). The System monitor (`monitor/`) is the first app made this way; copy
+it.
 
 Most of the other folders here (browser, camera, office and so on) are older
 apps and their data. They don't follow this layout yet.
@@ -47,26 +48,31 @@ owns = ["monitor"]
 - `command`: it runs as `pikko-app <command>`; the page is built into
   `dist/apps/<command>/`. `aliases` are other words for it.
 - `window`: the window's size, which the Playwright tests use too.
-- `targets`: whether it opens the files and addresses on its command line.
+- `targets`: whether it opens the files and addresses on its command line
+  (not supported yet: leave it out or `false`).
 - `categories`, `comment`, `keywords`: for the launcher.
 - `owns`: the call namespaces its backend answers. Left out, it is the
   command's name when there is a backend, and none when there isn't.
 - `pap`: whether its page publishes its tree over PAP (yes when left out).
 
 `core/plutos-app/src/manifest.rs` holds the rules for each field (lengths,
-characters, the words a command can't be). Unknown keys are refused.
+characters, the words a command can't be). Unknown keys are refused. A
+command or alias can't be an old app's word either (`LEGACY_COMMANDS`, in
+`desktop/app-bridge/src/call.rs`).
 
-## Rights: one line, by hand
+## Rights: two reviewed lines, by hand
 
-The namespaces in `owns` must be given to the app in `APP_NAMESPACES`, in
-`core/pikko-ipc/src/app_rights.rs`: one line, `("<id>", &["<namespace>"])`, in
-id order. That file is written by hand and reviewed by its owner; the build
-refuses an `owns` it doesn't list. A namespace belongs to one app only, and
-`app`, `pap` and anything starting `app_` or `pap_` are the host's.
+An app needs two lines, in two files written by hand and reviewed by their
+owner (`.github/CODEOWNERS`):
 
-Built-in PAP rights are a separate choice: `BUILTIN_APPS`, in
-`core/pikko-ipc/src/pap_rights.rs`, also reviewed by hand. Adding a folder
-here doesn't put an app on that list.
+- `APP_NAMESPACES`, in `core/pikko-ipc/src/app_rights.rs`: the namespaces it
+  may own. One line, `("<id>", &["<namespace>"])`, in id order; the build
+  refuses an `owns` it doesn't list. A namespace belongs to one app only, and
+  `app`, `pap` and anything starting `app_` or `pap_` are the host's.
+- `BUILTIN_APPS`, in `core/pikko-ipc/src/pap_rights.rs`: built-in PAP rights
+  and the Apps grid's Built in list. One line, `"<id>",` in id order. The
+  build refuses an app without it. It gives the app built-in PAP rights, so it
+  is a separate choice, reviewed on its own.
 
 ## Generating the registries
 
@@ -82,6 +88,11 @@ desktop entries, the package's asset lines), updates `desktop/Cargo.lock`, and
 regenerates the icon list. Commit what it changes. CI runs it with `--check`
 and fails when anything is out of date. Never edit the generated files.
 
+A backend that brings in a third-party crate the repository doesn't use yet
+also changes `core/packaging/THIRD-PARTY-NOTICES.txt`: run
+`tools/third-party-notices.sh` and commit that too, or CI's `notices` job
+fails.
+
 ## Tests
 
 - The backend's own: `cargo test -p <its crate>`, through
@@ -92,10 +103,13 @@ and fails when anything is out of date. Never edit the generated files.
   only makes them ES modules; nothing is installed here.)
 - In the rig: `desktop/apps/<dir>/tests/t_<name>.sh`, as the tests in
   `desktop/docker/app-tests/` are written. `run.sh <name>` runs one, and
-  `run.sh` with no names runs them all, these included.
+  `run.sh` with no names runs them all, these included. The test sits deeper
+  than those, so its `cd` to the repository and its `# shellcheck source=`
+  paths differ: copy the first lines of `monitor/tests/t_monitor.sh`.
 
 ## Not supported yet
 
 The build refuses these in a manifest for now: `flags` (launch flags),
-`framed_pages`, `top_tabs`, and any `csp` other than `"default"` (named
-exceptions). An app that needs one of them stays where it is for now.
+`framed_pages`, `top_tabs`, any `csp` other than `"default"` (named
+exceptions), and `targets = true` (the host can't hand the files to the app
+yet). An app that needs one of them stays where it is for now.

@@ -2525,6 +2525,7 @@ dependencies = [
 name = "pikko-apps-gen"
 version = "0.1.0"
 dependencies = [
+ "pikko-app-bridge",
  "pikko-ipc",
  "plutos-app",
  "serde",
