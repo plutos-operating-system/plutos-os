@@ -1,5 +1,5 @@
 // The system monitor. The host's answers are canned (src/lib/mock-appbridge.ts
-// replies); the real host is Rust (app-host/src/apps/monitor.rs).
+// replies); the real backend is Rust (desktop/apps/monitor/backend).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { appCalls, mountApp, setReply } from "../../../ui/tests/harness";
