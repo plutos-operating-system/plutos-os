@@ -33,12 +33,12 @@ struct Script {
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "call", content = "args", rename_all = "snake_case")]
 enum BadCall {
-    BadOpen { path: String },
-    BadSign { api_key: String },
-    BadLevel { level: f64 },
-    BadMaybe { level: Option<f32> },
-    BadList { levels: Vec<f64> },
-    BadInner { inner: Script },
+    OpenAt { path: String },
+    SignIn { api_key: String },
+    SetLevel { level: f64 },
+    MaybeLevel { level: Option<f32> },
+    ListLevels { levels: Vec<f64> },
+    RunInner { inner: Script },
 }
 
 #[test]
