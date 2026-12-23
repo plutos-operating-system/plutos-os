@@ -13,6 +13,8 @@ pap-page = { path = "../pap-page" }
 serde = { version = "~1.0", features = ["derive"] }
 serde_json = "~1.0"
 toml = "~1.2"
+# testing::call_rule_problems reads a Call type through its TypeScript form.
+ts-rs = { version = "~12.0", features = ["no-serde-warnings"] }
 
 [dev-dependencies]
 pikko-ipc = { path = "../pikko-ipc" }

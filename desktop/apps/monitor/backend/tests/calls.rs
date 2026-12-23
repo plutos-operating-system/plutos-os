@@ -6,8 +6,8 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
-use pikko_monitor::{MonitorCore, SystemMonitor};
-use plutos_app::testing::Harness;
+use pikko_monitor::{MonitorCall, MonitorCore, SystemMonitor};
+use plutos_app::testing::{Harness, call_rule_problems};
 use serde_json::{Value, json};
 
 const OWNS: &[&str] = &["monitor"];
@@ -91,4 +91,9 @@ fn framework_calls_stay_with_their_app() {
         assert_eq!(err(raw), "I didn't understand that request.", "{raw}");
     }
     assert!(asked.borrow().is_empty());
+}
+
+#[test]
+fn its_calls_keep_the_call_rules() {
+    assert_eq!(call_rule_problems::<MonitorCall>(), Vec::<String>::new());
 }

@@ -6,11 +6,18 @@
 //! `Pap` allowed ([`decode_shared`]) and answered as for every app; a call in
 //! a namespace the app owns goes to its backend; anything else is refused.
 //! The apps on the old path may not use a framework app's namespaces.
+//!
+//! The separate `pikko-browser` and `pikko-camera` programs don't link the
+//! registry: they decode with the bridge alone, which knows no framework
+//! app's calls, so they refuse one as an unknown call ("I didn't understand
+//! that request.").
 
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use pikko_app_bridge::{AppCall, AppEnvelope, AppError, AppId, Reply, decode, decode_shared};
+use pikko_app_bridge::{
+    AppCall, AppEnvelope, AppError, AppId, Reply, decode, decode_shared, max_message_bytes,
+};
 use pikko_web_host::view::{self, refused_with};
 use plutos_app::registry::Entry;
 use plutos_app::{CallError, Host, Target, owner_prefix, route};
@@ -62,9 +69,13 @@ pub fn route_framework(entry: &Entry, raw: &str) -> Result<Framed, CallError> {
 }
 
 /// Decodes one raw message from a page of the built-in app `app`, on the old
-/// path. A call in a namespace a framework app owns is refused before that:
-/// the old path never answers one, whatever it still decodes.
+/// path. Its size is held to the bridge's cap first, before anything reads
+/// it; then a call in a namespace a framework app owns is refused: the old
+/// path never answers one, whatever it still decodes.
 pub fn decode_legacy(app: AppId, raw: &str) -> Result<AppEnvelope, CallError> {
+    if raw.len() > max_message_bytes(app) {
+        return Err(CallError::TooLarge);
+    }
     if let Some(call) = framework_call(raw) {
         return Err(CallError::NotAllowed(call));
     }
@@ -146,6 +157,8 @@ pub async fn handle(env: &Rc<AppEnv>, win: &Rc<AppWindow>, entry: &Entry, raw: &
 
 #[cfg(test)]
 mod tests {
+    use pikko_app_bridge::MAX_PAP_MESSAGE_BYTES;
+
     use super::*;
 
     fn msg(call: &str) -> String {
@@ -180,6 +193,19 @@ mod tests {
             }
         }
         // Their own calls take the old path as before.
+        // Too large is too large, whatever it names, before anything reads it.
+        let padded = with_args(
+            "monitor_view",
+            &format!(r#"{{"pad":"{}"}}"#, "x".repeat(MAX_PAP_MESSAGE_BYTES)),
+        );
+        assert_eq!(
+            decode_legacy(AppId::Notes, &padded).unwrap_err(),
+            CallError::TooLarge
+        );
+        // A name written with JSON escapes is refused too (the old path
+        // decodes no framework call).
+        let escaped = r#"{"id":4,"body":{"call":"monitor\u005fview"}}"#;
+        assert!(decode_legacy(AppId::Notes, escaped).is_err());
         assert!(decode_legacy(AppId::Notes, &msg("notes_list")).is_ok());
         assert!(decode_legacy(AppId::Calculator, &msg("app_ready")).is_ok());
         assert!(matches!(

@@ -74,7 +74,7 @@ pub use clock::{
 };
 pub use decode::{
     AppError, MAX_CALC_EXPR_CHARS, MAX_CALC_HISTORY, MAX_COMPRESS_ITEMS, MAX_MADE_MESSAGE_BYTES,
-    MAX_STATE_BYTES, MAX_TITLE_CHARS, decode, decode_pap_frame, decode_shared,
+    MAX_STATE_BYTES, MAX_TITLE_CHARS, decode, decode_pap_frame, decode_shared, max_message_bytes,
 };
 pub use displays::{DisplayHeadView, DisplayModeView, DisplaysReply};
 pub use files::{

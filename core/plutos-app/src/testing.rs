@@ -1,14 +1,20 @@
 //! Runs an app's backend without a window, on the host's path: a raw
 //! message is routed, the host's own calls get the host's simplest answers,
 //! and the app's calls go to the app. Events the app sends are kept.
+//!
+//! [`call_rule_problems`] checks an app's `Call` type against the rules every
+//! call keeps; each app's tests assert it is empty.
 
+use std::any::TypeId;
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
 use serde_json::{Value, json};
+use ts_rs::{Config, TS, TypeVisitor};
 
 use crate::call::{App, DynApp, erase};
 use crate::ctx::{AppCtx, Host};
@@ -117,4 +123,109 @@ fn block_on<F: Future>(f: F) -> F::Output {
         }
         std::thread::yield_now();
     }
+}
+
+/// Where a `Call` type breaks the rules every call keeps (see
+/// [`crate::call`]), as far as its type shows: a field whose name says it is
+/// a command, program, path, URL or secret, and any f32 or f64 (integers
+/// only). Every type it reaches is looked at. Empty when it keeps them.
+pub fn call_rule_problems<C: TS + 'static>() -> Vec<String> {
+    let cfg = Config::new();
+    let mut walk = Walk {
+        cfg: &cfg,
+        seen: HashSet::new(),
+        problems: Vec::new(),
+    };
+    walk.visit::<C>();
+    walk.problems
+}
+
+struct Walk<'a> {
+    cfg: &'a Config,
+    seen: HashSet<TypeId>,
+    problems: Vec<String>,
+}
+
+impl TypeVisitor for Walk<'_> {
+    fn visit<T: TS + 'static + ?Sized>(&mut self) {
+        let id = TypeId::of::<T>();
+        if !self.seen.insert(id) {
+            return;
+        }
+        if id == TypeId::of::<f32>() || id == TypeId::of::<f64>() {
+            self.problems.push(format!(
+                "a call carries an {}: integers only",
+                std::any::type_name::<T>()
+            ));
+        }
+        let ty = T::name(self.cfg);
+        for field in field_names(&T::inline(self.cfg)) {
+            if names_a_destination(&field) {
+                self.problems.push(format!(
+                    "{ty} has a field named `{field}`: files are tokens, and no call names a command, program, path or URL"
+                ));
+            }
+            if names_a_secret(&field) {
+                self.problems.push(format!(
+                    "{ty} has a field named `{field}`: no call carries a secret"
+                ));
+            }
+        }
+        T::visit_dependencies(self);
+        T::visit_generics(self);
+    }
+}
+
+/// The bridge's list (pikko-app-bridge's `no_call_takes_a_path_or_command`).
+fn names_a_destination(name: &str) -> bool {
+    const NAMES: [&str; 9] = [
+        "path", "cmd", "command", "url", "argv", "uri", "exec", "program", "script",
+    ];
+    const SUFFIXES: [&str; 5] = ["_path", "_cmd", "_command", "_url", "_uri"];
+    let n = name.to_ascii_lowercase();
+    NAMES.contains(&n.as_str()) || SUFFIXES.iter().any(|s| n.ends_with(s))
+}
+
+/// The bridge's list. A bare `key` is a storage or shortcut name, never a
+/// secret: a cloud key is typed in the shell's own field, never in a page.
+fn names_a_secret(name: &str) -> bool {
+    if name == "key" {
+        return false;
+    }
+    const NAMES: [&str; 5] = ["password", "passphrase", "psk", "secret", "key"];
+    const SUFFIXES: [&str; 3] = ["_key", "_secret", "_password"];
+    let n = name.to_ascii_lowercase();
+    NAMES.contains(&n.as_str()) || SUFFIXES.iter().any(|s| n.ends_with(s))
+}
+
+/// The names written as `name:`, `name?:` or `"name":` in TypeScript text.
+fn field_names(ts: &str) -> Vec<String> {
+    let bytes = ts.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !word(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && word(bytes[i]) {
+            i += 1;
+        }
+        let mut j = i;
+        if bytes.get(j) == Some(&b'"') {
+            j += 1;
+        }
+        if bytes.get(j) == Some(&b'?') {
+            j += 1;
+        }
+        while bytes.get(j) == Some(&b' ') {
+            j += 1;
+        }
+        if bytes.get(j) == Some(&b':') {
+            out.push(ts[start..i].to_owned());
+        }
+    }
+    out
 }
