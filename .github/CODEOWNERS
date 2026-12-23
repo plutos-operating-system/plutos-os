@@ -2,3 +2,10 @@
 /core/pikko-ipc/src/pap_rights.rs @Arunachalamkalimuthu
 /core/pikko-ipc/src/app_rights.rs @Arunachalamkalimuthu
 /.github/CODEOWNERS @Arunachalamkalimuthu
+# The code that enforces them, and the generated registry the host enforces at run time.
+/core/plutos-app/src/rights.rs @Arunachalamkalimuthu
+/core/plutos-app/src/route.rs @Arunachalamkalimuthu
+/desktop/tools/apps-gen/ @Arunachalamkalimuthu
+/desktop/app-host/src/framework.rs @Arunachalamkalimuthu
+/desktop/apps-registry/ @Arunachalamkalimuthu
+/.github/workflows/ci.yml @Arunachalamkalimuthu
