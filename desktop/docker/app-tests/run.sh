@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Runs the app tests in this directory.
+# Runs the app tests in this directory, and each app's own in its folder
+# (desktop/apps/<dir>/tests/t_*.sh).
 #   desktop/docker/app-tests/run.sh [NAME…]
 # Each test is t_NAME.sh (run with bash from the repository root). With no
 # argument every t_*.sh runs. NAME may also be written t_NAME or t_NAME.sh.
+# Two tests may not share a NAME.
 # Prints one line per test:
 #   PASS NAME
 #   FAIL NAME            (the test's output follows, indented)
 #   SKIP NAME reason     (the test printed a line "SKIP: reason" and exited 0)
 # and ends with ALL APP TESTS PASSED, or exits non-zero after a failure.
-# PIKKO_APP_TESTS_DIR points the runner at another directory (self-tests).
+# PIKKO_APP_TESTS_DIR points the runner at another directory, and
+# PIKKO_APP_TESTS_APPS at another folder of apps (self-tests).
 #
 # Every test has a deadline (PIKKO_APP_TEST_TIMEOUT seconds, default 1800): a
 # test still running then is killed, with its whole process group, and fails
@@ -21,18 +24,37 @@
 set -uo pipefail
 
 DIR="${PIKKO_APP_TESTS_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+APPS="${PIKKO_APP_TESTS_APPS:-$(cd "$(dirname "$0")/../../apps" && pwd)}"
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 2
+
+# Every test there is, by name: NAME FILE per line.
+all_tests() {
+  local f n
+  shopt -s nullglob
+  for f in "$DIR"/t_*.sh "$APPS"/*/tests/t_*.sh; do
+    n="${f##*/t_}"
+    printf '%s %s\n' "${n%.sh}" "$f"
+  done
+  shopt -u nullglob
+}
+tests="$(all_tests)"
+doubled="$(cut -d' ' -f1 <<<"$tests" | sort | uniq -d)"
+if [ -n "$doubled" ]; then
+  echo "run.sh: two tests are named $(tr '\n' ' ' <<<"$doubled")" >&2
+  exit 1
+fi
+# file_of NAME: the test's file ("" when there is none).
+file_of() {
+  awk -v n="$1" '$1 == n { sub(/^[^ ]* /, ""); print; exit }' <<<"$tests"
+}
 
 names=()
 if [ "$#" -eq 0 ]; then
-  shopt -s nullglob
-  for f in "$DIR"/t_*.sh; do
-    n="${f##*/t_}"
-    names+=("${n%.sh}")
-  done
-  shopt -u nullglob
+  while read -r n _; do
+    [ -n "$n" ] && names+=("$n")
+  done <<<"$tests"
   if [ "${#names[@]}" -eq 0 ]; then
-    echo "run.sh: no tests found in $DIR" >&2
+    echo "run.sh: no tests found in $DIR or $APPS/*/tests" >&2
     exit 1
   fi
 else
@@ -73,10 +95,10 @@ run_one() {
 
 failed=0
 for name in "${names[@]}"; do
-  file="$DIR/t_$name.sh"
-  if [ ! -f "$file" ]; then
+  file="$(file_of "$name")"
+  if [ -z "$file" ] || [ ! -f "$file" ]; then
     echo "FAIL $name"
-    echo "    no such test: $file"
+    echo "    no such test: t_$name.sh in $DIR or $APPS/*/tests"
     failed=1
     continue
   fi

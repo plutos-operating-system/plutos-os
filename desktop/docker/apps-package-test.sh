@@ -12,6 +12,7 @@
 # - lintian finds no errors.
 # Run by desktop/docker/apps-package.Dockerfile (as root, debs in /debs).
 # Prints APPS PACKAGE TEST OK.
+# shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 
 fail() {
@@ -39,7 +40,11 @@ apt-get install -y -qq "$PIKKO_DEB" "$DESKTOP_DEB" "$DEB" >/tmp/install.log 2>&1
 for f in /usr/bin/pikko-app /usr/bin/pikko-terminal /usr/bin/pikko-drafts; do
   [ -x "$f" ] || fail "$f is missing or not executable"
 done
-ENTRIES="Calculator Camera Clock Files Monitor Notes Office Terminal Viewer"
+# The apps in their own folders add theirs (APPS_GEN_ENTRIES, from
+# desktop/apps/apps.gen.sh, which the Dockerfile copies in beside this script).
+# shellcheck source=../apps/apps.gen.sh
+. "$(dirname "$0")/apps.gen.sh"
+ENTRIES="Calculator Camera Clock Files Notes Office Terminal Viewer $APPS_GEN_ENTRIES"
 for a in $ENTRIES; do
   f="/usr/share/applications/org.pikkoos.$a.desktop"
   [ -f "$f" ] || fail "$f is missing"

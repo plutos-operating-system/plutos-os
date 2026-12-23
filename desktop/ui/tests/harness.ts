@@ -17,6 +17,11 @@ export type { MockApp, MockBook, MockClock, MockFs, MockItem, MockNote, MockZip 
 
 const UI = resolve(import.meta.dirname, "..");
 const DIST = join(UI, "dist");
+// The apps in their own folders (desktop/apps/<dir>/app.toml), as apps-gen
+// lists them: each opens at its manifest's window size.
+const FRAMEWORK_APPS: { command: string; width: number; height: number }[] = JSON.parse(
+  readFileSync(resolve(UI, "../apps/apps.gen.json"), "utf8"),
+).apps;
 const WALLPAPERS = resolve(UI, "../session/data/wallpapers");
 const WALLPAPER = join(WALLPAPERS, "sunrise.jpg");
 // The host serves the bundled wallpapers to the picker as
@@ -215,7 +220,8 @@ export interface MountAppOptions {
 }
 
 /**
- * Opens a built app page (dist/apps/<app>/) at its window size (380x600 for
+ * Opens a built app page (dist/apps/<app>/) at its window size (an app in its
+ * own folder: its manifest's; 380x600 for
  * the Calculator, 960x640 for Notes and the Viewer) with src/lib/mock-appbridge.ts in place of the app host,
  * under the same CSP as the surfaces, and waits until the page has drawn its
  * first frame and the host has answered `app_ready`.
@@ -230,21 +236,22 @@ export async function mountApp(page: Page, app: string, opts: MountAppOptions = 
     target: "es2023",
     alias: { "@plutos/app": join(UI, "packages/app/src") },
   }).outputFiles[0]!.text;
+  const framework = FRAMEWORK_APPS.find((a) => a.command === app);
   await page.setViewportSize(
-    app === "notes" || app === "viewer"
-      ? { width: 960, height: 640 }
-      : app === "office" || app === "files" || app === "browser"
-        ? { width: 1200, height: 720 }
-        : app === "settings"
-          ? (opts.size ?? { width: 900, height: 900 })
-          : app === "clock"
-            ? (opts.size ?? { width: 560, height: 664 })
-            : app === "store"
-              ? (opts.size ?? { width: 1000, height: 680 })
-              : app === "camera"
-                ? (opts.size ?? { width: 960, height: 220 })
-                : app === "monitor"
-                  ? { width: 720, height: 600 }
+    framework
+      ? { width: framework.width, height: framework.height }
+      : app === "notes" || app === "viewer"
+        ? { width: 960, height: 640 }
+        : app === "office" || app === "files" || app === "browser"
+          ? { width: 1200, height: 720 }
+          : app === "settings"
+            ? (opts.size ?? { width: 900, height: 900 })
+            : app === "clock"
+              ? (opts.size ?? { width: 560, height: 664 })
+              : app === "store"
+                ? (opts.size ?? { width: 1000, height: 680 })
+                : app === "camera"
+                  ? (opts.size ?? { width: 960, height: 220 })
                   : { width: 380, height: 600 },
   );
   await page.addInitScript({ content: appMockScript });

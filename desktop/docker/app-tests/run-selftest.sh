@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Native self-test of run.sh (no Docker, no display): the runner must not hang
-# on a test that leaves a background process holding its output, and must kill
-# a test that overruns its deadline.
+# on a test that leaves a background process holding its output, must kill
+# a test that overruns its deadline, finds an app's own tests in its folder
+# by name, and refuses two tests of one name.
 #   desktop/docker/app-tests/run-selftest.sh
 set -euo pipefail
 
@@ -29,8 +30,13 @@ cat >"$dir/t_hang.sh" <<'T'
 echo started
 sleep 600
 T
+# An app's own test, in its folder (desktop/apps/<dir>/tests).
+mkdir -p "$dir/apps/demo/tests"
+cat >"$dir/apps/demo/tests/t_demo.sh" <<'T'
+echo "demo ok"
+T
 
-run() { PIKKO_APP_TESTS_DIR="$dir" "$HERE/run.sh" "$@" 2>&1; }
+run() { PIKKO_APP_TESTS_DIR="$dir" PIKKO_APP_TESTS_APPS="$dir/apps" "$HERE/run.sh" "$@" 2>&1; }
 assert_has() { grep -q -- "$2" <<<"$1" || { echo "FAIL: expected '$2' in:" >&2; echo "$1" >&2; exit 1; }; }
 
 start=$SECONDS
@@ -60,6 +66,19 @@ out="$(PIKKO_APP_TEST_TIMEOUT=2 run hang)" || rc=$?
 [ "$rc" -ne 0 ] || { echo "FAIL: a hung test passed" >&2; exit 1; }
 assert_has "$out" "FAIL hang"
 assert_has "$out" "TIMED OUT after 2s"
+
+# An app's own test runs by its name.
+out="$(run demo ok)" || { echo "$out" >&2; exit 1; }
+assert_has "$out" "PASS demo"
+assert_has "$out" "PASS ok"
+
+# Two tests of one name: the runner refuses to pick one.
+mkdir -p "$dir/apps/other/tests"
+cp "$dir/t_ok.sh" "$dir/apps/other/tests/t_ok.sh"
+rc=0
+out="$(run demo)" || rc=$?
+[ "$rc" -ne 0 ] || { echo "FAIL: two tests named ok were let through" >&2; exit 1; }
+assert_has "$out" "two tests are named ok"
 
 [ $((SECONDS - start)) -lt 60 ] || { echo "FAIL: the self-test was slow" >&2; exit 1; }
 echo "run.sh self-test ok"

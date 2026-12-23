@@ -552,7 +552,8 @@ jobs:
       # its fixture).
       - run: desktop/docker/ui-run.sh npm run lint
       - run: desktop/docker/ui-run.sh npm run typecheck
-      # Every spec in tests/, the apps' (calculator, notes, ...) included.
+      # Every spec in tests/, the apps' (calculator, notes, ...) included, and
+      # each app's own in its folder (desktop/apps/*/tests: the "apps" project).
       - run: desktop/docker/ui-run.sh npx playwright test
       - name: Give back the output, mark the caches used (self-hosted)
         if: always() && runner.environment == 'self-hosted'
@@ -653,7 +654,8 @@ jobs:
       # target stays 300 MB).
       - run: RIG_OUT=/src/test-artifacts/rig desktop/docker/rig-run.sh desktop/docker/session-tests/run.sh
       # Every app test (the app host, each built-in app, the Terminal and the
-      # shell wiring: title bars, hiding after two minutes, the default apps).
+      # shell wiring: title bars, hiding after two minutes, the default apps),
+      # and each app's own in its folder (desktop/apps/*/tests/t_*.sh).
       - run: RIG_OUT=/src/test-artifacts/rig-apps desktop/docker/rig-run.sh desktop/docker/app-tests/run.sh
       # What is kept for the next run: downloaded crates and compiled
       # dependencies, not the incremental state or this repository's own crates

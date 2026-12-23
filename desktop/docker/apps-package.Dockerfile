@@ -84,4 +84,6 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/ /debs/
 COPY desktop/docker/apps-package-test.sh /apps-package-test.sh
+# The apps in their own folders (their desktop entries), which the test checks too.
+COPY desktop/apps/apps.gen.sh /apps.gen.sh
 CMD ["bash", "/apps-package-test.sh"]

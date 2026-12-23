@@ -18,8 +18,10 @@
       "preact": ["./node_modules/preact"],
       "preact/*": ["./node_modules/preact/*"],
       "@plutos/app": ["./packages/app/src/index.ts"],
-      "@plutos/app/*": ["./packages/app/src/*"]
+      "@plutos/app/*": ["./packages/app/src/*"],
+      "@playwright/test": ["./node_modules/@playwright/test/index.mjs"],
+      "@axe-core/playwright": ["./node_modules/@axe-core/playwright/dist/index.mjs"]
     }
   },
-  "include": ["src", "packages", "../apps/convert/ui", "../apps/hwcheck/ui", "../browser/extension/pap"]
+  "include": ["src", "packages", "../apps/*/ui", "../browser/extension/pap"]
 }

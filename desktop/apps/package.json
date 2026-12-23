@@ -1,0 +1,5 @@
+{
+  "//": "Not a package: nothing is installed here (desktop/ui holds the packages). It makes the apps' pages and tests ES modules, as desktop/ui's are, so Playwright loads desktop/apps/*/tests/*.spec.ts as it loads desktop/ui/tests.",
+  "private": true,
+  "type": "module"
+}

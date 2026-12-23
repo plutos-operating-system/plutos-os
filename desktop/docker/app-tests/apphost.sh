@@ -32,6 +32,10 @@
 # app_title              the first window's title
 # app_procs APP          how many `pikko-app APP` processes run
 
+# The apps in their own folders: apps_gen_bus.
+# shellcheck source=../../apps/apps.gen.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../apps/apps.gen.sh"
+
 APP_BIN=""
 APP_PID=""
 APP_BUS=""
@@ -60,8 +64,10 @@ app_start() {
     files) APP_BUS=org.pikkoos.Files ;;
     viewer) APP_BUS=org.pikkoos.Viewer ;;
     office) APP_BUS=org.pikkoos.Office ;;
-    monitor) APP_BUS=org.pikkoos.Monitor ;;
-    *) echo "app_start: no app $app" >&2; return 1 ;;
+    *)
+      # An app in its own folder (desktop/apps/<dir>/app.toml).
+      APP_BUS="$(apps_gen_bus "$app")" || { echo "app_start: no app $app" >&2; return 1; }
+      ;;
   esac
   PIKKO_APP_TEST_PAGE="${APP_PAGE-testapp}" rig_spawn "$APP_BIN" "$app" "$@" >"$RIG_OUT/app-$app.log" 2>&1
   # shellcheck disable=SC2034 # for tests (rig_mem "$APP_PID")

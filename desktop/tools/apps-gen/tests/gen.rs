@@ -805,8 +805,9 @@ fn has_word(text: &str, word: &str) -> bool {
 #[test]
 fn no_hand_written_registry_names_the_pilot() {
     // The System monitor came out of these when it moved to its folder; the
-    // registry, the generated files and its folder name it now. (The page's
-    // and the rig's lists follow when its page moves.)
+    // registry, the generated files and its folder name it now. The page's
+    // build, its test harness, the rig's app helpers and the package test
+    // read the generated lists.
     let root = real_root();
     for rel in [
         "desktop/app-host/src/app.rs",
@@ -816,6 +817,10 @@ fn no_hand_written_registry_names_the_pilot() {
         "desktop/app-host/src/apps/mod.rs",
         "desktop/app-bridge/src/call.rs",
         "desktop/app-bridge/src/lib.rs",
+        "desktop/ui/build.mjs",
+        "desktop/ui/tests/harness.ts",
+        "desktop/docker/app-tests/apphost.sh",
+        "desktop/docker/apps-package-test.sh",
     ] {
         let text = read(&root, rel);
         for word in ["Monitor", "monitor"] {

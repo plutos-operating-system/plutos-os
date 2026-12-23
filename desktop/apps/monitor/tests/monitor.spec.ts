@@ -2,7 +2,7 @@
 // replies); the real host is Rust (app-host/src/apps/monitor.rs).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { appCalls, mountApp, setReply } from "./harness";
+import { appCalls, mountApp, setReply } from "../../../ui/tests/harness";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
