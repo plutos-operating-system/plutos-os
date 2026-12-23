@@ -321,3 +321,35 @@ pub(crate) fn sh(apps: &[App]) -> String {
     );
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use plutos_app::manifest::Manifest;
+
+    use super::{App, desktop_entry};
+
+    fn entry(targets: bool) -> String {
+        let manifest = Manifest::parse(&format!(
+            "id = \"org.example.Alpha\"\nname = \"Alpha\"\ncommand = \"alpha\"\n\
+             window = {{ width = 640, height = 480 }}\ncategories = [\"Utility\"]\n\
+             targets = {targets}\n"
+        ))
+        .unwrap();
+        desktop_entry(&App {
+            dir: "alpha".into(),
+            manifest,
+            owns: vec![],
+            backend: None,
+            has_page: true,
+            builtin: true,
+        })
+    }
+
+    // The generator refuses `targets = true` until the host hands launch
+    // files to the app (phase 2); this keeps the entry's side of it tested.
+    #[test]
+    fn an_app_that_takes_files_is_handed_them() {
+        assert!(entry(true).contains("\nExec=pikko-app alpha %U\n"));
+        assert!(entry(false).contains("\nExec=pikko-app alpha\n"));
+    }
+}
