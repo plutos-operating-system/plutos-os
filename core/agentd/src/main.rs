@@ -774,9 +774,16 @@ fn bind(socket: &Path) -> std::io::Result<UnixListener> {
 /// Binds with a umask that leaves no group or other access, so the socket is
 /// never even briefly wider than 0600.
 fn bind_private(socket: &Path) -> std::io::Result<UnixListener> {
+    bind_private_with(socket, |at: &Path| UnixListener::bind(at))
+}
+
+fn bind_private_with(
+    socket: &Path,
+    bind: impl FnOnce(&Path) -> std::io::Result<UnixListener>,
+) -> std::io::Result<UnixListener> {
     // SAFETY: umask only changes this process's file creation mask.
     let old = unsafe { libc::umask(0o177) };
-    let result = UnixListener::bind(socket);
+    let result = bind(socket);
     unsafe { libc::umask(old) };
     result
 }
@@ -1008,16 +1015,118 @@ mod tests {
         assert_eq!(got, vec![0u8; 64]);
     }
 
+    /// The process umask, read without changing it (Linux 4.7 and later).
+    fn process_umask() -> u32 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let line = status.lines().find(|l| l.starts_with("Umask:")).unwrap();
+        u32::from_str_radix(line["Umask:".len()..].trim(), 8).unwrap()
+    }
+
+    /// plutos-KB#66: the umask is the whole process's, so a bind that changes
+    /// it, even briefly, gives a file another thread makes at that moment the
+    /// wrong mode. The bind is run inside a seam, so "at that moment" is
+    /// certain, not a race the test might miss.
     #[tokio::test]
-    async fn the_socket_is_born_private_even_with_a_wide_open_umask() {
+    async fn binding_leaves_the_process_umask_alone() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("s.sock");
-        let before = unsafe { libc::umask(0) };
-        let listener = bind_private(&socket).unwrap();
-        let after = unsafe { libc::umask(before) };
-        assert_eq!(after, 0, "the old umask is put back");
+        let outside = process_umask();
+        let other = dir.path().join("made-by-another-thread");
+        let listener = bind_private_with(&socket, |at| {
+            assert_eq!(process_umask(), outside, "the umask is the same during the bind");
+            let made = other.clone();
+            std::thread::spawn(move || {
+                use std::os::unix::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o666)
+                    .open(&made)
+                    .unwrap();
+            })
+            .join()
+            .unwrap();
+            UnixListener::bind(at)
+        })
+        .unwrap();
+        let mode = std::fs::metadata(&other).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o666 & !outside, "another thread's file got its usual mode");
+        assert_eq!(process_umask(), outside);
+        drop(listener);
+    }
+
+    /// While the socket is being made, nobody else can reach it: it is born in
+    /// a folder only this user can enter, and the final path only appears once
+    /// the socket is 0600.
+    #[tokio::test]
+    async fn the_socket_is_unreachable_until_it_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let listener = bind_private_with(&socket, |at| {
+            assert!(!socket.exists(), "nothing is at the final path yet");
+            let nest = at.parent().unwrap();
+            assert_ne!(nest, dir.path(), "born in a folder of its own");
+            let meta = std::fs::metadata(nest).unwrap();
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(meta.permissions().mode() & 0o777, 0o700);
+            assert_eq!(meta.uid(), unsafe { libc::geteuid() });
+            UnixListener::bind(at)
+        })
+        .unwrap();
         let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
-        drop(listener);
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("s.sock")], "the folder is gone");
+        UnixStream::connect(&socket).await.unwrap();
+        let (_stream, _) = listener.accept().await.unwrap();
+    }
+
+    /// An existing socket is never replaced: a second daemon starting at the
+    /// same moment fails instead of taking over the path.
+    #[tokio::test]
+    async fn a_socket_already_there_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let _first = bind_private(&socket).unwrap();
+        assert!(bind_private(&socket).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    const WIDE_UMASK_CHILD: &str = "AGENTD_TEST_WIDE_UMASK_DIR";
+
+    /// Even under a wide-open umask the socket ends up 0600. Setting the umask
+    /// is itself process-wide, so that part runs in a child test process.
+    #[tokio::test]
+    async fn the_socket_is_private_even_with_a_wide_open_umask() {
+        if let Some(dir) = std::env::var_os(WIDE_UMASK_CHILD) {
+            let socket = PathBuf::from(dir).join("s.sock");
+            // SAFETY: umask only changes this (child) process's mask.
+            unsafe { libc::umask(0) };
+            let listener = bind_private(&socket).unwrap();
+            let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+            assert_eq!(process_umask(), 0, "the umask is put back");
+            drop(listener);
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::the_socket_is_private_even_with_a_wide_open_umask",
+                "--test-threads=1",
+            ])
+            .env(WIDE_UMASK_CHILD, dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }
