@@ -102,9 +102,7 @@ use crate::pikko::read_plan::{
     MAX_DEPTH, NODE_BUDGET, READ_TIME, paired_roots, plan, private, window_root,
 };
 use crate::pikko::windows::{CompWindow, to_listed};
-use crate::walk::{
-    AppCtx, Budget, ListedWindow, UNANSWERED_NAME, hide_unread_windows, read_roots,
-};
+use crate::walk::{AppCtx, Budget, ListedWindow, UNANSWERED_NAME, hide_unread_windows, read_roots};
 
 /// One look at what the bridge reads (Task 29): what the model would read
 /// of it (the windows, the focus and the focused window, as agentd's
