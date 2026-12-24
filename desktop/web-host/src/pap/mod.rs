@@ -75,6 +75,8 @@ mod outbox;
 pub mod wayland;
 
 pub use encode::{Layout, MERGED_ROOT};
+/// A page's site, as Plutos Browser stamps it ([`PapSurface::set_source_site`]).
+pub use pap_tree::Site;
 use encode::{Secrecy, action_pb, cut_diff, diff_parts, drop_secrets, held_cost, node_pb, status};
 pub use wayland::{DrawnView, WaylandCarrier};
 
@@ -261,6 +263,9 @@ struct Inner {
     timeout_ms: u64,
     /// Asks the host for ticks ([`PapSurface::set_wake`]).
     wake: Option<Rc<dyn Fn()>>,
+    /// Told when the surface starts or stops being observed
+    /// ([`PapSurface::on_observed`]).
+    observed_hook: Option<Rc<dyn Fn(bool)>>,
     /// The host has been asked for ticks and has not been told to stop.
     armed: bool,
 }
@@ -379,6 +384,7 @@ impl PapSurface {
             clock: Rc::new(system_ms),
             timeout_ms: DEFAULT_INVOKE_TIMEOUT_MS,
             wake: None,
+            observed_hook: None,
             armed: false,
         }));
         let queue: Rc<RefCell<VecDeque<Queued>>> = Rc::default();
@@ -489,6 +495,13 @@ impl PapSurface {
         self.inner.borrow_mut().documents = Some(Rc::new(f));
     }
 
+    /// Calls `f` when the surface starts or stops being observed, after its
+    /// pages were told, with nothing of the surface held (it may call back
+    /// in). Plutos Browser starts or stops reading its front page here.
+    pub fn on_observed(&self, f: impl Fn(bool) + 'static) {
+        self.inner.borrow_mut().observed_hook = Some(Rc::new(f));
+    }
+
     /// Whether anyone observes the tree now.
     pub fn observed(&self) -> bool {
         self.inner.borrow().observed
@@ -590,7 +603,14 @@ fn drain(inner: &Rc<RefCell<Inner>>, queue: &Rc<RefCell<VecDeque<Queued>>>) {
         };
         match q {
             Queued::Invoke(inv) => i.invoke(inv),
-            Queued::Observed(on) => i.set_observed(on),
+            Queued::Observed(on) => {
+                i.set_observed(on);
+                let hook = i.observed_hook.clone();
+                drop(i);
+                if let Some(hook) = hook {
+                    hook(on);
+                }
+            }
             Queued::Lost => i.resend(),
         }
     }

@@ -781,8 +781,12 @@ mod tests {
         ]})
     }
 
+    /// The first node of `role`; for a `Tab`, the host's (the chrome has a
+    /// tab button of its own).
     fn node_by(m: &Mirror, role: Role) -> Option<pap_tree::Node> {
-        m.iter().find(|n| n.role == role).cloned()
+        m.iter()
+            .find(|n| n.role == role && (role != Role::Tab || n.id >> 48 == 0xFFFF))
+            .cloned()
     }
 
     #[test]
@@ -863,6 +867,18 @@ mod tests {
         assert_eq!(m.root().unwrap().children.len(), 2);
         assert!(m.node((3 << 48) | 1).is_none());
         assert_eq!(m.iter().filter(|n| n.role == Role::Document).count(), 1);
+    }
+
+    #[test]
+    fn the_host_hears_when_the_surface_is_observed() {
+        let (s, rec, _) = surface(Layout::Browser { tabs: 1 });
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let h = heard.clone();
+        s.on_observed(move |on| h.borrow_mut().push(on));
+        (rec.observed.borrow().as_ref().unwrap())(true);
+        (rec.observed.borrow().as_ref().unwrap())(false);
+        assert_eq!(*heard.borrow(), [true, false]);
+        assert!(!s.observed());
     }
 
     #[test]
