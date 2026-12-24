@@ -202,7 +202,9 @@ pub enum AppCall {
     /// its `pap_open`s: 1 to 64 letters, digits, `-` and `_`. Every
     /// `pap_invoke` comes with the token of the page it was sent to, so a page
     /// that has just reloaded refuses one meant for the page before.
-    PapOpen { token: String },
+    PapOpen {
+        token: String,
+    },
     /// PAP: this page's tree is gone (Office sends it, with the tab, when it
     /// closes a tab).
     PapClose,

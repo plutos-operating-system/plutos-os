@@ -1931,7 +1931,9 @@ mod tests {
         // The id of the Save button of `source`'s page, in the surface.
         let save = |m: &Mirror, source: u16| {
             m.iter()
-                .find(|n| n.key.as_deref() == Some("save") && layout.source_of_node(n.id) == Some(source))
+                .find(|n| {
+                    n.key.as_deref() == Some("save") && layout.source_of_node(n.id) == Some(source)
+                })
                 .map(|n| n.id)
                 .unwrap()
         };

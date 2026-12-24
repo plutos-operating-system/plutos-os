@@ -1481,7 +1481,8 @@ impl Inner {
 fn page_token(t: &str) -> bool {
     !t.is_empty()
         && t.len() <= MAX_PAGE_TOKEN_BYTES
-        && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// `s` cut to at most `max` bytes, at a character boundary.
