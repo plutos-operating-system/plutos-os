@@ -134,7 +134,9 @@ fn main() {
             "cargo:warning=no {} in the UI build: no page will be read",
             outside.display()
         );
-        code.push_str("/// No page-world script in this UI build.\npub static PAP_OUTSIDE_JS: &str = \"\";\n");
+        code.push_str(
+            "/// No page-world script in this UI build.\npub static PAP_OUTSIDE_JS: &str = \"\";\n",
+        );
     }
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("assets.rs");
     fs::write(out, code).expect("write assets.rs");

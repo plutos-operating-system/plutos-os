@@ -968,7 +968,10 @@ impl Browser {
         // none.
         if matches!(
             call,
-            AppCall::PapOpen { .. } | AppCall::PapClose | AppCall::PapFrame { .. } | AppCall::PapResult { .. }
+            AppCall::PapOpen { .. }
+                | AppCall::PapClose
+                | AppCall::PapFrame { .. }
+                | AppCall::PapResult { .. }
         ) {
             return match self.pap.get() {
                 Some(p) => p.chrome_call(call),

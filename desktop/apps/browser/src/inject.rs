@@ -137,9 +137,18 @@ mod tests {
     #[test]
     fn the_expected_origin_is_the_networks() {
         let site = |s: &str| Site::from_url(s).unwrap();
-        assert_eq!(origin_of(&site("https://mail.example/inbox")), "https://mail.example");
-        assert_eq!(origin_of(&site("http://localhost:8080/")), "http://localhost:8080");
-        assert_eq!(origin_of(&site("https://bücher.de")), "https://xn--bcher-kva.de");
+        assert_eq!(
+            origin_of(&site("https://mail.example/inbox")),
+            "https://mail.example"
+        );
+        assert_eq!(
+            origin_of(&site("http://localhost:8080/")),
+            "http://localhost:8080"
+        );
+        assert_eq!(
+            origin_of(&site("https://bücher.de")),
+            "https://xn--bcher-kva.de"
+        );
         let w = wrapped("start();", &site("https://mail.example"));
         assert!(w.starts_with("(() => { const PLUTOS_PAP_SITE = \"https://mail.example\";"));
         assert!(w.ends_with("start();\n})();"));

@@ -83,20 +83,35 @@ mod tests {
 
     #[test]
     fn no_sites_reads_nothing() {
-        for s in ["https://example.com", "http://localhost:8080", "https://bücher.de"] {
+        for s in [
+            "https://example.com",
+            "http://localhost:8080",
+            "https://bücher.de",
+        ] {
             assert!(!NoSites.allows(&site(s)), "{s}");
         }
     }
 
     #[test]
     fn test_sites_are_exact_origins() {
-        let t = TestSites::parse(" https://mail.example ,http://localhost:8080,junk,,https://a.example/path");
+        let t = TestSites::parse(
+            " https://mail.example ,http://localhost:8080,junk,,https://a.example/path",
+        );
         assert!(t.allows(&site("https://mail.example/inbox")));
         assert!(t.allows(&site("http://localhost:8080/")));
         assert!(!t.allows(&site("https://example")), "not the parent");
-        assert!(!t.allows(&site("https://www.mail.example")), "not a subdomain");
-        assert!(!t.allows(&site("http://localhost:8081")), "not another port");
-        assert!(!t.allows(&site("https://a.example")), "an address is not a site");
+        assert!(
+            !t.allows(&site("https://www.mail.example")),
+            "not a subdomain"
+        );
+        assert!(
+            !t.allows(&site("http://localhost:8081")),
+            "not another port"
+        );
+        assert!(
+            !t.allows(&site("https://a.example")),
+            "an address is not a site"
+        );
     }
 
     /// A release build reads no page, even with the test variable set: the

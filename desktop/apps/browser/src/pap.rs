@@ -252,7 +252,12 @@ impl WindowPap {
 
     /// `view` is gone (its tab closed or went to sleep).
     pub fn forget(&self, view: &WebView) {
-        if self.front.borrow().as_ref().is_some_and(|f| &f.view == view) {
+        if self
+            .front
+            .borrow()
+            .as_ref()
+            .is_some_and(|f| &f.view == view)
+        {
             self.drop_front();
         }
         self.handled.borrow_mut().retain(|v| v != view);
@@ -446,7 +451,10 @@ impl WindowPap {
             FromPage::Open { token } => match s.source_open(PAGE, &token) {
                 Ok(on) => {
                     drop(s);
-                    inject::send(view, &json!({"event": "pap_observed", "data": {"on": on}}).to_string());
+                    inject::send(
+                        view,
+                        &json!({"event": "pap_observed", "data": {"on": on}}).to_string(),
+                    );
                 }
                 Err(_) => {
                     drop(s);
@@ -473,11 +481,10 @@ impl WindowPap {
         match source {
             CHROME => emit_json(&self.chrome, json),
             PAGE => {
-                let view = self
-                    .front
-                    .try_borrow()
-                    .ok()
-                    .and_then(|f| f.as_ref().and_then(|f| f.injected.as_ref().map(|i| i.view().clone())));
+                let view = self.front.try_borrow().ok().and_then(|f| {
+                    f.as_ref()
+                        .and_then(|f| f.injected.as_ref().map(|i| i.view().clone()))
+                });
                 if let Some(view) = view {
                     inject::send(&view, json);
                 }
@@ -503,7 +510,11 @@ fn scale_frame(frame: &mut PapPageFrame, zoom: f64) {
         PapPageFrame::Diff(d) => &mut d.upserts,
         _ => return,
     };
-    let z = |v: i32| (f64::from(v) * zoom).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    let z = |v: i32| {
+        (f64::from(v) * zoom)
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    };
     for b in nodes.iter_mut().filter_map(|n| n.bounds.as_mut()) {
         (b.x, b.y, b.w, b.h) = (z(b.x), z(b.y), z(b.w), z(b.h));
     }
@@ -534,11 +545,15 @@ mod tests {
         )
         .unwrap();
         scale_frame(&mut f, 1.5);
-        let PapPageFrame::Snapshot(s) = &f else { panic!() };
+        let PapPageFrame::Snapshot(s) = &f else {
+            panic!()
+        };
         let b = s.nodes[0].bounds.unwrap();
         assert_eq!((b.x, b.y, b.w, b.h), (15, 30, 150, 45));
         scale_frame(&mut f, 1.0);
-        let PapPageFrame::Snapshot(s) = &f else { panic!() };
+        let PapPageFrame::Snapshot(s) = &f else {
+            panic!()
+        };
         assert_eq!(s.nodes[0].bounds.unwrap().w, 150);
     }
 }
