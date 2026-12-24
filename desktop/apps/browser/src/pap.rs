@@ -142,7 +142,7 @@ impl WindowPap {
             let weak = Rc::downgrade(&me);
             s.set_page_sink(move |source, json| {
                 if let Some(me) = weak.upgrade() {
-                    me.to_source(source, json);
+                    me.send_to(source, json);
                 }
             });
             let weak = Rc::downgrade(&me);
@@ -414,7 +414,7 @@ impl WindowPap {
                 return;
             };
             if value.is_string() {
-                me.from_page(&v, &value.to_str());
+                me.page_message(&v, &value.to_str());
             }
         });
         self.handled.borrow_mut().push(view.clone());
@@ -422,7 +422,7 @@ impl WindowPap {
 
     /// One message from the page-world script in `view`: taken only from
     /// the front page while it is read.
-    fn from_page(&self, view: &WebView, raw: &str) {
+    fn page_message(&self, view: &WebView, raw: &str) {
         let scale = {
             let front = self.front.borrow();
             match front.as_ref() {
@@ -469,7 +469,7 @@ impl WindowPap {
     }
 
     /// An event from the surface for one of its sources.
-    fn to_source(&self, source: u16, json: &str) {
+    fn send_to(&self, source: u16, json: &str) {
         match source {
             CHROME => emit_json(&self.chrome, json),
             PAGE => {
