@@ -71,3 +71,7 @@ pub const MAX_VALUE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ACTIONS: usize = 4_096;
 /// A mirror keeps at most this many document paths.
 pub const MAX_DOCUMENTS: usize = 256;
+
+// Throwaway: a formatting diff CI must catch. Never merged.
+#[cfg(any())]
+fn   fmt_probe ( ) {   }
