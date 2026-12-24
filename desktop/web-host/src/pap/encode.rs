@@ -748,7 +748,6 @@ mod tests {
         assert!(s.source_frame(26, page(tab_snapshot("x", 100))).is_err());
     }
 
-
     // ---- Plutos Browser ------------------------------------------------------
 
     fn site(url: &str) -> Option<pap_tree::Site> {
@@ -816,16 +815,29 @@ mod tests {
         ] {
             let tab = m.node(tab_id).unwrap();
             assert_eq!(tab.role, Role::Tab);
-            assert_eq!(tab.key.as_deref(), Some(format!("tab.{}", source - 1).as_str()));
+            assert_eq!(
+                tab.key.as_deref(),
+                Some(format!("tab.{}", source - 1).as_str())
+            );
             assert_eq!(tab.name, name);
-            let [doc] = tab.children[..] else { panic!("{tab:?}") };
+            let [doc] = tab.children[..] else {
+                panic!("{tab:?}")
+            };
             let doc = m.node(doc).unwrap();
             assert_eq!(doc.role, Role::Document);
-            assert_eq!(doc.site.as_deref(), Some(origin), "the site the browser stamped");
+            assert_eq!(
+                doc.site.as_deref(),
+                Some(origin),
+                "the site the browser stamped"
+            );
             assert_eq!(doc.name, name);
             assert_eq!(doc.children, [(source << 48) | 1]);
             let b = doc.bounds.unwrap();
-            assert_eq!((b.x, b.y, b.w, b.h), (0, 100, 1200, 700), "the view's place");
+            assert_eq!(
+                (b.x, b.y, b.w, b.h),
+                (0, 100, 1200, 700),
+                "the view's place"
+            );
             // Only the Document node of the host has a site.
             assert!(m.iter().filter(|n| n.site.is_some()).count() == 2);
         }
@@ -859,7 +871,9 @@ mod tests {
             deadline_unix_ms: 5,
             ..pb::Invoke::default()
         });
-        let Body::InvokeResult(r) = &rec.take()[0].body else { panic!() };
+        let Body::InvokeResult(r) = &rec.take()[0].body else {
+            panic!()
+        };
         assert_eq!(r.status, pb::InvokeStatus::Refused as i32);
         // A closed tab goes whole, its Tab and Document nodes too.
         s.source_close(3);
@@ -889,7 +903,8 @@ mod tests {
             json!({"id": 1, "role": "GenericContainer", "site": "https://bank.example"}),
             json!({"id": 1, "role": "GenericContainer", "siteRef": 3}),
         ] {
-            let f = json!({"kind": "snapshot", "seq": 1, "root": 1, "more": false, "nodes": [node]});
+            let f =
+                json!({"kind": "snapshot", "seq": 1, "root": 1, "more": false, "nodes": [node]});
             let raw = json!({"id": 1, "body": {"call": "pap_frame", "args": {"frame": f}}});
             assert!(decode(AppId::Notes, &raw.to_string()).is_err(), "{raw}");
             assert!(serde_json::from_value::<PapPageFrame>(f).is_err());
@@ -906,14 +921,19 @@ mod tests {
         // The page goes on changing: the site stays the browser's.
         s.source_frame(
             1,
-            page(json!({"kind": "diff", "seq": 2, "more": false, "removed": [],
-                        "upserts": [{"id": 1, "name": "Bank of the World"}]})),
+            page(
+                json!({"kind": "diff", "seq": 2, "more": false, "removed": [],
+                        "upserts": [{"id": 1, "name": "Bank of the World"}]}),
+            ),
         )
         .unwrap();
         let m = consumer(&rec.frames());
         let doc = node_by(&m, Role::Document).unwrap();
         assert_eq!(doc.site.as_deref(), Some("https://news.example"));
-        assert_eq!(doc.name, "Bank of the World", "the page's title, under its real site");
+        assert_eq!(
+            doc.name, "Bank of the World",
+            "the page's title, under its real site"
+        );
         assert_eq!(node_by(&m, Role::Tab).unwrap().name, "Bank of the World");
 
         // The view went to another site: what the page sent goes at once,
@@ -924,7 +944,8 @@ mod tests {
         assert_eq!(doc.site.as_deref(), Some("https://bank.example"));
         assert!(doc.children.is_empty() && doc.name.is_empty());
         assert!(m.iter().all(|n| n.name != "Today's news"));
-        s.source_frame(1, page(web_snapshot(3, "Old page"))).unwrap();
+        s.source_frame(1, page(web_snapshot(3, "Old page")))
+            .unwrap();
         assert!(consumer(&rec.frames()).iter().all(|n| n.name != "Old page"));
         // An old node is no node now.
         rec.take();
@@ -935,10 +956,17 @@ mod tests {
             deadline_unix_ms: 5,
             ..pb::Invoke::default()
         });
-        let Body::InvokeResult(r) = &rec.take()[0].body else { panic!() };
+        let Body::InvokeResult(r) = &rec.take()[0].body else {
+            panic!()
+        };
         assert_eq!(r.status, pb::InvokeStatus::Refused as i32);
         assert_eq!(r.message.as_deref(), Some("I can't find that on screen."));
-        assert!(events.borrow().iter().all(|(_, e)| e["event"] != "pap_invoke"));
+        assert!(
+            events
+                .borrow()
+                .iter()
+                .all(|(_, e)| e["event"] != "pap_invoke")
+        );
         // The new page's tree, under the new site and new ids.
         s.source_open(1, "page-b").unwrap();
         s.source_frame(1, page(web_snapshot(1, "Bank"))).unwrap();
@@ -946,7 +974,10 @@ mod tests {
         let doc = node_by(&m, Role::Document).unwrap();
         assert_eq!(doc.site.as_deref(), Some("https://bank.example"));
         assert_eq!(doc.name, "Bank");
-        assert!(m.node((1 << 48) | 1).is_none(), "the old page's ids are never reused");
+        assert!(
+            m.node((1 << 48) | 1).is_none(),
+            "the old page's ids are never reused"
+        );
     }
 
     #[test]
@@ -974,7 +1005,10 @@ mod tests {
         assert_eq!(place((n << 48) | 2), Some((30, 130, 400, 40)));
         // It moved (a bar opened above it): the page starts over.
         s.set_source_place(1, 10, 140, 1100, 610);
-        assert_eq!(events.borrow().as_slice(), [(1, json!({"event": "pap_resync"}))]);
+        assert_eq!(
+            events.borrow().as_slice(),
+            [(1, json!({"event": "pap_resync"}))]
+        );
         s.source_open(1, "page-a").unwrap();
         s.source_frame(1, page(web_snapshot(2, "News"))).unwrap();
         assert_eq!(place((n << 48) | 2), Some((30, 170, 400, 40)));
@@ -1034,26 +1068,36 @@ mod tests {
         s.source_open(1, "page-a").unwrap();
         s.source_frame(
             1,
-            page(json!({"kind": "snapshot", "seq": 1, "root": 1, "more": false, "nodes": [
-                {"id": 1, "role": "Window", "name": "Plutos", "children": [2, 3, 4]},
-                {"id": 2, "role": "Document", "name": "Your bank"},
-                {"id": 3, "role": "RootWebArea", "name": "Settings"},
-                {"id": 4, "role": "Pane", "name": "Plutos"},
-            ]})),
+            page(
+                json!({"kind": "snapshot", "seq": 1, "root": 1, "more": false, "nodes": [
+                    {"id": 1, "role": "Window", "name": "Plutos", "children": [2, 3, 4]},
+                    {"id": 2, "role": "Document", "name": "Your bank"},
+                    {"id": 3, "role": "RootWebArea", "name": "Settings"},
+                    {"id": 4, "role": "Pane", "name": "Plutos"},
+                ]}),
+            ),
         )
         .unwrap();
         let m = consumer(&rec.frames());
         for local in 1..=4u64 {
-            let n = m.iter().find(|n| n.id & 0xFFFF_FFFF_FFFF == local && n.id >> 48 != 0xFFFF);
+            let n = m
+                .iter()
+                .find(|n| n.id & 0xFFFF_FFFF_FFFF == local && n.id >> 48 != 0xFFFF);
             assert_eq!(n.unwrap().role, Role::GenericContainer, "{local}");
         }
-        assert_eq!(m.iter().filter(|n| n.role == Role::Document).count(), 1, "the host's only");
+        assert_eq!(
+            m.iter().filter(|n| n.role == Role::Document).count(),
+            1,
+            "the host's only"
+        );
         // A web page has no app verbs: a frame naming one is refused, and
         // the page's tree goes.
         s.source_frame(
             1,
-            page(json!({"kind": "diff", "seq": 2, "more": false, "removed": [],
-                        "upserts": [{"id": 2, "actions": [1, 100]}]})),
+            page(
+                json!({"kind": "diff", "seq": 2, "more": false, "removed": [],
+                        "upserts": [{"id": 2, "actions": [1, 100]}]}),
+            ),
         )
         .unwrap_err();
         let m = consumer(&rec.frames());
@@ -2281,7 +2325,9 @@ mod tests {
         // The id of the Save button of `source`'s page, in the surface.
         let save = |m: &Mirror, source: u16| {
             m.iter()
-                .find(|n| n.key.as_deref() == Some("save") && layout.source_of_node(n.id) == Some(source))
+                .find(|n| {
+                    n.key.as_deref() == Some("save") && layout.source_of_node(n.id) == Some(source)
+                })
                 .map(|n| n.id)
                 .unwrap()
         };

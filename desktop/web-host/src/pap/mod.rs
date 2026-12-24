@@ -63,7 +63,7 @@ use pap_schema::{
     Body, Frame, HEADER_LEN, Header, MAX_PART_BYTES, MAX_STRING_BYTES, SCHEMA_VERSION, StringTable,
     decode_frame, encode_frame, pb,
 };
-use pap_tree::{Action, Mirror, Node, RectI, Role, Site, States};
+use pap_tree::{Action, Mirror, Node, RectI, Role, States};
 use pikko_app_bridge::{
     AppError, MAX_PAP_DOCUMENTS, MAX_PAP_REQUEST_ID, MAX_PAP_RESULT_MESSAGE_BYTES, PapDiffFrame,
     PapPageFrame, PapPageInvoke, PapPageNode, PapPageResult, PapParam, PapSnapshotFrame,
@@ -75,9 +75,9 @@ mod outbox;
 pub mod wayland;
 
 pub use encode::{Layout, MERGED_ROOT};
+use encode::{Secrecy, action_pb, cut_diff, diff_parts, drop_secrets, held_cost, node_pb, status};
 /// A page's site, as Plutos Browser stamps it ([`PapSurface::set_source_site`]).
 pub use pap_tree::Site;
-use encode::{Secrecy, action_pb, cut_diff, diff_parts, drop_secrets, held_cost, node_pb, status};
 pub use wayland::{DrawnView, WaylandCarrier};
 
 /// Where a surface's frames go and its invokes come from. There is one
@@ -822,20 +822,27 @@ impl Inner {
     fn frame(&mut self, source: u16, mut f: PapPageFrame) -> Result<(), String> {
         // Nothing is taken from a source that can't go on, until it opens
         // again.
-        if self.sources.get(&source).is_some_and(|s| s.phase == Phase::Broken) {
+        if self
+            .sources
+            .get(&source)
+            .is_some_and(|s| s.phase == Phase::Broken)
+        {
             return Ok(());
         }
         let origin = self.origin_of(source);
         let web = self.layout.web_page(source);
         match &mut f {
             PapPageFrame::Snapshot(s) => {
-                if web && (s.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&s.nodes)) {
+                if web && (s.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&s.nodes))
+                {
                     return Err(self.refuse(source, "a web page named an app verb"));
                 }
                 shift(&mut s.nodes, origin);
             }
             PapPageFrame::Diff(d) => {
-                if web && (d.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&d.upserts)) {
+                if web
+                    && (d.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&d.upserts))
+                {
                     return Err(self.refuse(source, "a web page named an app verb"));
                 }
                 shift(&mut d.upserts, origin);
@@ -1714,7 +1721,8 @@ impl Inner {
 fn page_token(t: &str) -> bool {
     !t.is_empty()
         && t.len() <= MAX_PAGE_TOKEN_BYTES
-        && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// `s` cut to at most `max` bytes, at a character boundary.
