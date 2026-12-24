@@ -305,7 +305,18 @@ export function setReply(page: Page, call: string, value: unknown) {
 
 /** Sends an event to an app page, as the host does (the event's JSON text). */
 export function emitApp(page: Page, event: unknown) {
-  return page.evaluate((e) => window.__pikko!.onEvent(JSON.stringify(e)), event);
+  return page.evaluate((e) => {
+    // An invoke carries the token its page (its tab's, for a tab) last
+    // opened with, as the host's do, unless the test names one.
+    const ev = e as { event?: unknown; tab?: unknown; token?: unknown };
+    if (ev.event === "pap_invoke" && !("token" in ev)) {
+      const m = window.__mockApp!;
+      const calls = m.calls as unknown as { call: string; args?: { token?: string } }[];
+      const i = calls.findLastIndex((c, at) => c.call === "pap_open" && m.tabs[at] === ev.tab);
+      ev.token = calls[i]?.args?.token ?? "";
+    }
+    window.__pikko!.onEvent(JSON.stringify(ev));
+  }, event);
 }
 
 /** The calls an app page made so far (bodies, in order). */
