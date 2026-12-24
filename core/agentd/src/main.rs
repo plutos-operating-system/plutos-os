@@ -775,7 +775,7 @@ fn bind(socket: &Path) -> std::io::Result<UnixListener> {
 /// moment: it is born in a new folder beside its path that only this user can
 /// enter, made 0600 there, and only then linked into place. The umask is
 /// never touched: it is the whole process's, so changing it around the bind
-/// gave files other threads made meanwhile the wrong mode (plutos-KB#66).
+/// gave files other threads made meanwhile the wrong mode.
 fn bind_private(socket: &Path) -> std::io::Result<UnixListener> {
     bind_private_with(socket, |at: &Path| UnixListener::bind(at))
 }
@@ -1066,7 +1066,7 @@ mod tests {
         u32::from_str_radix(line["Umask:".len()..].trim(), 8).unwrap()
     }
 
-    /// plutos-KB#66: the umask is the whole process's, so a bind that changes
+    /// The umask is the whole process's, so a bind that changes
     /// it, even briefly, gives a file another thread makes at that moment the
     /// wrong mode. The bind is run inside a seam, so "at that moment" is
     /// certain, not a race the test might miss.
@@ -1077,7 +1077,11 @@ mod tests {
         let outside = process_umask();
         let other = dir.path().join("made-by-another-thread");
         let listener = bind_private_with(&socket, |at| {
-            assert_eq!(process_umask(), outside, "the umask is the same during the bind");
+            assert_eq!(
+                process_umask(),
+                outside,
+                "the umask is the same during the bind"
+            );
             let made = other.clone();
             std::thread::spawn(move || {
                 use std::os::unix::fs::OpenOptionsExt;
@@ -1094,7 +1098,11 @@ mod tests {
         })
         .unwrap();
         let mode = std::fs::metadata(&other).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o666 & !outside, "another thread's file got its usual mode");
+        assert_eq!(
+            mode,
+            0o666 & !outside,
+            "another thread's file got its usual mode"
+        );
         assert_eq!(process_umask(), outside);
         drop(listener);
     }
@@ -1123,7 +1131,11 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(left, vec![std::ffi::OsString::from("s.sock")], "the folder is gone");
+        assert_eq!(
+            left,
+            vec![std::ffi::OsString::from("s.sock")],
+            "the folder is gone"
+        );
         UnixStream::connect(&socket).await.unwrap();
         let (_stream, _) = listener.accept().await.unwrap();
     }
