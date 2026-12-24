@@ -413,7 +413,7 @@ jobs:
       # Each is checked, and a diff in any of them fails the step (a bare loop
       # kept only the last one's exit code, so core's and desktop's were lost).
       - if: matrix.os == 'ubuntu-24.04'
-        run: tools/ci-run.sh bash -c 'bad=""; for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check || bad="$bad $w"; done; if [ -n "$bad" ]; then echo "rustfmt: run cargo fmt in:$bad" >&2; exit 1; fi'
+        run: tools/ci-run.sh bash -c 'bad=""; for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check || bad="$bad $w"; done; if [ -n "$bad" ]; then echo "rustfmt found a diff in$bad (run cargo fmt there)" >&2; exit 1; fi'
       # pikko-bridge: tests, clippy and the generated TypeScript check.
       - run: tools/ci-run.sh bash desktop/bridge/run-tests.sh
       # The rig has no git, so run-tests.sh skipped its committed-copy check there.
