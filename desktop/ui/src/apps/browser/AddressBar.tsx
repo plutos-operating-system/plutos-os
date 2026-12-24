@@ -119,6 +119,7 @@ export function AddressBar({
           class="br-input"
           role="combobox"
           aria-label="Address"
+          data-pap-key="browser.address"
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? SUGGESTIONS_ID : undefined}

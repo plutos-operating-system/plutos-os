@@ -13,6 +13,7 @@ import type { BrowserTools } from "../../gen/apps/BrowserTools";
 import type { BrowserUpdate } from "../../gen/apps/BrowserUpdate";
 import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import { type AppApi, startApp } from "@plutos/app";
+import { startPap } from "@plutos/app/frame/pap";
 import { Chrome } from "./Chrome";
 import { tabLabel } from "./Tabs";
 import "./browser.css";
@@ -83,6 +84,13 @@ function Browser({ app }: { app: AppApi }) {
     );
     return stop;
   }, []);
+
+  // The chrome's own tree (Task 45g): only an ordinary window has one. A
+  // private window and a web app's never publish theirs.
+  const papOn = state !== null && !state.private && !state.web_app;
+  useEffect(() => {
+    if (papOn) startPap();
+  }, [papOn]);
 
   // The window title follows the front tab (the host names the window by
   // its site; this is the chrome's own name for it).

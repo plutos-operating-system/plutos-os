@@ -82,7 +82,7 @@ export function Tabs({ tabs, front, webApp = false }: { tabs: TabView[]; front: 
   return (
     <div class="browser-strip">
       <div class="browser-tabs" role="tablist" aria-label="Tabs" ref={strip} onKeyDown={onStripKey}>
-        {tabs.map((t) => {
+        {tabs.map((t, i) => {
           const label = tabLabel(t);
           return (
             <button
@@ -91,6 +91,7 @@ export function Tabs({ tabs, front, webApp = false }: { tabs: TabView[]; front: 
               key={t.id}
               class="browser-tab"
               data-tab={t.id}
+              data-pap-key={`browser.tab.${i}`}
               aria-selected={t.id === front}
               aria-busy={t.loading}
               aria-keyshortcuts="Delete Control+W"
@@ -128,6 +129,7 @@ export function Tabs({ tabs, front, webApp = false }: { tabs: TabView[]; front: 
           type="button"
           class="browser-tab-new"
           aria-label="New tab"
+          data-pap-key="browser.new_tab"
           aria-keyshortcuts="Control+T"
           title="New tab"
           onClick={() => tabOp({ op: "new" })}
