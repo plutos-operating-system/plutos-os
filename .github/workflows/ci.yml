@@ -410,8 +410,10 @@ jobs:
       - run: tools/ci-run.sh cargo run --manifest-path desktop/Cargo.toml --locked -p pikko-apps-gen -- --check
       - run: tools/ci-run.sh bash -c '. desktop/apps/apps.gen.sh || exit 1; set --; for c in $APPS_GEN_CRATES; do set -- "$@" -p "$c"; done; cargo clippy --manifest-path desktop/Cargo.toml --locked -p pikko-shell-core -p pikko-apps-core -p pikko-app-bridge -p pikko-office -p pikko-ringer -p pikko-signin-core -p pikko-browser-core -p pikko-apps-gen "$@" --all-targets -- -D warnings'
       # Every workspace is rustfmt-clean (formatting only; once, on Linux).
+      # Each is checked, and a diff in any of them fails the step (a bare loop
+      # kept only the last one's exit code, so core's and desktop's were lost).
       - if: matrix.os == 'ubuntu-24.04'
-        run: tools/ci-run.sh bash -c 'for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check; done'
+        run: tools/ci-run.sh bash -c 'bad=""; for w in core desktop os; do cargo fmt --manifest-path "$w/Cargo.toml" --all --check || bad="$bad $w"; done; if [ -n "$bad" ]; then echo "rustfmt: run cargo fmt in:$bad" >&2; exit 1; fi'
       # pikko-bridge: tests, clippy and the generated TypeScript check.
       - run: tools/ci-run.sh bash desktop/bridge/run-tests.sh
       # The rig has no git, so run-tests.sh skipped its committed-copy check there.
