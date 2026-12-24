@@ -295,9 +295,7 @@ fn pap_result_decodes_and_is_bounded() {
         decode(AppId::Notes, &envelope("pap_open", json!({"token": "a1"})))
             .unwrap()
             .body,
-        AppCall::PapOpen {
-            token: "a1".into()
-        }
+        AppCall::PapOpen { token: "a1".into() }
     );
     assert!(malformed(AppId::Notes, &bare("pap_open")));
     assert_eq!(
