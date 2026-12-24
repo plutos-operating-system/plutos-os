@@ -36,7 +36,7 @@ pub use node::{
     TextInfo, UndoKind,
 };
 pub use outline::{
-    ChildrenRead, Change, DEFAULT_MAX_CHILDREN, DEFAULT_MAX_LINES, Refs, Shape, compact_outline,
+    Change, ChildrenRead, DEFAULT_MAX_CHILDREN, DEFAULT_MAX_LINES, Refs, Shape, compact_outline,
     compact_outline_finding, is_element_id, outline_children, outline_diff, outline_line,
 };
 pub use risk::{

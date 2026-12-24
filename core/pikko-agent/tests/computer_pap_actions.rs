@@ -1887,14 +1887,23 @@ fn long_list() -> Mirror {
 #[tokio::test]
 async fn read_children_reads_on_past_the_outline_cap() {
     assert_eq!(
-        parse_action(READ_CHILDREN, &json!({ "node": "[list]", "from": 1872, "len": 2 })),
+        parse_action(
+            READ_CHILDREN,
+            &json!({ "node": "[list]", "from": 1872, "len": 2 })
+        ),
         Ok(ComputerAction::ReadChildren {
             node: "[list]".into(),
             from: 1872,
             len: 2,
         })
     );
-    assert!(parse_action(READ_CHILDREN, &json!({ "node": "[list]", "from": -1, "len": 2 })).is_err());
+    assert!(
+        parse_action(
+            READ_CHILDREN,
+            &json!({ "node": "[list]", "from": -1, "len": 2 })
+        )
+        .is_err()
+    );
     let names: Vec<String> = text_loop_tool_schemas()
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap().to_string())
@@ -1944,8 +1953,14 @@ async fn read_children_reads_on_past_the_outline_cap() {
     let lines: Vec<&str> = fenced(read[0]).lines().collect();
     assert_eq!(lines.len(), 4, "{lines:?}");
     assert_eq!(lines[0], "… 1872 more rows in [list]");
-    assert!(lines[1].ends_with("list item \"Message 1873\""), "{lines:?}");
-    assert!(lines[2].ends_with("list item \"Message 1874\""), "{lines:?}");
+    assert!(
+        lines[1].ends_with("list item \"Message 1873\""),
+        "{lines:?}"
+    );
+    assert!(
+        lines[2].ends_with("list item \"Message 1874\""),
+        "{lines:?}"
+    );
     assert_eq!(lines[3], "… 126 more rows in [list]");
 }
 
@@ -1959,7 +1974,10 @@ async fn read_children_is_judged_as_reading() {
         from: 40,
         len: 40,
     };
-    assert_eq!(judge_pap(&read, &m, &refs, &NeverShow::default()), Verdict::Allow);
+    assert_eq!(
+        judge_pap(&read, &m, &refs, &NeverShow::default()),
+        Verdict::Allow
+    );
     let mut p = Policy::defaults();
     p.set("screen.read", Tier::AsksFirst).unwrap();
     assert_eq!(
@@ -1970,7 +1988,10 @@ async fn read_children_is_judged_as_reading() {
     );
     // A window the student never shows is never read.
     let ns = NeverShow::from_toml("bundle_ids = [\"org.pikkoos.CcPractice\"]").unwrap();
-    assert!(matches!(judge_pap(&read, &m, &refs, &ns), Verdict::Reject { .. }));
+    assert!(matches!(
+        judge_pap(&read, &m, &refs, &ns),
+        Verdict::Reject { .. }
+    ));
     // Nor is a hidden list.
     let hidden = tree_with(|nodes| {
         nodes.iter_mut().find(|n| n.id == 14).unwrap().states |= States::HIDDEN;

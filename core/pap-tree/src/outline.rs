@@ -464,7 +464,15 @@ pub fn outline_children(
     start.reverse();
     let mut out = Budget::new(cap(shape.max_lines));
     // The parent is never walked into again from below.
-    walk_outline(m, shape, refs, &[], start, HashSet::from([parent]), &mut out);
+    walk_outline(
+        m,
+        shape,
+        refs,
+        &[],
+        start,
+        HashSet::from([parent]),
+        &mut out,
+    );
     Some(ChildrenRead {
         text: out.finish(),
         total,

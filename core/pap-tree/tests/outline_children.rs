@@ -38,7 +38,11 @@ fn orders_with(edit: impl FnOnce(&mut Vec<Node>)) -> Mirror {
             children: vec![20_000 + i, 30_000 + i],
             ..node(10_000 + i, Role::Row, "")
         });
-        nodes.push(node(20_000 + i, Role::CheckBox, &format!("Order {}", i + 1)));
+        nodes.push(node(
+            20_000 + i,
+            Role::CheckBox,
+            &format!("Order {}", i + 1),
+        ));
         nodes.push(node(30_000 + i, Role::Cell, "Asha R."));
     }
     edit(&mut nodes);
@@ -71,7 +75,11 @@ fn a_row_past_the_cap_is_read_from_the_elision_line() {
     assert_eq!(lines[0], "… 1872 more rows in [#2]", "{}", read.text);
     assert!(lines[1].contains("row"), "{}", read.text);
     assert_eq!(orders_in(&read.text), vec!["Order 1873"]);
-    assert!(lines[2].contains("check box \"Order 1873\""), "{}", read.text);
+    assert!(
+        lines[2].contains("check box \"Order 1873\""),
+        "{}",
+        read.text
+    );
     assert!(lines[3].contains("\"Asha R.\""), "{}", read.text);
     assert_eq!(lines[4], "… 127 more rows in [#2]");
     assert_eq!(lines.len(), 5);
@@ -111,8 +119,15 @@ fn past_the_end_reads_nothing_and_says_so() {
     assert_eq!(read.text, "… 2000 more rows in [#2]");
     let read = outline_children(&m, &Shape::default(), &refs, 2, 1990, 40).unwrap();
     assert_eq!(read.read, 10);
-    assert_eq!(orders_in(&read.text).last().map(String::as_str), Some("Order 2000"));
-    assert!(!read.text.lines().last().unwrap().starts_with('…'), "{}", read.text);
+    assert_eq!(
+        orders_in(&read.text).last().map(String::as_str),
+        Some("Order 2000")
+    );
+    assert!(
+        !read.text.lines().last().unwrap().starts_with('…'),
+        "{}",
+        read.text
+    );
 }
 
 #[test]
@@ -123,7 +138,10 @@ fn the_line_budget_still_holds() {
     let lines: Vec<&str> = read.text.lines().collect();
     assert_eq!(lines.len(), DEFAULT_MAX_LINES as usize + 1);
     let last = lines[lines.len() - 1];
-    assert!(last.starts_with("… ") && last.ends_with(" more not shown"), "{last}");
+    assert!(
+        last.starts_with("… ") && last.ends_with(" more not shown"),
+        "{last}"
+    );
 }
 
 #[test]
@@ -133,13 +151,19 @@ fn nothing_hidden_is_read() {
         nodes[1].states |= States::HIDDEN;
     });
     let refs = Refs::new(&m);
-    assert_eq!(outline_children(&m, &Shape::default(), &refs, 2, 0, 40), None);
+    assert_eq!(
+        outline_children(&m, &Shape::default(), &refs, 2, 0, 40),
+        None
+    );
     // Under a hidden window, the same.
     let m = orders_with(|nodes| {
         nodes[0].states |= States::HIDDEN;
     });
     let refs = Refs::new(&m);
-    assert_eq!(outline_children(&m, &Shape::default(), &refs, 2, 0, 40), None);
+    assert_eq!(
+        outline_children(&m, &Shape::default(), &refs, 2, 0, 40),
+        None
+    );
     // A hidden row shows its own line, as in the outline, but nothing under it.
     let m = orders_with(|nodes| {
         let row = nodes.iter_mut().find(|n| n.id == 10_000 + 1872).unwrap();
@@ -148,13 +172,19 @@ fn nothing_hidden_is_read() {
     let read = outline_children(&m, &Shape::default(), &Refs::new(&m), 2, 1872, 1).unwrap();
     assert!(orders_in(&read.text).is_empty(), "{}", read.text);
     // Not in the tree.
-    assert_eq!(outline_children(&m, &Shape::default(), &refs, 99, 0, 40), None);
+    assert_eq!(
+        outline_children(&m, &Shape::default(), &refs, 99, 0, 40),
+        None
+    );
 }
 
 #[test]
 fn viewport_only_counts_and_reads_only_rows_on_screen() {
     let m = orders_with(|nodes| {
-        for n in nodes.iter_mut().filter(|n| n.role == Role::Row && n.id >= 10_100) {
+        for n in nodes
+            .iter_mut()
+            .filter(|n| n.role == Role::Row && n.id >= 10_100)
+        {
             n.states |= States::OFFSCREEN;
         }
     });
@@ -165,5 +195,8 @@ fn viewport_only_counts_and_reads_only_rows_on_screen() {
     let refs = Refs::new(&m);
     let read = outline_children(&m, &shape, &refs, 2, 90, 40).unwrap();
     assert_eq!((read.total, read.read), (100, 10));
-    assert_eq!(orders_in(&read.text).last().map(String::as_str), Some("Order 100"));
+    assert_eq!(
+        orders_in(&read.text).last().map(String::as_str),
+        Some("Order 100")
+    );
 }
