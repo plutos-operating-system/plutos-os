@@ -34,6 +34,23 @@
 //!   `pap_open`, carries the old page's token: the new page, whose node may
 //!   have the same id, refuses it.
 //!
+//! Plutos Browser ([`PapSurface::for_browser`]) puts its chrome and its
+//! tabs' pages in one surface. A page is someone else's, and the browser,
+//! not the page, says where it is:
+//!
+//! - its site is the one the browser stamps from its own view
+//!   ([`PapSurface::set_source_site`]) on the host's `Document` node above
+//!   the page's tree. A page frame can't name one: the contract has no field
+//!   for it, and a frame with one doesn't decode. When the stamp changes,
+//!   the tree the page sent goes: it was another site's;
+//! - its places are its view's, which the browser gives
+//!   ([`PapSurface::set_source_place`]): they are moved into the window's;
+//! - a tab the browser doesn't read (its site isn't allowed, or not yet
+//!   decided) is one `Document` node with its site, no name and nothing
+//!   under it;
+//! - nothing in a page is a window, a desktop, a document or a pane of its
+//!   own (it is a container), and a page frame with an app verb is refused.
+//!
 //! Seqs (F12): the page numbers its frames; the surface numbers its own,
 //! keeps page seq -> surface seq for recent frames, and translates an
 //! invoke result's `resultSeq`.
@@ -46,7 +63,7 @@ use pap_schema::{
     Body, Frame, HEADER_LEN, Header, MAX_PART_BYTES, MAX_STRING_BYTES, SCHEMA_VERSION, StringTable,
     decode_frame, encode_frame, pb,
 };
-use pap_tree::{Action, Mirror, Node, Role, States};
+use pap_tree::{Action, Mirror, Node, RectI, Role, Site, States};
 use pikko_app_bridge::{
     AppError, MAX_PAP_DOCUMENTS, MAX_PAP_REQUEST_ID, MAX_PAP_RESULT_MESSAGE_BYTES, PapDiffFrame,
     PapPageFrame, PapPageInvoke, PapPageNode, PapPageResult, PapParam, PapSnapshotFrame,
@@ -59,7 +76,7 @@ pub mod wayland;
 
 pub use encode::{Layout, MERGED_ROOT};
 use encode::{Secrecy, action_pb, cut_diff, diff_parts, drop_secrets, held_cost, node_pb, status};
-pub use wayland::WaylandCarrier;
+pub use wayland::{DrawnView, WaylandCarrier};
 
 /// Where a surface's frames go and its invokes come from. There is one
 /// carrier per surface, so frames carry no surface tag.
@@ -158,6 +175,14 @@ enum Phase {
     Broken,
 }
 
+/// What Plutos Browser says of one of its tabs: the site its view shows
+/// and where the view is in the window.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Stamp {
+    site: Option<Site>,
+    place: (i32, i32, i32, i32),
+}
+
 /// A snapshot sequence being put together, with its own string table and
 /// seqs, in a mirror that checks it as the helper would.
 struct Scratch {
@@ -213,6 +238,9 @@ struct Inner {
     /// The seq of the last frame sent (the next one's base).
     last_sent: u64,
     sources: BTreeMap<u16, Source>,
+    /// Plutos Browser's tabs, by source: from the first
+    /// [`PapSurface::set_source_site`] until the source closes.
+    stamps: BTreeMap<u16, Stamp>,
     /// How many of its numbers each source has used up (see
     /// [`Layout::number`]). Kept when a source closes.
     generations: BTreeMap<u16, u32>,
@@ -320,6 +348,14 @@ impl PapSurface {
         PapSurface::with_layout(app_id, carrier, Layout::Tabs { tabs })
     }
 
+    /// Plutos Browser's surface: the chrome (source 0) and up to `tabs`
+    /// pages (sources 1..=tabs), each under a `Tab` node and a `Document`
+    /// node with the site the browser stamps
+    /// ([`set_source_site`](Self::set_source_site)).
+    pub fn for_browser(app_id: &str, carrier: Rc<dyn Carrier>, tabs: u8) -> PapSurface {
+        PapSurface::with_layout(app_id, carrier, Layout::Browser { tabs })
+    }
+
     fn with_layout(app_id: &str, carrier: Rc<dyn Carrier>, layout: Layout) -> PapSurface {
         let inner = Rc::new(RefCell::new(Inner {
             app_id: app_id.to_owned(),
@@ -331,6 +367,7 @@ impl PapSurface {
             next_seq: 1,
             last_sent: 0,
             sources: BTreeMap::new(),
+            stamps: BTreeMap::new(),
             generations: BTreeMap::new(),
             observed: false,
             busy: false,
@@ -426,6 +463,24 @@ impl PapSurface {
     /// tree is out, its page starts over.
     pub fn set_origin(&self, origin: (i32, i32)) {
         self.run(|i| i.set_origin(origin));
+    }
+
+    /// Plutos Browser: tab `source` shows a page of `site` (None: an address
+    /// with no site, such as `about:blank`), as the browser's own view says.
+    /// The tab is in the tree from now on, as a `Document` node with that
+    /// site, until the source closes. When the site changes, what the page
+    /// had sent goes (it was another site's) and nothing more is taken from
+    /// it until a page opens there again.
+    pub fn set_source_site(&self, source: u16, site: Option<Site>) {
+        self.run(|i| i.set_site(source, site));
+    }
+
+    /// Plutos Browser: where tab `source`'s view is in the window, in
+    /// window points. Its page gives its places from its own corner: this
+    /// is added to each. When the corner moves while a tree is out, the page
+    /// starts over.
+    pub fn set_source_place(&self, source: u16, x: i32, y: i32, w: i32, h: i32) {
+        self.run(|i| i.set_place(source, (x, y, w, h)));
     }
 
     /// How a page's document tokens become paths. Without one, or for a
@@ -654,6 +709,80 @@ impl Inner {
         }
     }
 
+    fn set_site(&mut self, source: u16, site: Option<Site>) {
+        if !self.layout.web_page(source) || self.check_source(source).is_err() {
+            return;
+        }
+        let was = self.stamps.get(&source).cloned();
+        if was.as_ref().is_some_and(|w| w.site == site) {
+            return;
+        }
+        let place = was.as_ref().map_or((0, 0, 0, 0), |w| w.place);
+        self.stamps.insert(source, Stamp { site, place });
+        let begun = self.sources.get(&source).is_some_and(|s| {
+            s.root.is_some() || matches!(s.phase, Phase::InSnapshot | Phase::Live)
+        });
+        if was.is_some() && begun {
+            // Another site's page: what it sent never shows under this one,
+            // and nothing more of it is taken.
+            self.drop_page(source, "its tab went to another site");
+        } else if let Err(e) = self.rebuild(Change::Keep) {
+            eprintln!("pap: {} could not add a tab: {e}", self.app_id);
+        }
+    }
+
+    fn set_place(&mut self, source: u16, place: (i32, i32, i32, i32)) {
+        if !self.layout.web_page(source) || self.check_source(source).is_err() {
+            return;
+        }
+        let Some(stamp) = self.stamps.get_mut(&source) else {
+            return;
+        };
+        if stamp.place == place {
+            return;
+        }
+        let moved = (stamp.place.0, stamp.place.1) != (place.0, place.1);
+        stamp.place = place;
+        let begun = self
+            .sources
+            .get(&source)
+            .is_some_and(|s| matches!(s.phase, Phase::InSnapshot | Phase::Live));
+        if moved && begun {
+            self.start_over(source);
+        }
+        // The Document node's bounds are the view's.
+        if let Err(e) = self.rebuild(Change::Keep) {
+            eprintln!("pap: {} could not move a tab: {e}", self.app_id);
+        }
+    }
+
+    /// What a page sent goes, and nothing more of it is taken until a page
+    /// opens there again: its unanswered invokes are forgotten, and the next
+    /// page there gets ids none before it had.
+    fn drop_page(&mut self, source: u16, why: &str) {
+        self.outstanding.retain(|o| o.source != source);
+        let had_tree = self.sources.get(&source).is_some_and(|s| s.root.is_some());
+        self.renumber(source);
+        self.break_source(source, why);
+        // With no tree out `break_source` sends nothing: the tab's
+        // `Document` node shows the new stamp all the same.
+        if !had_tree && let Err(e) = self.rebuild(Change::Keep) {
+            eprintln!("pap: {} could not show a tab: {e}", self.app_id);
+        }
+    }
+
+    /// Where `source`'s page starts in the surface: the window's own top
+    /// ([`PapSurface::set_origin`]), and a Browser tab's view on top of it.
+    fn origin_of(&self, source: u16) -> (i32, i32) {
+        match self.stamps.get(&source) {
+            Some(s) => (
+                self.origin.0.saturating_add(s.place.0),
+                self.origin.1.saturating_add(s.place.1),
+            ),
+            None => self.origin,
+        }
+    }
+
     /// Drops what `source` has begun and asks its page for a fresh tree.
     fn start_over(&mut self, source: u16) {
         let src = self.source_mut(source);
@@ -671,10 +800,34 @@ impl Inner {
     /// Takes one page frame. An error refuses it: the source is then broken
     /// until it opens again, and nothing of the frame was sent.
     fn frame(&mut self, source: u16, mut f: PapPageFrame) -> Result<(), String> {
+        // Nothing is taken from a source that can't go on, until it opens
+        // again.
+        if self.sources.get(&source).is_some_and(|s| s.phase == Phase::Broken) {
+            return Ok(());
+        }
+        let origin = self.origin_of(source);
+        let web = self.layout.web_page(source);
         match &mut f {
-            PapPageFrame::Snapshot(s) => shift(&mut s.nodes, self.origin),
-            PapPageFrame::Diff(d) => shift(&mut d.upserts, self.origin),
+            PapPageFrame::Snapshot(s) => {
+                if web && (s.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&s.nodes)) {
+                    return Err(self.refuse(source, "a web page named an app verb"));
+                }
+                shift(&mut s.nodes, origin);
+            }
+            PapPageFrame::Diff(d) => {
+                if web && (d.actions.as_ref().is_some_and(|a| !a.is_empty()) || app_verbs(&d.upserts)) {
+                    return Err(self.refuse(source, "a web page named an app verb"));
+                }
+                shift(&mut d.upserts, origin);
+            }
             _ => {}
+        }
+        if web {
+            match &mut f {
+                PapPageFrame::Snapshot(s) => plain_roles(&mut s.nodes),
+                PapPageFrame::Diff(d) => plain_roles(&mut d.upserts),
+                _ => {}
+            }
         }
         let src = self.sources.entry(source).or_default();
         let seq = f.seq();
@@ -740,6 +893,13 @@ impl Inner {
         result
     }
 
+    /// Refuses a frame of `source` before it is looked at: the source is
+    /// broken as for any refused frame. Returns `why`.
+    fn refuse(&mut self, source: u16, why: &str) -> String {
+        self.break_source(source, why);
+        why.to_owned()
+    }
+
     /// `source` can't go on (a frame refused, a change never finished, no
     /// number left for its page): nothing more is taken from it until it
     /// opens again, and its tree goes, so that none of its old places can be
@@ -769,7 +929,7 @@ impl Inner {
     /// whether the app is busy (that frame may be the lost one). A page whose
     /// tree isn't out yet sends it itself.
     fn resend(&mut self) {
-        if self.sources.values().all(|s| s.root.is_none()) {
+        if self.sources.values().all(|s| s.root.is_none()) && self.stamps.is_empty() {
             return;
         }
         let busy = Body::Settle(pb::Settle {
@@ -940,6 +1100,50 @@ impl Inner {
                 nodes.push(top);
                 MERGED_ROOT
             }
+            Layout::Browser { .. } => {
+                let mut children = Vec::new();
+                if let Some(r) = live(&self.sources, 0) {
+                    children.push(r);
+                }
+                for (&s, stamp) in &self.stamps {
+                    let root = live(&self.sources, s);
+                    let number = match root.and_then(|r| layout.number_of_node(r)) {
+                        Some(n) => n,
+                        None => match self.number(s) {
+                            Ok(n) => n,
+                            // No ids left: the tab can't be shown at all.
+                            Err(_) => continue,
+                        },
+                    };
+                    let page = root.and_then(|r| nodes.iter().find(|n| n.id == r));
+                    let mut doc = Node::new(layout.document_node(number), Role::Document);
+                    doc.site = stamp.site.as_ref().map(|x| x.as_str().to_owned());
+                    let (x, y, w, h) = stamp.place;
+                    doc.bounds = (w > 0 && h > 0).then_some(RectI {
+                        x: x.saturating_add(self.origin.0),
+                        y: y.saturating_add(self.origin.1),
+                        w,
+                        h,
+                    });
+                    let mut tab = Node::new(layout.tab_node(number), Role::Tab);
+                    tab.key = Some(format!("tab.{}", s - 1));
+                    tab.states = States::ENABLED;
+                    if let Some(page) = page {
+                        doc.name = page.name.clone();
+                        tab.name = page.name.clone();
+                        tab.states = tab_states(page.states);
+                        doc.children = vec![page.id];
+                    }
+                    tab.children = vec![doc.id];
+                    children.push(tab.id);
+                    nodes.push(doc);
+                    nodes.push(tab);
+                }
+                let mut top = Node::new(MERGED_ROOT, Role::GenericContainer);
+                top.children = children;
+                nodes.push(top);
+                MERGED_ROOT
+            }
         };
         let mut documents: Vec<String> = Vec::new();
         for (&s, src) in &self.sources {
@@ -1032,7 +1236,7 @@ impl Inner {
         // The source's root, whose name, app verbs and showing its Tab node
         // repeats (Office).
         let tab = match layout {
-            Layout::Tabs { .. } if source > 0 => self
+            Layout::Tabs { .. } | Layout::Browser { .. } if source > 0 => self
                 .sources
                 .get(&source)
                 .and_then(|s| s.root)
@@ -1069,6 +1273,14 @@ impl Inner {
                         });
                     }
                 }
+            }
+            // A Browser tab's `Document` node is named as its page.
+            if layout.web_page(source) && tab_change.name_ref.is_some() {
+                parts.upserts.push(pb::Node {
+                    id: layout.document_node(number),
+                    name_ref: tab_change.name_ref,
+                    ..pb::Node::default()
+                });
             }
             if tab_change.name_ref.is_some()
                 || tab_change.states.is_some()
@@ -1222,7 +1434,8 @@ impl Inner {
         self.outstanding.retain(|o| o.source != source);
         self.fail_waiting(source);
         let had_tree = self.sources.get(&source).is_some_and(|s| s.root.is_some());
-        if had_tree
+        let stamped = self.stamps.remove(&source).is_some();
+        if (had_tree || stamped)
             && self.layout.merged()
             && let Err(e) = self.rebuild(Change::Drop(source))
         {
@@ -1513,6 +1726,30 @@ fn shift(nodes: &mut [PapPageNode], by: (i32, i32)) {
         let (x, w) = cut(b.x, b.w, by.0);
         let (y, h) = cut(b.y, b.h, by.1);
         (b.x, b.y, b.w, b.h) = (x, y, w, h);
+    }
+}
+
+/// Whether any of `nodes` lists an app verb (a web page may have none).
+fn app_verbs(nodes: &[PapPageNode]) -> bool {
+    nodes
+        .iter()
+        .filter_map(|n| n.actions.as_ref())
+        .flatten()
+        .any(|&a| a >= pap_page::FIRST_APP_VERB)
+}
+
+/// Inside a web page nothing is a window, a desktop, a document, a page or
+/// a pane of its own: a page can't pass a part of itself off as one (the
+/// host's `Document` node above it is the page).
+fn plain_roles(nodes: &mut [PapPageNode]) {
+    use pap_page::PapRole as R;
+    for n in nodes {
+        if matches!(
+            n.role,
+            Some(R::Window | R::Desktop | R::RootWebArea | R::Document | R::Pane | R::Tab)
+        ) {
+            n.role = Some(R::GenericContainer);
+        }
     }
 }
 
