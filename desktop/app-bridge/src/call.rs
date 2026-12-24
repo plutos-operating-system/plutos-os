@@ -198,7 +198,11 @@ pub enum AppCall {
     /// refused a frame). The host forgets what it had from this page, and the
     /// reply is `{"on": bool}`: whether anyone observes the tree now. Every
     /// app may use the `Pap` calls but the hardware check and Convert.
-    PapOpen,
+    /// `token` is the page's own, made when it loaded and the same in each of
+    /// its `pap_open`s: 1 to 64 letters, digits, `-` and `_`. Every
+    /// `pap_invoke` comes with the token of the page it was sent to, so a page
+    /// that has just reloaded refuses one meant for the page before.
+    PapOpen { token: String },
     /// PAP: this page's tree is gone (Office sends it, with the tab, when it
     /// closes a tab).
     PapClose,
@@ -2223,7 +2227,7 @@ impl AppCall {
             | AppCall::AppRequestClose
             | AppCall::AppSaveState { .. }
             | AppCall::AppSetTab { .. } => AppNs::App,
-            AppCall::PapOpen
+            AppCall::PapOpen { .. }
             | AppCall::PapClose
             | AppCall::PapFrame { .. }
             | AppCall::PapResult { .. } => AppNs::Pap,

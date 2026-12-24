@@ -254,11 +254,12 @@ mod tests {
     use pap_schema::{Body, Frame, MAX_PART_BYTES, decode_frame, pb};
     use pap_tree::{Mirror, Role, States};
     use pikko_app_bridge::{
-        AppCall, AppError, AppId, PapInvokeStatus, PapPageFrame, PapPageResult, decode,
+        AppCall, AppError, AppId, PapHostEvent, PapInvokeStatus, PapPageFrame, PapPageResult,
+        decode,
     };
     use serde_json::{Value, json};
 
-    use super::super::{Carrier, PapSurface};
+    use super::super::{Carrier, MAX_PAGE_TOKEN_BYTES, PapSurface};
     use super::*;
 
     type Hook<T> = RefCell<Option<Box<dyn Fn(T)>>>;
@@ -725,6 +726,7 @@ mod tests {
     #[test]
     fn invoke_reaches_page_as_host_event() {
         let (mut s, rec, events) = surface(Layout::Single);
+        s.source_open(0, "Page-1_a").unwrap();
         s.page_frame(page(save_snapshot(1))).unwrap();
         for deadline in [1_765_000_000_123, u64::MAX] {
             rec.invoke(pb::Invoke {
@@ -761,7 +763,7 @@ mod tests {
                     "params": {"all": true, "file": "tok", "n": 2.5, "text": "hi"},
                     "changeId": "1b4e28ba-2fa1-11d2-883f-0016d3cca427",
                     "deadlineUnixMs": deadline.to_string(),
-                }})
+                }, "token": "Page-1_a"})
             );
         }
         // An invoke the page can't take is answered by the host and never
@@ -817,8 +819,8 @@ mod tests {
     #[test]
     fn observed_reaches_every_open_page() {
         let (mut s, rec, events) = surface(Layout::Tabs { tabs: 4 });
-        assert!(!s.source_open(0).unwrap());
-        assert!(!s.source_open(3).unwrap());
+        assert!(!s.source_open(0, "page").unwrap());
+        assert!(!s.source_open(3, "page").unwrap());
         (rec.observed.borrow().as_ref().unwrap())(true);
         let got: Vec<(u16, Value)> = events.borrow().clone();
         assert_eq!(
@@ -828,8 +830,8 @@ mod tests {
                 (3, json!({"event": "pap_observed", "data": {"on": true}})),
             ]
         );
-        assert!(s.source_open(1).unwrap());
-        assert!(s.source_open(5).is_err());
+        assert!(s.source_open(1, "page").unwrap());
+        assert!(s.source_open(5, "page").is_err());
     }
 
     #[test]
@@ -911,7 +913,7 @@ mod tests {
         // and verbs from the start: files opened and closed, and a page that
         // loads again in its tab (it opens with no close before).
         for closed in [true, true, false, true] {
-            s.source_open(1).unwrap();
+            s.source_open(1, "page").unwrap();
             s.source_frame(
                 1,
                 page(verb_snapshot("Marks", &[(100, "sheet.insert_row")])),
@@ -1277,7 +1279,7 @@ mod tests {
         s.source_frame(2, page(tab_snapshot("Marks", 100))).unwrap();
         let mut opened = 0;
         // Each a new page there (its seqs from 1 again).
-        while s.source_open(1).is_ok()
+        while s.source_open(1, "page").is_ok()
             && s.source_frame(1, page(tab_snapshot("Essay", 100))).is_ok()
         {
             opened += 1;
@@ -1292,7 +1294,7 @@ mod tests {
             .collect();
         assert_eq!(tabs, ["tab.1"]);
         // It stays refused, and quiet.
-        assert!(s.source_open(1).is_err());
+        assert!(s.source_open(1, "page").is_err());
         s.source_frame(1, page(tab_snapshot("Essay", 100))).unwrap();
         assert!(rec.take().is_empty());
     }
@@ -1900,6 +1902,78 @@ mod tests {
             s.page_frame(snapshot(3)).unwrap();
             assert_eq!(save(&consumer(&rec.frames())), old_save);
         }
+    }
+
+    /// Each page load opens with its own token, and every invoke goes to the
+    /// page with the token its source last opened with. An invoke sent just
+    /// before a reload, before the host has the new page's `pap_open`, still
+    /// names the page before: the new page, whose node may have the same id,
+    /// refuses it (packages/app/src/appbridge.ts).
+    #[test]
+    fn an_invoke_carries_the_token_of_the_page_it_was_sent_to() {
+        let layout = Layout::Tabs { tabs: 2 };
+        let (mut s, rec, events) = surface(layout);
+        let ask = |id: u64, node: u64| {
+            let before = events.borrow().len();
+            rec.invoke(pb::Invoke {
+                request_id: id,
+                node: Some(node),
+                action: 1,
+                deadline_unix_ms: 9,
+                ..pb::Invoke::default()
+            });
+            let got = events.borrow();
+            assert_eq!(got.len(), before + 1, "invoke {id} never reached a page");
+            let (source, ev) = got.last().cloned().unwrap();
+            assert_eq!(ev["data"]["requestId"], id);
+            (source, ev["token"].as_str().unwrap().to_owned())
+        };
+        // The id of the Save button of `source`'s page, in the surface.
+        let save = |m: &Mirror, source: u16| {
+            m.iter()
+                .find(|n| n.key.as_deref() == Some("save") && layout.source_of_node(n.id) == Some(source))
+                .map(|n| n.id)
+                .unwrap()
+        };
+        s.source_open(0, "first").unwrap();
+        s.page_frame(page(save_snapshot(1))).unwrap();
+        let old = save(&consumer(&rec.frames()), 0);
+        assert_eq!(ask(1, old), (0, "first".to_owned()));
+
+        // The page reloads. Until the host has its pap_open, an invoke goes
+        // out as before, with the old page's token.
+        assert_eq!(ask(2, old), (0, "first".to_owned()));
+        // Its pap_open: from now on, its own token.
+        s.source_open(0, "second").unwrap();
+        s.page_frame(page(save_snapshot(1))).unwrap();
+        let new = save(&consumer(&rec.frames()), 0);
+        assert_eq!(ask(3, new), (0, "second".to_owned()));
+        // Opening again (refused, observed again) with the same token.
+        s.source_open(0, "second").unwrap();
+        s.page_frame(page(save_snapshot(2))).unwrap();
+        assert_eq!(ask(4, new), (0, "second".to_owned()));
+
+        // A tab's page has its own.
+        s.source_open(1, "tab-one").unwrap();
+        s.source_frame(1, page(tab_snapshot("Essay", 100))).unwrap();
+        let tab = save(&consumer(&rec.frames()), 1);
+        assert_eq!(ask(5, tab), (1, "tab-one".to_owned()));
+        assert_eq!(ask(6, new), (0, "second".to_owned()));
+
+        // A token that isn't one is refused and changes nothing.
+        let long = "x".repeat(MAX_PAGE_TOKEN_BYTES + 1);
+        for bad in ["", "two words", "naïve", "a\n", long.as_str()] {
+            assert!(s.source_open(0, bad).is_err(), "{bad:?}");
+        }
+        assert!(s.source_open(0, &"x".repeat(MAX_PAGE_TOKEN_BYTES)).is_ok());
+
+        // Every host of pages still reads the event as an invoke (the
+        // shell's does).
+        let (_, ev) = events.borrow().last().cloned().unwrap();
+        assert!(matches!(
+            serde_json::from_value::<PapHostEvent>(ev),
+            Ok(PapHostEvent::PapInvoke(_))
+        ));
     }
 
     /// A window that draws its own top has the page below it, and the helper

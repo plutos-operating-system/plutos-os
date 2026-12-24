@@ -225,7 +225,7 @@ mod tests {
             with_args("app_set_title", r#"{"title":"Busy"}"#),
             with_args("app_save_state", r#"{"state":"{}"}"#),
             msg("app_request_close"),
-            msg("pap_open"),
+            with_args("pap_open", r#"{"token":"a1"}"#),
             msg("pap_close"),
         ] {
             assert!(shared(app, &raw), "{raw}");
@@ -266,7 +266,7 @@ mod tests {
         // An app without PAP rights gets no PAP call; its others still pass.
         let no_pap = Entry { pap: false, ..*app };
         assert!(matches!(
-            route_framework(&no_pap, &msg("pap_open")),
+            route_framework(&no_pap, &with_args("pap_open", r#"{"token":"a1"}"#)),
             Err(CallError::NotAllowed(_))
         ));
         assert!(shared(&no_pap, &msg("app_ready")));

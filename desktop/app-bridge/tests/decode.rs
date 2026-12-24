@@ -1113,13 +1113,13 @@ fn an_app_in_its_own_folder_gets_the_hosts_calls_only() {
     for raw in [
         bare("app_ready"),
         call("app_set_title", r#"{"title":"Busy"}"#),
-        bare("pap_open"),
+        call("pap_open", r#"{"token":"a1"}"#),
     ] {
         assert!(decode_shared(&raw, true).is_ok(), "{raw}");
     }
     // No PAP rights: no PAP call, and the rest as before.
     assert_eq!(
-        decode_shared(&bare("pap_open"), false),
+        decode_shared(&call("pap_open", r#"{"token":"a1"}"#), false),
         Err(AppError::NotAllowed(AppNs::Pap))
     );
     assert!(decode_shared(&bare("app_ready"), false).is_ok());

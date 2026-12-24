@@ -28,6 +28,11 @@
 //! - Invokes are checked (ids a JS number holds, finite numbers, bounded
 //!   params) and routed to the source that owns the node or verb; a source
 //!   may answer only the invokes it was sent.
+//! - Each page load opens with its own token (`pap_open`), and every invoke
+//!   goes to the page with the token its source last opened with. An invoke
+//!   sent just before a reload, before the host has the new page's
+//!   `pap_open`, carries the old page's token: the new page, whose node may
+//!   have the same id, refuses it.
 //!
 //! Seqs (F12): the page numbers its frames; the surface numbers its own,
 //! keeps page seq -> surface seq for recent frames, and translates an
@@ -45,7 +50,7 @@ use pap_tree::{Action, Mirror, Node, Role, States};
 use pikko_app_bridge::{
     AppError, MAX_PAP_DOCUMENTS, MAX_PAP_REQUEST_ID, MAX_PAP_RESULT_MESSAGE_BYTES, PapDiffFrame,
     PapPageFrame, PapPageInvoke, PapPageNode, PapPageResult, PapParam, PapSnapshotFrame,
-    pap_invoke_event, pap_observed_event, pap_resync_event,
+    pap_observed_event, pap_resync_event,
 };
 
 mod encode;
@@ -102,6 +107,8 @@ pub const MAX_UNDO_TOKEN_BYTES: usize = 256;
 /// The most results of one source that may wait for its frames; past it a
 /// result is answered FAILED, never sent naming an earlier frame.
 pub const MAX_WAITING_PER_SOURCE: usize = 32;
+/// The longest page token (`pap_open`): letters, digits, `-` and `_`.
+pub const MAX_PAGE_TOKEN_BYTES: usize = 64;
 /// How long an invoke with no deadline, or a change split over frames, may
 /// take by default (ms): past it a waiting result is answered FAILED and an
 /// unfinished change is dropped.
@@ -133,6 +140,9 @@ struct Source {
     /// Paths of its open documents (from tokens the host issued).
     documents: Vec<String>,
     busy: bool,
+    /// The token its page last opened with: every invoke sent to it carries
+    /// this one.
+    token: String,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -434,39 +444,24 @@ impl PapSurface {
         self.run(|i| i.set_observed(on));
     }
 
-    /// The page (re)starts its tree (`pap_open`); returns whether it is
-    /// observed now.
+    /// The page (re)starts its tree with no token: a shell page, which is
+    /// see-only and runs no invoke. Returns whether it is observed now.
     pub fn page_open(&mut self) -> bool {
-        self.source_open(0).unwrap_or(false)
+        self.run(|i| i.open(0, String::new())).unwrap_or(false)
     }
 
-    /// Source `source` (re)starts its tree. What the surface had from it
-    /// stays until its next snapshot replaces it. That snapshot says whether
-    /// it is the same page (it goes on counting its seqs: observed again, or
-    /// after a refusal; its ids stay) or a new one (a reload, another page:
-    /// it counts from the start again, and gets ids the surface never had).
-    pub fn source_open(&mut self, source: u16) -> Result<bool, AppError> {
-        self.run(|i| {
-            i.check_source(source)?;
-            if let Err(why) = i.number(source) {
-                i.break_source(source, &why);
-                return Err(AppError::Malformed(why));
-            }
-            let old = i.sources.remove(&source).unwrap_or_default();
-            i.sources.insert(
-                source,
-                Source {
-                    root: old.root,
-                    documents: old.documents,
-                    last: old.last,
-                    used: old.used,
-                    ..Source::default()
-                },
-            );
-            // What it said before it started over never comes now.
-            i.fail_waiting(source);
-            Ok(i.observed)
-        })
+    /// Source `source` (re)starts its tree (`pap_open`), with its page's
+    /// token: invokes go to it with that token from now on. What the surface
+    /// had from it stays until its next snapshot replaces it. That snapshot
+    /// says whether it is the same page (it goes on counting its seqs:
+    /// observed again, or after a refusal; its ids stay) or a new one (a
+    /// reload, another page: it counts from the start again, and gets ids
+    /// the surface never had).
+    pub fn source_open(&mut self, source: u16, token: &str) -> Result<bool, AppError> {
+        if !page_token(token) {
+            return Err(AppError::Malformed("bad page token".into()));
+        }
+        self.run(|i| i.open(source, token.to_owned()))
     }
 
     /// Source `source` is gone (an Office tab closed): its tree leaves the
@@ -557,6 +552,29 @@ fn tab_states(page: States) -> States {
 }
 
 impl Inner {
+    fn open(&mut self, source: u16, token: String) -> Result<bool, AppError> {
+        self.check_source(source)?;
+        if let Err(why) = self.number(source) {
+            self.break_source(source, &why);
+            return Err(AppError::Malformed(why));
+        }
+        let old = self.sources.remove(&source).unwrap_or_default();
+        self.sources.insert(
+            source,
+            Source {
+                root: old.root,
+                documents: old.documents,
+                last: old.last,
+                used: old.used,
+                token,
+                ..Source::default()
+            },
+        );
+        // What it said before it started over never comes now.
+        self.fail_waiting(source);
+        Ok(self.observed)
+    }
+
     fn check_source(&self, source: u16) -> Result<(), AppError> {
         if source < self.layout.sources() {
             Ok(())
@@ -1301,7 +1319,11 @@ impl Inner {
                 );
             }
         }
-        self.emit_page_event(source, &pap_invoke_event(&page));
+        // With the token of the page it is meant for: if that page has
+        // reloaded meanwhile, the new one refuses it.
+        let token = self.sources.get(&source).map_or("", |s| s.token.as_str());
+        let event = serde_json::json!({ "event": "pap_invoke", "data": page, "token": token });
+        self.emit_page_event(source, &event.to_string());
     }
 
     fn result(&mut self, source: u16, r: PapPageResult) {
@@ -1452,6 +1474,14 @@ impl Inner {
             eprintln!("pap: {} could not send a result: {e}", self.app_id);
         }
     }
+}
+
+/// Whether `t` may be a page's token: 1 to [`MAX_PAGE_TOKEN_BYTES`]
+/// letters, digits, `-` and `_`.
+fn page_token(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= MAX_PAGE_TOKEN_BYTES
+        && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// `s` cut to at most `max` bytes, at a character boundary.
