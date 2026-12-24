@@ -112,7 +112,7 @@ for line in sys.stdin:
     if count["green"]:
         n = count["green"]
         green = [round(ox + (gx / n + 0.5) / s), round(oy + (gy / n + 0.5) / s)]
-    print(json.dumps({"w": w, "h": h, "scale": "%g" % s, **count, "at": at, "green": green}))
+    print(json.dumps({"w": w, "h": h, "scale": "%g" % s, **count, "at": at, "green_mid": green}))
 '
 RIGHTS='{"op":"pap_rights","rights":{"'"$SHOWN"'":3}}'
 CAPTURE='{"op":"capture","window":null}'
@@ -193,7 +193,7 @@ XML
   # ---- a_click_by_point_lands_on_the_window_in_the_picture: the middle
   # of Target's pixels in the picture, as a point, clicked.
   local gx gy
-  read -r gx gy < <(jq -r '.green // [-1, -1] | "\(.[0]) \(.[1])"' <<<"$plain")
+  read -r gx gy < <(jq -r '.green_mid // [-1, -1] | "\(.[0]) \(.[1])"' <<<"$plain")
   echo "$case: Target's pixels are around $gx,$gy in the picture"
   check "a_click_by_point_lands_on_the_window_in_the_picture ($case: the point is on Target)" \
     "$([ "$gx" -ge "$tx" ] && [ "$gx" -lt $((tx + tw)) ] && [ "$gy" -ge "$ty" ] && [ "$gy" -lt $((ty + th)) ] && echo on || echo off)" on
