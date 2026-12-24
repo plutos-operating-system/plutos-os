@@ -105,8 +105,21 @@ pub fn read_app<T: Tree>(
     ctx: &AppCtx,
     budget: &mut Budget,
 ) -> AppRead {
+    let all: Vec<(usize, &T::Node)> = roots.iter().enumerate().collect();
+    read_roots(tree, &all, ctx, budget)
+}
+
+/// `read_app` for some of an app's roots only, each given with its index
+/// among all of them: an element's id counts from that index, so it is the
+/// same whichever other roots are left out.
+pub fn read_roots<T: Tree>(
+    tree: &mut T,
+    roots: &[(usize, &T::Node)],
+    ctx: &AppCtx,
+    budget: &mut Budget,
+) -> AppRead {
     let mut out = AppRead::default();
-    for (i, root) in roots.iter().enumerate() {
+    for &(i, root) in roots {
         let mut w = Walker {
             tree: &mut *tree,
             ctx,

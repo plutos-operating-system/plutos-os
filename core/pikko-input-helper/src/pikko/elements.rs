@@ -22,13 +22,13 @@ use pikko_agent::computer::{
     BarState, Element, ElementId, HelperError, HelperEvent, NeverShow, Point, Rect,
 };
 
-use super::atspi::{AtspiRead, AtspiTree};
-use super::read_plan::{MAX_DEPTH, NODE_BUDGET, READ_TIME, plan};
+use super::atspi::{AtspiRead, AtspiTree, NodeRef};
+use super::read_plan::{MAX_DEPTH, NODE_BUDGET, READ_TIME, paired_roots, plan};
 use super::windows::{CompWindow, to_listed};
 use crate::logic::{OUTLINE_CAP, element_id, hit_target, order_for_redaction, window_id};
 use crate::walk::{
     AppCtx, Budget, FRAME_SLACK, ListedWindow, UNANSWERED_NAME, hide_unread_windows, hide_whole,
-    read_app,
+    read_roots,
 };
 
 /// How long the shell has to answer `Guard()` (R5). No answer means refuse.
@@ -536,7 +536,9 @@ fn hidden_elements(windows: &[CompWindow], ids: &[u32], name: &str) -> Vec<Eleme
 /// Reads every window once: the elements of the ones an accessibility app
 /// answers for completely, and a whole-window must-hide element for every
 /// other (never-show apps and titles, windows no app matches, apps that
-/// don't answer, windows read only in part). `tree` is None when the
+/// don't answer, windows read only in part). Of an app's accessibility
+/// windows, only those paired with one of its readable windows are walked
+/// (`read_plan::paired_roots`). `tree` is None when the
 /// accessibility bus can't be reached: then nothing is read. Minimised
 /// windows are not on screen and are left out.
 pub fn collect<R: AtspiRead>(
@@ -578,15 +580,26 @@ pub fn collect<R: AtspiRead>(
                 max_depth: MAX_DEPTH,
                 list: true,
             };
-            let read = read_app(tree, roots, &ctx, &mut budget);
+            // Only the accessibility windows drawn as one of these windows
+            // are walked: one the process draws as a never-show window
+            // (Plutos Browser's private one, say) is never read, whatever
+            // its title.
+            let paired = paired_roots(tree, roots, &theirs, &plan.private_of(pid));
+            let walked: Vec<(usize, &NodeRef)> = paired.iter().map(|(i, r)| (*i, r)).collect();
+            let read = read_roots(tree, &walked, &ctx, &mut budget);
             elements.extend(read.elements);
             let listed: Vec<ListedWindow> = theirs.iter().map(|w| to_listed(w, "")).collect();
             let refs: Vec<&ListedWindow> = listed.iter().collect();
             partly.extend(hide_unread_windows(&refs, &read.surfaces, &[]));
             if want_focus && theirs.iter().any(|w| w.focused()) {
-                focused = tree
-                    .focused_path(roots, FOCUS_CAP)
-                    .map(|p| element_id(pid, &p));
+                let nodes: Vec<NodeRef> = paired.iter().map(|(_, r)| r.clone()).collect();
+                focused = tree.focused_path(&nodes, FOCUS_CAP).and_then(|mut p| {
+                    // Numbered as `read_roots` numbers it: the root's index
+                    // among all the app's.
+                    let root = p.first_mut()?;
+                    *root = paired.get(*root)?.0;
+                    Some(element_id(pid, &p))
+                });
             }
         }
     }
