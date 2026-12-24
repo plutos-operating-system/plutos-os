@@ -126,7 +126,7 @@ export function Chrome({ state, focusAsk, asks }: { state: BrowserState; focusAs
     <div class={priv ? "browser browser-private" : "browser"}>
       {asks.listNotice ? (
         <div class="browser-notice" role="status">
-          {asks.listNotice}
+          <p class="browser-notice-text">{asks.listNotice}</p>
         </div>
       ) : null}
       {asks.restart && !refused ? <RestartBar note={asks.restartNote} /> : null}

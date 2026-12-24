@@ -389,6 +389,9 @@
   color: var(--ink);
   font-size: var(--fs-footnote);
 }
+.browser-notice-text {
+  margin: 0;
+}
 .browser-restart {
   display: flex;
   align-items: center;
