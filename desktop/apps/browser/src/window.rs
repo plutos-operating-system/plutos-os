@@ -408,8 +408,6 @@ impl Browser {
         overlay.set_child(Some(&chrome));
         overlay.set_vexpand(true);
         let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        // The tracker list's one-line notice when it couldn't be loaded.
-        column.append(&filters::notice());
         column.append(&overlay);
         window.set_child(Some(&column));
         let area = crate::area::PageArea::new(&overlay);
@@ -483,6 +481,13 @@ impl Browser {
             }
         });
         bridge::attach(&b, &b.chrome);
+        // The tracker list's one-line notice, when it couldn't be put on.
+        let weak = Rc::downgrade(&b);
+        filters::when_ready(move || {
+            if let Some(b) = weak.upgrade() {
+                b.filters_notice();
+            }
+        });
         b.watch_chrome();
         b.keys();
         b.idle_input();
@@ -898,6 +903,7 @@ impl Browser {
         match cmd {
             Command::Ready => {
                 self.chrome_ready.set(true);
+                self.filters_notice();
                 self.first_run();
                 let state = self.state();
                 self.dump(&state);
@@ -1194,6 +1200,16 @@ impl Browser {
         state.tools = self.tools();
         state.web_app = self.web_app_view();
         state
+    }
+
+    /// Tells the chrome to show the tracker list's notice, if the list
+    /// couldn't be put on.
+    fn filters_notice(&self) {
+        if filters::failed() {
+            let event =
+                json!({ "event": "browser_filters", "data": { "notice": filters::NOTICE } });
+            view::emit_json(&self.chrome, &event.to_string());
+        }
     }
 
     /// Something changed: one `browser_state` on the next turn of the main

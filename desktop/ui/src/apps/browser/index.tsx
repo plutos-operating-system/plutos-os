@@ -53,6 +53,7 @@ function Browser({ app }: { app: AppApi }) {
   const [resend, setResend] = useState<BrowserResendAsk | null>(null);
   const [saveOffer, setSaveOffer] = useState<string | null>(null);
   const [keyOffered, setKeyOffered] = useState(false);
+  const [listNotice, setListNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const stop = onHostEvent((e) => {
@@ -73,6 +74,9 @@ function Browser({ app }: { app: AppApi }) {
       } else if (ev.event === "browser_save_offer") {
         const d = ev.data as { site?: unknown } | null;
         setSaveOffer(d && typeof d.site === "string" ? d.site : null);
+      } else if (ev.event === "browser_filters") {
+        const d = ev.data as { notice?: unknown } | null;
+        setListNotice(d && typeof d.notice === "string" ? d.notice : null);
       } else if (ev.event === "browser_key") {
         const d = ev.data as { offered?: unknown } | null;
         setKeyOffered(d?.offered === true);
@@ -112,6 +116,7 @@ function Browser({ app }: { app: AppApi }) {
         onResendDone: () => setResend(null),
         saveOffer,
         keyOffered,
+        listNotice,
       }}
     />
   );

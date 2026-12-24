@@ -384,6 +384,11 @@
 }
 
 /* ---- the restart bar ---- */
+.browser-notice {
+  padding: 4px 12px;
+  color: var(--ink);
+  font-size: var(--fs-footnote);
+}
 .browser-restart {
   display: flex;
   align-items: center;

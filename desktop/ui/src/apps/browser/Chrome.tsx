@@ -81,6 +81,8 @@ export interface Asks {
   onResendDone: () => void;
   saveOffer: string | null;
   keyOffered: boolean;
+  /** The tracker list couldn't be put on: the browser's one line about it. */
+  listNotice: string | null;
 }
 
 export function Chrome({ state, focusAsk, asks }: { state: BrowserState; focusAsk: number; asks: Asks }) {
@@ -122,6 +124,11 @@ export function Chrome({ state, focusAsk, asks }: { state: BrowserState; focusAs
 
   return (
     <div class={priv ? "browser browser-private" : "browser"}>
+      {asks.listNotice ? (
+        <div class="browser-notice" role="status">
+          {asks.listNotice}
+        </div>
+      ) : null}
       {asks.restart && !refused ? <RestartBar note={asks.restartNote} /> : null}
       {refused ? null : <Tabs tabs={state.tabs} front={state.front} webApp={webApp !== null} />}
       <div class="br-bar" role="toolbar" aria-label={webApp ? webApp.name : "Browser"}>
