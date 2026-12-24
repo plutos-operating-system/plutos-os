@@ -1161,7 +1161,7 @@ pub fn judge_pap_in(
                 },
             }
         }
-        ComputerAction::ReadText { node, .. } => {
+        ComputerAction::ReadText { node, .. } | ComputerAction::ReadChildren { node, .. } => {
             let Some(id) = refs.resolve(node) else {
                 return reject(NOT_ON_SCREEN);
             };

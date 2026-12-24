@@ -36,8 +36,8 @@ pub use node::{
     TextInfo, UndoKind,
 };
 pub use outline::{
-    Change, DEFAULT_MAX_CHILDREN, DEFAULT_MAX_LINES, Refs, Shape, compact_outline,
-    compact_outline_finding, is_element_id, outline_diff, outline_line,
+    ChildrenRead, Change, DEFAULT_MAX_CHILDREN, DEFAULT_MAX_LINES, Refs, Shape, compact_outline,
+    compact_outline_finding, is_element_id, outline_children, outline_diff, outline_line,
 };
 pub use risk::{
     MARK_CLOSE, MARK_OPEN, PageMarks, amount_words, has_words, in_word, node_risk, page_marks,
