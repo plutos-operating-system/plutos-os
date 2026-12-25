@@ -347,7 +347,7 @@ stage_squash() { # ROOT SQUASHFS
 # font file that is not built in ("prohibited by secure boot policy": shim_lock allows
 # configs, themes and pictures, not fonts) and sets shim_lock=y (lockdown=y too): the theme
 # is then left out, so the menu is plain text with no error. Elsewhere it is used only when
-# its fonts load.
+# its fonts load. t_grub_menu.sh boots this on Ubuntu's signed shim and GRUB.
 grub_live_cfg() { # THEME OUT
   local th="$1" out="$2" tf f
   tf="$(mktemp)"
@@ -358,7 +358,9 @@ grub_live_cfg() { # THEME OUT
       printf 'if [ "${shim_lock}" = y ]; then set pikko_theme=n; fi\n'
       printf 'if [ "${lockdown}" = y ]; then set pikko_theme=n; fi\n'
       printf 'if [ "${pikko_theme}" = y ]; then\n'
-      printf '  insmod all_video\n  insmod gfxterm\n  insmod gfxmenu\n  insmod png\n'
+      # No all_video: signed EFI GRUB has its video drivers built in and no module folder on
+      # the medium ("all_video.mod not found"); the BIOS core image (below) has it built in.
+      printf '  insmod gfxterm\n  insmod gfxmenu\n  insmod png\n'
       for f in "$th"/*.pf2; do
         printf '  if loadfont /boot/grub/themes/pikko/%s; then set pikko_font=y; else set pikko_theme=n; fi\n' "$(basename "$f")"
       done
