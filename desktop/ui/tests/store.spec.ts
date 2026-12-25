@@ -537,7 +537,7 @@ test("right to left: the page mirrors, and the left arrow goes on", async ({ pag
   await drawn(page);
   // A name in the other direction still lines up with the page.
   const sides = await page.locator(".card.big .card-words > span").evaluateAll((all) => all.map((el) => getComputedStyle(el).textAlign));
-  expect(sides.filter((s) => s !== "start" && s !== "right")).toEqual([]);
+  expect(sides).toEqual(["start", "right", "right"]);
   await expect(page).toHaveScreenshot("store-rtl.png");
   await tab(page, "Today").focus();
   await page.keyboard.press("ArrowLeft");
