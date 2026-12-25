@@ -17,6 +17,8 @@
 #   --trim-plan K                     prints the names of trim steps 1..K
 #   --trim-apply-step NAME ROOT       applies one trim step to ROOT
 #   --trim-report ROOT                measures each trim step on ROOT, read-only
+#   --grub-live-cfg THEME OUT         writes the live menu (grub.cfg) for a theme folder, or "" for
+#                                     none (os/docker/image-tests/t_grub_menu.sh boots it)
 # Extra build options: --sp6-debs DIR, --stub-debs DIR (use these instead of building),
 # --keep-rootfs PATH, --keep-squashfs PATH (keep them for the image tests).
 # TEMPORARY, until the sign-in track's greeter (SP3 M2) and Task 19 Part B land:
@@ -339,6 +341,26 @@ stage_squash() { # ROOT SQUASHFS
   mksquashfs "$r" "$sq" -noappend -quiet -no-progress ${opts[@]+"${opts[@]}"} -e 'boot/initrd.img-*' >&2
 }
 
+# The live menu: grub-live.cfg with Task 3's command line, the live guards and, for THEME (a
+# theme folder with theme.txt and its .pf2 fonts, copied to /boot/grub/themes/pikko on the
+# medium; "" for none), the lines that load it.
+grub_live_cfg() { # THEME OUT
+  local th="$1" out="$2" tf f
+  tf="$(mktemp)"
+  if [ -n "$th" ]; then
+    {
+      printf 'insmod all_video\ninsmod gfxterm\ninsmod gfxmenu\ninsmod png\nset gfxmode=auto\nset gfxpayload=keep\n'
+      for f in "$th"/*.pf2; do echo "loadfont /boot/grub/themes/pikko/$(basename "$f")"; done
+      printf 'terminal_output gfxterm\nset theme=/boot/grub/themes/pikko/theme.txt\n'
+    } >"$tf"
+  fi
+  awk -v cmd="$CMDLINE" -v live="$LIVE_GUARDS" -v tf="$tf" '
+    /^@THEME@$/ { while ((getline l < tf) > 0) print l; next }
+    /^[[:space:]]*linux / { gsub(/@CMDLINE@/, cmd); gsub(/@LIVE@/, live) }
+    { print }' "$HERE/grub-live.cfg" >"$out"
+  rm -f "$tf"
+}
+
 stage_iso() { # ROOT SQUASHFS ISO
   local r="$1" sq="$2" iso="$3" isodir="$BUILD/iso" efi="$BUILD/efi.img" sh gr mm
   log "ISO (Task 3 ISO_LAYOUT)"
@@ -352,21 +374,14 @@ stage_iso() { # ROOT SQUASHFS ISO
   # casper takes the live user's name from the first word: "pikko" (Task 3 CMDLINE).
   echo "Pikko OS $VERSION amd64" >"$isodir/.disk/info"
   # SP3's GRUB theme, when the image has it with its fonts (a stub has no fonts).
-  local th="$r/usr/share/grub/themes/pikko" f
-  : >"$BUILD/theme.cfg"
+  local th="$r/usr/share/grub/themes/pikko"
   if [ -f "$th/theme.txt" ] && ls "$th"/*.pf2 >/dev/null 2>&1; then
     mkdir -p "$isodir/boot/grub/themes"
     cp -r "$th" "$isodir/boot/grub/themes/pikko"
-    {
-      printf 'insmod all_video\ninsmod gfxterm\ninsmod gfxmenu\ninsmod png\nset gfxmode=auto\nset gfxpayload=keep\n'
-      for f in "$th"/*.pf2; do echo "loadfont /boot/grub/themes/pikko/$(basename "$f")"; done
-      printf 'terminal_output gfxterm\nset theme=/boot/grub/themes/pikko/theme.txt\n'
-    } >"$BUILD/theme.cfg"
+  else
+    th=""
   fi
-  awk -v cmd="$CMDLINE" -v live="$LIVE_GUARDS" -v tf="$BUILD/theme.cfg" '
-    /^@THEME@$/ { while ((getline l < tf) > 0) print l; next }
-    /^[[:space:]]*linux / { gsub(/@CMDLINE@/, cmd); gsub(/@LIVE@/, live) }
-    { print }' "$HERE/grub-live.cfg" >"$isodir/boot/grub/grub.cfg"
+  grub_live_cfg "$th" "$isodir/boot/grub/grub.cfg"
   cat >"$BUILD/stub.cfg" <<'G'
 search --no-floppy --set=root --file /.disk/info
 set prefix=($root)/boot/grub
@@ -403,7 +418,7 @@ G
     -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
     -eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot \
     "$isodir" >"$BUILD/xorriso.log" 2>&1 || { tail -n 20 "$BUILD/xorriso.log" >&2; die "xorriso failed"; }
-  rm -rf "$isodir" "$efi" "$BUILD/theme.cfg"
+  rm -rf "$isodir" "$efi"
 }
 
 main_build() {
@@ -536,6 +551,7 @@ main() {
     --trim-plan) [ "$#" -eq 2 ] || usage; trim_plan "$2"; return ;;
     --trim-apply-step) [ "$#" -eq 3 ] || usage; trim_apply_step "$2" "$3"; return ;;
     --trim-report) [ "$#" -eq 2 ] || usage; trim_report "$2"; return ;;
+    --grub-live-cfg) [ "$#" -eq 3 ] || usage; grub_live_cfg "$2" "$3"; return ;;
   esac
   while [ "$#" -gt 0 ]; do
     case "$1" in
