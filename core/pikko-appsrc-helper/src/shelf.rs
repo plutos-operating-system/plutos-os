@@ -9,15 +9,17 @@
 
 use crate::snap::{STORE_FIELDS, STORE_FIND_URL, installable_from_store};
 use crate::web::{Answer, Ask, FetchError, Web};
-use pikko_appsrc::details::CATEGORIES;
+use pikko_appsrc::details::{POPULAR, is_list, main_category};
 use pikko_appsrc::{AppRef, Details, Source, SourceBackend, SourceError};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 const FLATHUB: &str = "https://flathub.org/api/v2";
 const DAY: i64 = 86_400;
 const PICKS_MAX: usize = 5;
 const FEATURED_MAX: usize = 12;
 const CATEGORY_PAGE: usize = 60;
+const PICKED_MAX: usize = 6;
 /// How wide the pictures at the top of the page are drawn, on a sharp screen.
 const WIDE: u32 = 1248;
 /// And the ones on an app's page.
@@ -201,29 +203,80 @@ impl Shelf {
         })
     }
 
-    /// The most installed apps of one of Flathub's categories, in its order.
+    /// The most installed apps of one of Flathub's categories, or its popular
+    /// apps of every category, in its order.
     pub fn category(
         &self,
         backends: &[Box<dyn SourceBackend>],
         word: &str,
     ) -> Result<Value, SourceError> {
-        if !CATEGORIES.contains(&word) {
+        let (old, apps) = self.list(backends, word)?;
+        Ok(json!({
+            "category": word,
+            "old": old,
+            "apps": apps.iter().map(|d| json!(d.entry)).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// The same request for everyone, whatever is installed.
+    fn list(
+        &self,
+        backends: &[Box<dyn SourceBackend>],
+        word: &str,
+    ) -> Result<(bool, Vec<Details>), SourceError> {
+        if !is_list(word) {
             return Err(SourceError::NotFound);
         }
+        let place = if word == POPULAR {
+            POPULAR.to_owned()
+        } else {
+            format!("category/{word}")
+        };
         let a = self.web.json(&Ask {
             source: Source::Flatpak,
-            url: &format!("{FLATHUB}/collection/category/{word}?page=1&per_page={CATEGORY_PAGE}"),
+            url: &format!("{FLATHUB}/collection/{place}?page=1&per_page={CATEGORY_PAGE}"),
             key: &format!("category-{word}"),
             fresh: &|_, age| age < DAY,
             good: &|v| v["hits"].is_array(),
         })?;
         let ids = ids_in(&a.value["hits"], CATEGORY_PAGE);
-        let apps = lookup(backends, Source::Flatpak, &ids)?;
-        Ok(json!({
-            "category": word,
-            "old": a.old,
-            "apps": apps.iter().map(|d| json!(d.entry)).collect::<Vec<_>>(),
-        }))
+        Ok((a.old, lookup(backends, Source::Flatpak, &ids)?))
+    }
+
+    /// Popular apps of the kinds the person already has, most shared kind
+    /// first. What is installed is only compared here, on this computer: the
+    /// one thing asked for is the popular list everyone gets. Snaps are left
+    /// out, as their kinds would have to be asked for one by one.
+    pub fn picked(&self, backends: &[Box<dyn SourceBackend>]) -> Result<Value, SourceError> {
+        let mut have: Vec<AppRef> = Vec::new();
+        let mut kinds: HashMap<&'static str, usize> = HashMap::new();
+        for b in backends.iter().filter(|b| b.source() != Source::Snap) {
+            let Ok(installed) = b.installed() else {
+                continue;
+            };
+            let ids: Vec<String> = installed.iter().map(|i| i.app.id.clone()).collect();
+            have.extend(installed.into_iter().map(|i| i.app));
+            for d in b.details(&ids).unwrap_or_default() {
+                if let Some(k) = main_category(&d.entry.categories) {
+                    *kinds.entry(k).or_default() += 1;
+                }
+            }
+        }
+        if kinds.is_empty() {
+            return Ok(json!([]));
+        }
+        let (_, popular) = self.list(backends, POPULAR)?;
+        let mut picks: Vec<(usize, &Details)> = popular
+            .iter()
+            .filter(|d| !have.contains(&d.entry.app))
+            .filter_map(|d| Some((*kinds.get(main_category(&d.entry.categories)?)?, d)))
+            .collect();
+        // The sort is stable: within a kind Flathub's order stays.
+        picks.sort_by_key(|(shared, _)| std::cmp::Reverse(*shared));
+        let picks = picks.iter().take(PICKED_MAX);
+        Ok(json!(
+            picks.map(|(_, d)| json!(d.entry)).collect::<Vec<_>>()
+        ))
     }
 
     /// Everything on an app's page but its pictures, which can be slow; it

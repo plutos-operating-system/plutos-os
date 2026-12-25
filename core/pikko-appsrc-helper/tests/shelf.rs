@@ -324,6 +324,91 @@ fn a_category_keeps_flathubs_order_and_the_catalogues_words() {
     assert_eq!(e, Some(SourceError::NotFound));
 }
 
+/// Flathub's catalogue, and what is installed from Flathub.
+struct Having(Local, Vec<&'static str>);
+impl SourceBackend for Having {
+    fn source(&self) -> Source {
+        Source::Flatpak
+    }
+    fn refresh(&self) -> Result<(), SourceError> {
+        unreachable!()
+    }
+    fn search(&self, _: &str, _: usize) -> Result<Vec<AppEntry>, SourceError> {
+        unreachable!()
+    }
+    fn plan(&self, _: &AppRef) -> Result<InstallPlan, SourceError> {
+        unreachable!()
+    }
+    fn install(&self, _: &AppRef, _: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+        unreachable!()
+    }
+    fn uninstall(&self, _: &AppRef) -> Result<(), SourceError> {
+        unreachable!()
+    }
+    fn installed(&self) -> Result<Vec<InstalledApp>, SourceError> {
+        let app = |id: &&str| AppRef::parse(Source::Flatpak, id).unwrap();
+        Ok(self
+            .1
+            .iter()
+            .map(|id| InstalledApp {
+                app: app(id),
+                name: id.to_string(),
+            })
+            .collect())
+    }
+    fn details(&self, ids: &[String]) -> Result<Vec<Details>, SourceError> {
+        self.0.details(ids)
+    }
+}
+
+#[test]
+fn picks_are_popular_apps_of_the_kinds_installed_and_tell_nobody() {
+    let r = Rig::new();
+    let kind = |id: &str, k: &str| {
+        let mut d = app(id, &[]);
+        d.entry.categories = vec!["GTK".into(), k.into()];
+        d
+    };
+    let all = || {
+        Local(vec![
+            kind("org.example.Mine", "Game"),
+            kind("org.example.MineToo", "Game"),
+            kind("org.example.Notes", "Office"),
+            kind("org.example.Chess", "Game"),
+            kind("org.example.Sheets", "Office"),
+            kind("org.example.Radio", "AudioVideo"),
+        ])
+    };
+    r.net.json(
+        "https://flathub.org/api/v2/collection/popular?page=1&per_page=60",
+        json!({"hits": [
+            {"app_id": "org.example.Radio"},
+            {"app_id": "org.example.Sheets"},
+            {"app_id": "org.example.Mine"},
+            {"app_id": "org.example.Chess"},
+        ]}),
+    );
+    let having = |ids: &[&'static str]| -> Vec<Box<dyn SourceBackend>> {
+        vec![Box::new(Having(all(), ids.to_vec()))]
+    };
+    let mine = having(&[
+        "org.example.Mine",
+        "org.example.MineToo",
+        "org.example.Notes",
+    ]);
+    let v = r.at(NOW).picked(&mine).unwrap();
+    assert_eq!(names(&v), ["org.example.Chess", "org.example.Sheets"]);
+    // Only the list everyone gets was asked for.
+    assert_eq!(
+        r.net.asked(),
+        ["https://flathub.org/api/v2/collection/popular?page=1&per_page=60"]
+    );
+    // Nothing installed: no picks, and no request.
+    let v = r.at(NOW).picked(&having(&[])).unwrap();
+    assert_eq!(v, json!([]));
+    assert!(r.net.asked().is_empty());
+}
+
 #[test]
 fn a_flathub_apps_page_asks_nobody_until_its_pictures() {
     let r = Rig::new();

@@ -14,6 +14,7 @@ fn every_variant() -> Vec<SourceError> {
         SourceError::Denied,
         SourceError::Busy,
         SourceError::SnapdReadyAppFailed,
+        SourceError::UpToDate,
         SourceError::Other("Something went wrong.".to_string()),
     ]
 }

@@ -2,13 +2,16 @@
 //! undo is one `uninstall`. Only this module links libflatpak.
 
 use libflatpak::prelude::*;
-use libflatpak::{Installation, RefKind, Remote, Transaction, TransactionOperationType, gio, glib};
+use libflatpak::{
+    Installation, InstalledRef, RefKind, Remote, Transaction, TransactionOperationType, gio, glib,
+};
 use pikko_appsrc::details::parse_details;
 use pikko_appsrc::{
-    AppEntry, AppRef, Details, InstallPlan, InstalledApp, Metadata, Progress, Source,
+    AppEntry, AppRef, AppUpdate, Details, InstallPlan, InstalledApp, Metadata, Progress, Source,
     SourceBackend, SourceError, answers_in_words, parse_appstream, permissions_in_words, search,
 };
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -120,6 +123,12 @@ fn ensure_remote(inst: &Installation) -> Result<Remote, SourceError> {
         .map_err(map_err)
 }
 
+fn installed_name(r: &InstalledRef, id: &str) -> String {
+    r.appdata_name()
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| id.to_string())
+}
+
 struct Catalogue {
     xml_gz: PathBuf,
     icon_dir: PathBuf,
@@ -180,6 +189,99 @@ fn app_name(inst: &Installation, id: &str) -> String {
         });
     }
     found.unwrap_or_else(|| id.to_string())
+}
+
+/// The app from Flathub's stable branch that is installed here.
+fn installed_here(inst: &Installation, id: &str) -> Result<InstalledRef, SourceError> {
+    inst.installed_ref(
+        RefKind::App,
+        id,
+        Some(&arch()),
+        Some("stable"),
+        gio::Cancellable::NONE,
+    )
+    .map_err(map_err)
+}
+
+/// The newest commit of every app Flathub has, by app id. This is the one list
+/// everyone gets, so Flathub isn't told which apps are installed here.
+fn newest_commits(inst: &Installation) -> Result<HashMap<String, String>, SourceError> {
+    let a = arch();
+    Ok(inst
+        .list_remote_refs_sync(REMOTE, gio::Cancellable::NONE)
+        .map_err(map_err)?
+        .into_iter()
+        .filter(|r| r.kind() == RefKind::App)
+        .filter(|r| r.branch().as_deref() == Some("stable"))
+        .filter(|r| r.arch().as_deref() == Some(a.as_str()))
+        .filter_map(|r| Some((r.name()?.to_string(), r.commit()?.to_string())))
+        .collect())
+}
+
+/// What a transaction would download and take up, without downloading it.
+fn sizes(t: &Transaction) -> Result<(u64, u64), glib::Error> {
+    let sums = Rc::new(Cell::new((0u64, 0u64)));
+    let resolved = Rc::new(Cell::new(false));
+    {
+        let (sums, resolved) = (sums.clone(), resolved.clone());
+        t.connect_ready(move |t| {
+            let mut s = (0u64, 0u64);
+            for op in t.operations() {
+                if matches!(
+                    op.operation_type(),
+                    TransactionOperationType::Install
+                        | TransactionOperationType::Update
+                        | TransactionOperationType::InstallBundle
+                ) {
+                    s.0 += op.download_size();
+                    s.1 += op.installed_size();
+                }
+            }
+            sums.set(s);
+            resolved.set(true);
+            false // stop here: nothing is downloaded
+        });
+    }
+    match t.run(gio::Cancellable::NONE) {
+        Err(e) if !resolved.get() => Err(e),
+        _ => Ok(sums.get()),
+    }
+}
+
+/// Runs a transaction made by `fill` on a thread of its own: glib objects stay
+/// on the thread that made them, and progress comes back over a channel.
+fn run_with_progress(
+    fill: impl FnOnce(&Installation, &Transaction) -> Result<(), SourceError> + Send + 'static,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<(), SourceError> {
+    let (tx, rx) = mpsc::channel::<Progress>();
+    let worker = std::thread::spawn(move || -> Result<(), SourceError> {
+        let inst = installation()?;
+        ensure_remote(&inst)?;
+        let t = new_transaction(&inst)?;
+        fill(&inst, &t)?;
+        t.connect_new_operation(move |_, _op, prog| {
+            prog.set_update_frequency(100);
+            let ptx = tx.clone();
+            prog.connect_changed(move |p| {
+                let percent = (!p.is_estimating()).then(|| p.progress().clamp(0, 100) as u8);
+                let step = match p.status() {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => "Installing".to_string(),
+                };
+                let _ = ptx.send(Progress { step, percent });
+            });
+        });
+        t.run(gio::Cancellable::NONE).map_err(map_err)
+    });
+    for p in rx {
+        progress(p);
+    }
+    worker.join().unwrap_or_else(|_| {
+        Err(SourceError::Other(
+            "Something went wrong with Flathub.".into(),
+        ))
+    })
 }
 
 fn new_transaction(inst: &Installation) -> Result<Transaction, SourceError> {
@@ -262,35 +364,12 @@ impl SourceBackend for FlatpakBackend {
         // Sizes: let the transaction resolve what is needed, then stop before any download.
         let t = new_transaction(&inst)?;
         t.add_install(REMOTE, &rs, &[]).map_err(map_err)?;
-        let sums = Rc::new(Cell::new((0u64, 0u64)));
-        let resolved = Rc::new(Cell::new(false));
-        {
-            let (sums, resolved) = (sums.clone(), resolved.clone());
-            t.connect_ready(move |t| {
-                let mut s = (0u64, 0u64);
-                for op in t.operations() {
-                    if matches!(
-                        op.operation_type(),
-                        TransactionOperationType::Install
-                            | TransactionOperationType::Update
-                            | TransactionOperationType::InstallBundle
-                    ) {
-                        s.0 += op.download_size();
-                        s.1 += op.installed_size();
-                    }
-                }
-                sums.set(s);
-                resolved.set(true);
-                false // stop here: nothing is downloaded
-            });
-        }
         let mut steps = vec![
             "Download the app".to_string(),
             "Add it to your apps".to_string(),
         ];
-        let (download_size, installed_size) = match t.run(gio::Cancellable::NONE) {
-            Ok(()) => sums.get(),
-            Err(_) if resolved.get() => sums.get(),
+        let (download_size, installed_size) = match sizes(&t) {
+            Ok(s) => s,
             Err(e) => {
                 // The transaction could not resolve (offline): the app ref alone, "about".
                 let e = map_err(e);
@@ -317,36 +396,107 @@ impl SourceBackend for FlatpakBackend {
 
     fn install(&self, app: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
         let rs = ref_string(&app.id);
-        let (tx, rx) = mpsc::channel::<Progress>();
-        // glib objects stay on the thread that made them; progress comes back over a channel.
-        let worker = std::thread::spawn(move || -> Result<(), SourceError> {
-            let inst = installation()?;
-            ensure_remote(&inst)?;
-            let t = new_transaction(&inst)?;
-            t.add_install(REMOTE, &rs, &[]).map_err(map_err)?;
-            let ptx = tx.clone();
-            t.connect_new_operation(move |_, _op, prog| {
-                prog.set_update_frequency(100);
-                let ptx = ptx.clone();
-                prog.connect_changed(move |p| {
-                    let percent = (!p.is_estimating()).then(|| p.progress().clamp(0, 100) as u8);
-                    let step = match p.status() {
-                        Some(s) if !s.is_empty() => s.to_string(),
-                        _ => "Installing".to_string(),
-                    };
-                    let _ = ptx.send(Progress { step, percent });
-                });
-            });
-            t.run(gio::Cancellable::NONE).map_err(map_err)
-        });
-        for p in rx {
-            progress(p);
+        run_with_progress(
+            move |_, t| t.add_install(REMOTE, &rs, &[]).map_err(map_err),
+            progress,
+        )
+    }
+
+    fn updates(&self) -> Result<Vec<AppUpdate>, SourceError> {
+        let inst = installation()?;
+        let here = inst
+            .list_installed_refs_by_kind(RefKind::App, gio::Cancellable::NONE)
+            .map_err(map_err)?;
+        let from_flathub: Vec<&InstalledRef> = here
+            .iter()
+            .filter(|r| r.origin().as_deref() == Some(REMOTE))
+            .filter(|r| r.branch().as_deref() == Some("stable"))
+            .collect();
+        if from_flathub.is_empty() {
+            return Ok(Vec::new());
         }
-        worker.join().unwrap_or_else(|_| {
-            Err(SourceError::Other(
-                "Something went wrong with Flathub.".into(),
-            ))
+        let newest = newest_commits(&inst)?;
+        let mut out = Vec::new();
+        for r in from_flathub {
+            let Some(id) = r.name() else { continue };
+            let Ok(app) = AppRef::parse(Source::Flatpak, &id) else {
+                continue;
+            };
+            let waiting = newest
+                .get(id.as_str())
+                .is_some_and(|c| r.commit().is_some_and(|have| have != c.as_str()));
+            if waiting {
+                out.push(AppUpdate {
+                    app,
+                    name: installed_name(r, &id),
+                    version: r
+                        .appdata_version()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn plan_update(&self, app: &AppRef) -> Result<InstallPlan, SourceError> {
+        let inst = installation()?;
+        let here = installed_here(&inst, &app.id)?;
+        let newest = newest_commits(&inst)?;
+        let commit = newest.get(&app.id).ok_or(SourceError::NotFound)?;
+        if here.commit().is_some_and(|c| c == commit.as_str()) {
+            return Err(SourceError::UpToDate);
+        }
+        let rs = ref_string(&app.id);
+        let fp_ref = libflatpak::Ref::parse(&rs).map_err(map_err)?;
+        let new = inst
+            .fetch_remote_metadata_sync(REMOTE, &fp_ref, gio::Cancellable::NONE)
+            .map_err(map_err)?;
+        let old = here
+            .load_metadata(gio::Cancellable::NONE)
+            .map_err(map_err)?;
+        let can = |b: &[u8]| permissions_in_words(&Metadata::Flatpak(&String::from_utf8_lossy(b)));
+        let before = can(&old);
+        let mut permissions = can(&new);
+        permissions.retain(|p| !before.contains(p));
+        let t = new_transaction(&inst)?;
+        t.add_update(&rs, &[], None).map_err(map_err)?;
+        let (download_size, installed_size) = sizes(&t).map_err(map_err)?;
+        Ok(InstallPlan {
+            app: app.clone(),
+            name: installed_name(&here, &app.id),
+            download_size,
+            installed_size,
+            permissions,
+            answers: Vec::new(),
+            needs_snapd: false,
+            steps: vec!["Download the new version".to_string()],
         })
+    }
+
+    fn update(&self, app: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+        let id = app.id.clone();
+        run_with_progress(
+            move |inst, t| {
+                installed_here(inst, &id)?;
+                t.add_update(&ref_string(&id), &[], None).map_err(map_err)
+            },
+            progress,
+        )
+    }
+
+    /// The icon in the catalogue, else the one the app installed.
+    fn icon(&self, app: &AppRef) -> Option<PathBuf> {
+        let inst = installation().ok()?;
+        let name = format!("{}.png", app.id);
+        let exported = inst.path()?.path()?.join("exports/share/icons/hicolor");
+        let catalogue = catalogue(&inst).map(|c| c.icon_dir.join(&name));
+        catalogue
+            .into_iter()
+            .chain(
+                ["128x128", "256x256", "64x64"].map(|s| exported.join(s).join("apps").join(&name)),
+            )
+            .find(|p| p.is_file())
     }
 
     fn uninstall(&self, app: &AppRef) -> Result<(), SourceError> {
@@ -375,10 +525,7 @@ impl SourceBackend for FlatpakBackend {
             let Ok(app) = AppRef::parse(Source::Flatpak, &id) else {
                 continue;
             };
-            let name = r
-                .appdata_name()
-                .map(|n| n.to_string())
-                .unwrap_or_else(|| id.to_string());
+            let name = installed_name(&r, &id);
             out.push(InstalledApp { app, name });
         }
         Ok(out)

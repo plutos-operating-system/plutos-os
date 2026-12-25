@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use pikko_appsrc::details::{
-    BLOCKS_MAX, CATEGORIES, NOTE_BLOCKS_MAX, PICTURES_MAX, RELEASES_MAX, tidy,
+    BLOCKS_MAX, NOTE_BLOCKS_MAX, PICTURES_MAX, RELEASES_MAX, is_list, main_category, tidy,
 };
 use pikko_appsrc::{AppEntry, AppRef, Block, Details};
 use serde_json::{Value, json};
@@ -15,9 +15,11 @@ use crate::{StoreModule, reach, source_word};
 
 const MAX_CARDS: usize = 12;
 const MAX_LISTED: usize = 60;
+const MAX_UPDATES: usize = 200;
 
 pub const OLD_LINE: &str = "The store can't be reached right now. Showing the last list.";
 const NO_LIST: &str = "I couldn't get that list right now. Please try again.";
+const NO_UPDATES: &str = "I couldn't look for updates. Please try again.";
 const NO_DETAILS: &str = "I couldn't get the details for that app.";
 const NO_CATEGORY: &str = "I don't know that category.";
 
@@ -86,7 +88,7 @@ impl StoreModule {
     }
 
     pub(crate) async fn category(&self, word: &str) -> Result<Value, String> {
-        if !CATEGORIES.contains(&word) {
+        if !is_list(word) {
             return Err(NO_CATEGORY.into());
         }
         let out = self.helper.run(&["category", word], SHELF_TIMEOUT).await?;
@@ -133,7 +135,35 @@ impl StoreModule {
         page["description"] = json!(blocks(&d.description, BLOCKS_MAX));
         page["releases"] = json!(releases);
         page["picture_count"] = json!(count);
+        page["category"] = json!(main_category(&d.entry.categories));
         Ok(page)
+    }
+
+    /// A few popular apps of the kinds already installed; none is no error.
+    pub(crate) async fn picked(&self) -> Result<Value, String> {
+        let out = self.helper.run(&["picked"], SHELF_TIMEOUT).await?;
+        let v = answer(&out, NO_LIST)?;
+        Ok(json!({ "apps": self.entries(&v, MAX_CARDS) }))
+    }
+
+    pub(crate) async fn updates(&self) -> Result<Value, String> {
+        let out = self.helper.run(&["updates"], SHELF_TIMEOUT).await?;
+        let v = answer(&out, NO_UPDATES)?;
+        let list = v.as_array().into_iter().flatten().filter_map(|u| {
+            let app: AppRef = serde_json::from_value(u["app"].clone()).ok()?;
+            AppRef::parse(app.source, &app.id).ok()?;
+            let notes: Vec<Block> = serde_json::from_value(u["notes"].clone()).unwrap_or_default();
+            let mut row = self.row(&app, u);
+            row["version"] = json!(u["version"].as_str().map(|v| tidy(v, 60)));
+            row["notes"] = json!(blocks(&notes, NOTE_BLOCKS_MAX));
+            Some(row)
+        });
+        // One source that can't be asked is said, so "up to date" is never
+        // claimed for apps nobody could check.
+        Ok(json!({
+            "apps": list.take(MAX_UPDATES).collect::<Vec<_>>(),
+            "unsure": !out.source_errors.is_empty(),
+        }))
     }
 
     pub(crate) async fn pictures(&self, app: &AppRef) -> Result<Value, String> {
@@ -192,6 +222,11 @@ mod tests {
                 launchers: dir.join("launchers"),
                 made: pikko_genapp::Store::new(dir.join("made")),
                 browser: None,
+                apps: crate::open::AppDirs {
+                    launchers: vec![dir.join("launchers")],
+                    packages: dir.join("packages"),
+                },
+                saved: dir.join("data/store-saved.json"),
             };
             let store = StoreModule::new(Helper::with_program(program), paths, tx);
             Rig { dir, store }
@@ -320,6 +355,72 @@ mod tests {
         // An answer about another app is not shown as this one's.
         let two = AppRef::parse(Source::Flatpak, "org.example.Two").unwrap();
         assert_eq!(wait(r.store.page(&two)).unwrap_err(), NO_DETAILS);
+    }
+
+    #[test]
+    fn updates_say_what_is_new_and_when_a_source_could_not_be_asked() {
+        let r = Rig::new();
+        let ok = json!({"ok": [
+            {"app": {"source": "flatpak", "id": "org.example.One"}, "name": "Paint box",
+             "icon": null, "version": "2.2", "notes": [{"kind": "text", "text": "Faster"}]},
+            {"app": {"source": "flatpak", "id": "org.example.Two"}, "name": "Two",
+             "icon": null, "version": null, "notes": null},
+            {"app": {"source": "flatpak", "id": "--user"}, "name": "Bad"},
+        ]});
+        r.answers("updates", std::slice::from_ref(&ok));
+        let v = wait(r.store.updates()).unwrap();
+        let apps = v["apps"].as_array().unwrap();
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0]["version"], "2.2");
+        assert_eq!(apps[0]["notes"][0]["text"], "Faster");
+        assert_eq!(apps[1]["version"], Value::Null);
+        assert_eq!(apps[1]["notes"], json!([]));
+        assert_eq!(v["unsure"], false);
+        let down = json!({"source_error": {"source": "flatpak", "kind": "offline"}});
+        r.answers("updates", &[down, json!({"ok": []})]);
+        assert_eq!(wait(r.store.updates()).unwrap()["unsure"], true);
+        r.answers("updates", &[]);
+        assert_eq!(wait(r.store.updates()).unwrap_err(), NO_UPDATES);
+    }
+
+    #[test]
+    fn save_keeps_the_words_the_store_showed() {
+        let r = Rig::new();
+        r.answers("picked", &[json!({"ok": [app("org.example.One")]})]);
+        let v = wait(r.store.picked()).unwrap();
+        assert_eq!(v["apps"][0]["name"], "Paint box");
+        let one = AppRef::parse(Source::Flatpak, "org.example.One").unwrap();
+        let v = wait(r.store.save(one.clone(), true)).unwrap();
+        assert_eq!(v["saved"][0]["name"], "Paint box");
+        assert_eq!(r.asked(), "picked\n", "nothing more was asked");
+        // An app it hasn't shown is looked up first; one that isn't there isn't kept.
+        let two = AppRef::parse(Source::Flatpak, "org.example.Two").unwrap();
+        r.answers(
+            "details",
+            &[json!({"ok": {"entry": app("org.example.Two"),
+            "description": [], "releases": [], "license": null, "pictures": 0}})],
+        );
+        let v = wait(r.store.save(two, true)).unwrap();
+        assert_eq!(v["saved"].as_array().unwrap().len(), 2);
+        let gone = AppRef::parse(Source::Flatpak, "org.example.Gone").unwrap();
+        assert!(wait(r.store.save(gone, true)).is_err());
+        let v = wait(r.store.save(one, false)).unwrap();
+        assert_eq!(v["saved"][0]["id"], "org.example.Two");
+        // The installed list has them too, and says what can be opened.
+        r.answers("installed", &[json!({"ok": [
+            {"app": {"source": "flatpak", "id": "org.example.One"}, "name": "Paint box", "icon": null},
+        ]})]);
+        let v = wait(r.store.installed());
+        assert_eq!(v["saved"][0]["id"], "org.example.Two");
+        assert_eq!(v["apps"][0]["can_open"], false);
+    }
+
+    #[test]
+    fn an_app_without_a_launcher_is_not_opened() {
+        let r = Rig::new();
+        let one = AppRef::parse(Source::Flatpak, "org.example.One").unwrap();
+        let e = wait(r.store.open(&one)).unwrap_err();
+        assert_eq!(e, "That app has nothing to open.");
     }
 
     #[test]

@@ -11,13 +11,13 @@ use gtk4::glib::prelude::ToVariant;
 use gtk4::{gio, glib};
 use pikko_bridge::CannedAsk;
 use pikko_shell_core::shellctl::{
-    CANNED_ASK, FORCE_QUIT_APP, HEADS, INTERFACE, PATH, REAPPLY_DISPLAYS, SET_PRESENTING,
-    SET_RIGHTS, SHARE_PICKER_EXE, SHARE_PICKER_OPEN, SHOW_APPROVAL, Shell1, XML,
+    CANNED_ASK, FORCE_QUIT_APP, HEADS, INTERFACE, LAUNCH_APP, PATH, REAPPLY_DISPLAYS,
+    SET_PRESENTING, SET_RIGHTS, SHARE_PICKER_EXE, SHARE_PICKER_OPEN, SHOW_APPROVAL, Shell1, XML,
     parse_show_approval,
 };
 
 use crate::host::Host;
-use crate::services::lock;
+use crate::services::{apps, lock};
 
 thread_local! {
     static CONN: RefCell<Option<gio::DBusConnection>> = const { RefCell::new(None) };
@@ -266,6 +266,23 @@ pub fn register(
                         "not an app's id",
                     ),
                 }
+                return;
+            }
+            // The App store's Open: an app the launcher shows, started as the
+            // dock starts it.
+            if method == LAUNCH_APP {
+                let id = params.try_child_value(0).and_then(|v| v.get::<String>());
+                glib::MainContext::default().spawn_local(async move {
+                    let started = match id {
+                        Some(id) => apps::launch(&id).await,
+                        None => Err(apps::LaunchError::NotListed),
+                    };
+                    match started {
+                        Ok(()) => invocation.return_value(None),
+                        Err(e) => invocation
+                            .return_dbus_error("org.freedesktop.DBus.Error.Failed", e.words()),
+                    }
+                });
                 return;
             }
             if method == REAPPLY_DISPLAYS {

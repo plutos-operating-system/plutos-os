@@ -5,6 +5,7 @@ use crate::details::Details;
 use crate::model::{AppEntry, AppRef, Source};
 use crate::perms::{Answer, PermissionLine};
 use std::fmt;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstallPlan {
@@ -26,6 +27,15 @@ pub struct InstalledApp {
     pub name: String,
 }
 
+/// An installed app its source has a newer version of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppUpdate {
+    pub app: AppRef,
+    pub name: String,
+    /// The version here now; empty when the app doesn't say.
+    pub version: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
     pub step: String,
@@ -42,6 +52,7 @@ pub enum SourceError {
     Denied,
     Busy,
     SnapdReadyAppFailed,
+    UpToDate,
     Other(String),
 }
 
@@ -57,6 +68,7 @@ impl SourceError {
             SourceError::Denied => "denied",
             SourceError::Busy => "busy",
             SourceError::SnapdReadyAppFailed => "snapd_ready_app_failed",
+            SourceError::UpToDate => "up_to_date",
             SourceError::Other(_) => "other",
         }
     }
@@ -78,6 +90,7 @@ impl fmt::Display for SourceError {
                 f,
                 "The Snap service is installed. The app isn't yet. Please try again."
             ),
+            SourceError::UpToDate => write!(f, "That app is already up to date."),
             SourceError::Other(m) => write!(f, "{m}"),
         }
     }
@@ -93,6 +106,23 @@ pub trait SourceBackend: Send + Sync {
     fn install(&self, app: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError>;
     fn uninstall(&self, app: &AppRef) -> Result<(), SourceError>;
     fn installed(&self) -> Result<Vec<InstalledApp>, SourceError>;
+    /// The installed apps with a newer version. A source that updates its apps
+    /// by itself (Ubuntu, the Snap service) has none to show.
+    fn updates(&self) -> Result<Vec<AppUpdate>, SourceError> {
+        Ok(Vec::new())
+    }
+    /// What an update would download. `permissions` holds only what the new
+    /// version may do and the one here may not.
+    fn plan_update(&self, _app: &AppRef) -> Result<InstallPlan, SourceError> {
+        Err(SourceError::UpToDate)
+    }
+    fn update(&self, _app: &AppRef, _: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+        Err(SourceError::UpToDate)
+    }
+    /// The icon of an installed app, if it is a file on this computer.
+    fn icon(&self, _app: &AppRef) -> Option<PathBuf> {
+        None
+    }
     /// What this source's catalogue says about these apps, in the order asked
     /// for. An app it doesn't have is left out.
     fn details(&self, _ids: &[String]) -> Result<Vec<Details>, SourceError> {

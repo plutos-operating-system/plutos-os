@@ -30,6 +30,10 @@ pub trait AppSourceRunner: Send + Sync {
     fn plan(&self, a: &AppRef) -> Result<InstallPlan, SourceError>;
     fn install(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError>;
     fn uninstall(&self, a: &AppRef) -> Result<(), SourceError>;
+    /// What an update would download and what the new version may do that the
+    /// one here may not (`permissions`).
+    fn plan_update(&self, a: &AppRef) -> Result<InstallPlan, SourceError>;
+    fn update(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError>;
     /// What is installed from the three sources. Used to say "already installed"
     /// before a card is shown. A runner that can't tell says nothing is installed.
     fn installed(&self) -> Result<Vec<InstalledApp>, SourceError> {
@@ -173,6 +177,7 @@ fn error_of(e: &Value, source: Option<Source>) -> SourceError {
         "denied" => SourceError::Denied,
         "busy" => SourceError::Busy,
         "snapd_ready_app_failed" => SourceError::SnapdReadyAppFailed,
+        "up_to_date" => SourceError::UpToDate,
         _ => {
             let m = clean(e.get("message").and_then(Value::as_str).unwrap_or(""), 200);
             SourceError::Other(if m.trim().is_empty() {
@@ -274,6 +279,26 @@ impl AppSourceRunner for HelperRunner {
             Some(a.source),
             self.install_timeout,
             &mut |_| {},
+        )
+        .map(|_| ())
+    }
+
+    fn plan_update(&self, a: &AppRef) -> Result<InstallPlan, SourceError> {
+        let v = self.run(
+            &["plan-update", source_word(a.source), &a.id],
+            Some(a.source),
+            self.plan_timeout,
+            &mut |_| {},
+        )?;
+        plan_of(&v, a).ok_or_else(|| SourceError::Other(GENERIC_FAILURE.into()))
+    }
+
+    fn update(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+        self.run(
+            &["update", source_word(a.source), &a.id],
+            Some(a.source),
+            self.install_timeout,
+            progress,
         )
         .map(|_| ())
     }

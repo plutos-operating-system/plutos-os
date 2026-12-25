@@ -66,6 +66,36 @@ AFTER=$($H installed | last | jq_py 'print(",".join(a["app"]["id"] for a in d["o
 if [ "$RC" = 0 ] && [ "$LISTED" = "$ID" ] && [ "$URC" = 0 ] && [ -z "$AFTER" ]; then ok install_then_listed_then_uninstall
 else fail install_then_listed_then_uninstall "rc=$RC listed=$LISTED urc=$URC after=$AFTER out=$OUT"; fi
 
+# update_finds_plans_and_gets_the_newer_version: a second version is put in a copy of the
+# fixture repo after the install; it may also see the camera, and the plan says only that.
+fresh
+cp -r /opt/fixture "$W/fixture" && chmod -R u+w "$W/fixture"
+sed -i "s|file:///opt/fixture|file://$W/fixture|" "$W/fixture/fixture.flatpakrepo"
+OLD_URL=$PIKKO_FLATHUB_URL
+export PIKKO_FLATHUB_URL=file://$W/fixture/fixture.flatpakrepo
+$H refresh >/dev/null
+$H install flatpak $ID >/dev/null
+NONE=$($H updates | last | jq_py 'print(len(d["ok"]))' 2>/dev/null)
+CURRENT=$($H plan-update flatpak $ID | last | jq_py 'print(d["error"]["kind"])' 2>/dev/null)
+ostree --repo="$W/fixture/repo" checkout -U "app/$ID/$(flatpak --default-arch)/stable" "$W/v2" 2>"$W/v2.txt" \
+  && sed -i 's/^\[Context\]$/[Context]\ndevices=all;/' "$W/v2/metadata" \
+  && head -c 90000 /dev/urandom > "$W/v2/files/share/more.bin" \
+  && flatpak build-export --disable-sandbox "$W/fixture/repo" "$W/v2" stable >>"$W/v2.txt" 2>&1 \
+  && flatpak build-update-repo "$W/fixture/repo" >>"$W/v2.txt" 2>&1
+FOUND=$($H updates | last | jq_py 'print(",".join(a["app"]["id"] for a in d["ok"]))' 2>/dev/null)
+OUT=$($H plan-update flatpak $ID); PRC=$?
+GAINS=$(echo "$OUT" | last | jq_py 'o=d["ok"]; print("one" if len(o["permissions"])==1 and o["download_size"]>0 else o)' 2>/dev/null)
+$H update flatpak $ID >"$W/update.txt"; URC=$?
+AFTER=$($H updates | last | jq_py 'print(len(d["ok"]))' 2>/dev/null)
+KEPT=$($H installed | last | jq_py 'print(",".join(a["app"]["id"] for a in d["ok"]))' 2>/dev/null)
+export PIKKO_FLATHUB_URL=$OLD_URL
+if [ "$NONE" = 0 ] && [ "$CURRENT" = up_to_date ] && [ "$FOUND" = "$ID" ] && [ "$PRC" = 0 ] \
+   && [ "$GAINS" = one ] && [ "$URC" = 0 ] && [ "$AFTER" = 0 ] && [ "$KEPT" = "$ID" ]; then
+  ok update_finds_plans_and_gets_the_newer_version
+else
+  fail update_finds_plans_and_gets_the_newer_version "none=$NONE current=$CURRENT found=$FOUND prc=$PRC gains=$GAINS urc=$URC after=$AFTER kept=$KEPT plan=$OUT update=$(cat "$W/update.txt") build=$(cat "$W/v2.txt")"
+fi
+
 # install_of_missing_ref_is_not_found
 fresh
 $H refresh >/dev/null

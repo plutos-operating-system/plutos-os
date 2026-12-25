@@ -1,4 +1,4 @@
-//! `apps.install` and `apps.uninstall`: apps from Ubuntu, the Snap Store or Flathub.
+//! `apps.install`, `apps.update` and `apps.uninstall`: apps from Ubuntu, the Snap Store or Flathub.
 //!
 //! The source and id are checked by `AppRef::parse` before anything else, and the
 //! helper is only ever given the parsed value. One approval covers everything the
@@ -18,6 +18,9 @@ use crate::tool::{ActionPlan, Outcome, Registry, Tool, ToolError};
 
 pub fn register(reg: &mut Registry, runner: Arc<dyn AppSourceRunner>) {
     reg.register(Box::new(AppsInstall {
+        runner: runner.clone(),
+    }));
+    reg.register(Box::new(AppsUpdate {
         runner: runner.clone(),
     }));
     reg.register(Box::new(AppsUninstall { runner }));
@@ -69,11 +72,18 @@ fn schema() -> Value {
 
 /// Plain words for a failure. `installing` picks the wording that fits.
 pub(crate) fn words(e: &SourceError, installing: bool) -> String {
-    let nothing = if installing {
-        "nothing was installed"
+    if installing {
+        words_for(e, "nothing was installed", true)
     } else {
-        "nothing was removed"
-    };
+        words_for(e, "nothing was removed", false)
+    }
+}
+
+fn update_words(e: &SourceError) -> String {
+    words_for(e, "nothing was changed", true)
+}
+
+fn words_for(e: &SourceError, nothing: &str, downloads: bool) -> String {
     match e {
         SourceError::Offline => {
             format!("You're offline, so {nothing}. Connect to the internet and try again.")
@@ -85,8 +95,8 @@ pub(crate) fn words(e: &SourceError, installing: bool) -> String {
         SourceError::DiskFull => format!(
             "There isn't enough space on this computer, so {nothing}. Free some space and try again."
         ),
-        SourceError::Interrupted if installing => {
-            "The download stopped, so nothing was installed. Please try again.".into()
+        SourceError::Interrupted if downloads => {
+            format!("The download stopped, so {nothing}. Please try again.")
         }
         SourceError::Interrupted => "That stopped part way. Please try again.".into(),
         SourceError::NotFound => "I can't find that app.".into(),
@@ -238,6 +248,86 @@ impl Tool for AppsInstall {
             }),
             Err(e) => Ok(Outcome::Refused {
                 message: words(&e, true),
+            }),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ update
+
+/// Gets the newer version of one installed app. The card says what the new
+/// version may do that the one here may not, so an update can't quietly gain
+/// a permission. There is no way back to the old version, and it says so; that
+/// also means it always asks.
+pub struct AppsUpdate {
+    runner: Arc<dyn AppSourceRunner>,
+}
+
+#[async_trait]
+impl Tool for AppsUpdate {
+    fn name(&self) -> &'static str {
+        "apps.update"
+    }
+    fn action(&self) -> &'static str {
+        "apps.update"
+    }
+    fn irreversible(&self) -> bool {
+        true
+    }
+    fn description(&self) -> &'static str {
+        "Update one installed app from Flathub (flatpak) to its newest version. Ubuntu and the Snap service update their own apps."
+    }
+    fn schema(&self) -> Value {
+        schema()
+    }
+
+    async fn plan(&self, args: &Value) -> Result<ActionPlan, ToolError> {
+        let app = parse(args)?;
+        let runner = self.runner.clone();
+        let asked = app.clone();
+        let plan = blocking(move || runner.plan_update(&asked))
+            .await?
+            .map_err(|e| ToolError::Failed(update_words(&e)))?;
+        let name = strip_control(&plan.name, false);
+        let mut details = vec![
+            from_line(app.source),
+            format!("Download: {}", size_words(plan.download_size)),
+        ];
+        let mut perms = plan.permissions.clone();
+        perms.sort_by_key(|p| level_rank(p.level));
+        if perms.is_empty() {
+            details.push("It can do the same things as before".into());
+        }
+        details.extend(
+            perms
+                .into_iter()
+                .map(|p| format!("New: {}", strip_control(&p.words, false))),
+        );
+        Ok(ActionPlan {
+            action: "apps.update".into(),
+            summary: format!("Update {name}. This can't be undone."),
+            details,
+            needs_undo: false,
+            approve_label: Some(format!("Update {name}")),
+        })
+    }
+
+    async fn apply(&self, plan: &ActionPlan, args: &Value) -> Result<Outcome, ToolError> {
+        let app = parse(args)?;
+        let label = plan.approve_label.as_deref().unwrap_or("");
+        let name = label.strip_prefix("Update ").unwrap_or(&app.id).to_string();
+        let runner = self.runner.clone();
+        let target = app.clone();
+        let res = blocking(move || runner.update(&target, &mut |_| {})).await?;
+        match res {
+            Ok(()) => Ok(Outcome::Done {
+                message: format!("Updated {name}."),
+                result: Some(
+                    json!({"source": source_word(app.source), "id": app.id, "name": name}),
+                ),
+            }),
+            Err(e) => Ok(Outcome::Refused {
+                message: update_words(&e),
             }),
         }
     }
