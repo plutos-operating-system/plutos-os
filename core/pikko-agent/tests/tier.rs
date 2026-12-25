@@ -318,7 +318,10 @@ mod action_names {
 
     fn executor() -> Executor {
         let mut reg = Registry::new();
-        reg.register(Box::new(Named("display.set_brightness", "display.brightness")));
+        reg.register(Box::new(Named(
+            "display.set_brightness",
+            "display.brightness",
+        )));
         reg.register(Box::new(Named("notes.save", "notes.save")));
         Executor::new(
             Policy::defaults(),

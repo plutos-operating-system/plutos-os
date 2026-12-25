@@ -123,8 +123,8 @@ fn distance(a: &str, b: &str) -> usize {
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;
     }
-    for j in 0..=b.len() {
-        d[0][j] = j;
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
     }
     for i in 1..=a.len() {
         for j in 1..=b.len() {
@@ -151,7 +151,11 @@ fn close_enough(name: &str, dist: usize) -> bool {
 /// name is in that family, and any name a built-in wildcard covers, unless it
 /// is a near miss of a known exact name.
 fn check_name(action: &str, extra: &[&str]) -> Result<(), PolicyError> {
-    let known: Vec<&str> = DEFAULTS.iter().map(|(p, _)| *p).chain(extra.iter().copied()).collect();
+    let known: Vec<&str> = DEFAULTS
+        .iter()
+        .map(|(p, _)| *p)
+        .chain(extra.iter().copied())
+        .collect();
     let exact = |n: &str| known.contains(&n);
     let family_known = |prefix: &str| {
         !prefix.is_empty()
@@ -180,11 +184,17 @@ fn check_name(action: &str, extra: &[&str]) -> Result<(), PolicyError> {
     };
     // The closest known name, for "did you mean".
     let suggest = || -> Option<String> {
+        // No action name is this long, and comparing costs time.
+        if action.chars().count() > 64 {
+            return None;
+        }
         let mut candidates: Vec<String> = known.iter().map(|k| k.to_string()).collect();
         // A slip in the family part: try each known family with the rest kept.
         if let Some((family, rest)) = action.split_once('.') {
-            let mut families: Vec<&str> =
-                known.iter().filter_map(|k| k.split_once('.').map(|(f, _)| f)).collect();
+            let mut families: Vec<&str> = known
+                .iter()
+                .filter_map(|k| k.split_once('.').map(|(f, _)| f))
+                .collect();
             families.sort_unstable();
             families.dedup();
             for f in families {
@@ -213,7 +223,7 @@ fn check_name(action: &str, extra: &[&str]) -> Result<(), PolicyError> {
     }
     // Covered by a family wildcard, but one slip away from a real action:
     // almost certainly a typo for it.
-    if !action.ends_with(".*") {
+    if !action.ends_with(".*") && action.chars().count() <= 64 {
         let near = known
             .iter()
             .filter(|k| !k.ends_with(".*"))
