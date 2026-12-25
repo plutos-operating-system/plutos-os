@@ -993,6 +993,9 @@ pub enum AppCall {
     BrowserSuggest {
         text: String,
     },
+    /// Browser: what the new tab page shows (`BrowserStart`, from this
+    /// computer's history and bookmarks only).
+    BrowserStart,
     /// Browser: the search engine chosen at first run (an id of the list the
     /// `browser_first_run` event gave).
     BrowserFirstRun {
@@ -2326,6 +2329,7 @@ impl AppCall {
             | AppCall::BrowserOpenFirefox
             | AppCall::BrowserTab { .. }
             | AppCall::BrowserSuggest { .. }
+            | AppCall::BrowserStart
             | AppCall::BrowserFirstRun { .. }
             | AppCall::BrowserRestart
             | AppCall::BrowserResend { .. }
