@@ -362,7 +362,10 @@ enum Req {
     /// ask for its picture.
     Canvas(Option<String>),
     /// Ask for the last canvas's picture for `secs`, `gap_ms` apart.
-    CanvasLoop { secs: u64, gap_ms: u64 },
+    CanvasLoop {
+        secs: u64,
+        gap_ms: u64,
+    },
 }
 
 /// Reads the tree into `seen` until the window keyed `window.<app>` holds a

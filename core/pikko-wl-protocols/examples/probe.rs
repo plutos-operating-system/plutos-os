@@ -3235,7 +3235,13 @@ mod linux {
             top.set_app_id(app.to_string());
             top.set_title("AnimProbe".to_string());
             let (file, bufs) = buffer_pair(&shm, &qh, (w, h), [0x20, 0x40, 0x80])?;
-            if !map_xdg(&mut queue, &mut state, (&surface, &xdg, 1), &bufs[0], (w, h))? {
+            if !map_xdg(
+                &mut queue,
+                &mut state,
+                (&surface, &xdg, 1),
+                &bufs[0],
+                (w, h),
+            )? {
                 return Ok(());
             }
             emit("{\"mapped\":true}");
