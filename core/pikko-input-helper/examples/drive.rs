@@ -188,11 +188,11 @@ async fn main() -> std::process::ExitCode {
             .with_pap_fd(cfg!(target_os = "linux")),
     )));
     if let Some(scope) = dump {
-        if let Some(ms) = wait {
-            if let Err(e) = remote.pap_config(Default::default()).await {
-                eprintln!("The helper didn't start: {e}");
-                return std::process::ExitCode::from(1);
-            }
+        if wait.is_some()
+            && let Err(e) = remote.pap_config(Default::default()).await
+        {
+            eprintln!("The helper didn't start: {e}");
+            return std::process::ExitCode::from(1);
         }
         if let Ok(text) = std::env::var("DRIVE_PAP_SITES") {
             let sites: std::collections::BTreeMap<String, u8> = match serde_json::from_str(&text) {
