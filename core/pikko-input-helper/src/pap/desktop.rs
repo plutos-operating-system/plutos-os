@@ -1343,6 +1343,9 @@ impl Native<'_, '_> {
         let m = &s.mirror;
         let root = m.root()?;
         let shell = matches!(place, Place::Shell { .. });
+        // A site reader's pages are gated by their sites (Task 45h): only in
+        // its windows.
+        let stamps = self.stamps && matches!(place, Place::Window { .. });
         // Bounds are the surface's: add its origin, then cut them to it.
         // A window's name is the compositor's title, not what the app says.
         let mut title = None;
@@ -1375,9 +1378,6 @@ impl Native<'_, '_> {
         // The root first: if not even it fits, nothing of the source's
         // (verbs included) takes any of the response's room.
         let mut n = self.copy(m, root, origin, clip, shell, &HashMap::new(), None);
-        // A site reader's pages are gated by their sites (Task 45h): only in
-        // its windows.
-        let stamps = self.stamps && matches!(place, Place::Window { .. });
         n.role = if shell {
             Role::Pane
         } else if self.document.is_none() {
