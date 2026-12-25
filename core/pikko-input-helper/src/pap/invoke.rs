@@ -183,13 +183,9 @@ enum Plan {
         /// The desktop node to press if it falls back (a press only), and
         /// its name in the tree that was judged.
         press: Option<Press>,
-        /// A browser's document (Task 44c): where it is, where its tree was
-        /// placed, and what the node was judged as.
-        doc: Option<Box<DocInvoke>>,
-        /// A node of a site reader's page (Task 45m, Plutos Browser): what
-        /// it was judged as, sent on the invoke (`Invoke.expect`) for the
-        /// page to check as the action starts.
-        expect: Option<InvokeExpect>,
+        /// A node on a page: a browser's document (Task 44c), or a site
+        /// reader's page (Task 45m). Boxed, as few invokes have one.
+        page: Option<Box<OnPage>>,
     },
     /// A node the bridge read: its app's accessibility action when the
     /// helper knows its object (`job`), else, or when the app can't, input
@@ -203,6 +199,18 @@ enum Plan {
     },
     /// Nothing to do: the answer.
     Answer(PapInvokeOutcome),
+}
+
+/// What an invoke on a page carries.
+#[derive(Debug)]
+enum OnPage {
+    /// A browser's document (Task 44c): where it is, where its tree was
+    /// placed, and what the node was judged as.
+    Doc(DocInvoke),
+    /// A node of a site reader's page (Task 45m, Plutos Browser): what it
+    /// was judged as, sent on the invoke (`Invoke.expect`) for the page to
+    /// check as the action starts.
+    Site(InvokeExpect),
 }
 
 /// An invoke on a browser's document (Task 44c).
@@ -459,12 +467,12 @@ fn plan_now(desktop: &Desktop, sources: &Sources, inv: &PapInvoke) -> Plan {
                     }
                     let mut planned =
                         standard_native(n, src, own, index, (id, was, seen_path.as_slice()), inv);
-                    if let Plan::Native {
-                        doc: d, expect: e, ..
-                    } = &mut planned
-                    {
-                        *d = doc;
-                        *e = site_expect;
+                    if let Plan::Native { page, .. } = &mut planned {
+                        *page = match (doc, site_expect) {
+                            (Some(d), _) => Some(Box::new(OnPage::Doc(*d))),
+                            (None, Some(e)) => Some(Box::new(OnPage::Site(e))),
+                            (None, None) => None,
+                        };
                     }
                     planned
                 }
@@ -528,8 +536,7 @@ fn standard_native(
             id,
             name: was.name.clone(),
         }),
-        doc: None,
-        expect: None,
+        page: None,
     }
 }
 
@@ -561,8 +568,7 @@ fn native(
         risk: desc.risk.max(node_risk(&desc.id, &desc.label, path)),
         shortcut: desc.shortcut.clone().filter(|s| !s.trim().is_empty()),
         press: None,
-        doc: None,
-        expect: None,
+        page: None,
     }
 }
 
@@ -659,7 +665,7 @@ async fn invoke_once(
         let s = lock(native);
         plan(&d, &s, &inv)
     };
-    let (src, node, action, params, risk, shortcut, press, doc, expect) = match planned {
+    let (src, node, action, params, risk, shortcut, press, page) = match planned {
         Plan::Answer(o) => return Ok(o),
         Plan::Bridge {
             risk,
@@ -712,11 +718,13 @@ async fn invoke_once(
             risk,
             shortcut,
             press,
-            doc,
-            expect,
-        } => (
-            src, node, action, params, risk, shortcut, press, doc, expect,
-        ),
+            page,
+        } => (src, node, action, params, risk, shortcut, press, page),
+    };
+    let (doc, expect) = match page.map(|p| *p) {
+        Some(OnPage::Doc(d)) => (Some(d), None),
+        Some(OnPage::Site(e)) => (None, Some(e)),
+        None => (None, None),
     };
     // A browser's document: the helper is its only gate (Task 44c).
     if let Some(d) = &doc {
