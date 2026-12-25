@@ -143,7 +143,10 @@ fn framework_apps_get_app_and_pap_only() {
         );
     }
     // An app without PAP rights gets no PAP call; its others still pass.
-    let no_pap = Entry { pap: false, ..PILOT };
+    let no_pap = Entry {
+        pap: false,
+        ..PILOT
+    };
     assert!(matches!(
         route_framework(&no_pap, &with_args("pap_open", r#"{"token":"a1"}"#)),
         Err(CallError::NotAllowed(_))
@@ -153,5 +156,8 @@ fn framework_apps_get_app_and_pap_only() {
 
 #[test]
 fn max_call_bytes_is_the_bridges() {
-    assert_eq!(plutos_app::MAX_CALL_BYTES, pikko_app_bridge::MAX_MESSAGE_BYTES);
+    assert_eq!(
+        plutos_app::MAX_CALL_BYTES,
+        pikko_app_bridge::MAX_MESSAGE_BYTES
+    );
 }
