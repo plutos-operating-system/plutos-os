@@ -343,15 +343,29 @@ stage_squash() { # ROOT SQUASHFS
 
 # The live menu: grub-live.cfg with Task 3's command line, the live guards and, for THEME (a
 # theme folder with theme.txt and its .pf2 fonts, copied to /boot/grub/themes/pikko on the
-# medium; "" for none), the lines that load it.
+# medium; "" for none), the lines that load it. Under Secure Boot, signed GRUB refuses every
+# font file that is not built in ("prohibited by secure boot policy": shim_lock allows
+# configs, themes and pictures, not fonts) and sets shim_lock=y (lockdown=y too): the theme
+# is then left out, so the menu is plain text with no error. Elsewhere it is used only when
+# its fonts load.
 grub_live_cfg() { # THEME OUT
   local th="$1" out="$2" tf f
   tf="$(mktemp)"
   if [ -n "$th" ]; then
     {
-      printf 'insmod all_video\ninsmod gfxterm\ninsmod gfxmenu\ninsmod png\nset gfxmode=auto\nset gfxpayload=keep\n'
-      for f in "$th"/*.pf2; do echo "loadfont /boot/grub/themes/pikko/$(basename "$f")"; done
-      printf 'terminal_output gfxterm\nset theme=/boot/grub/themes/pikko/theme.txt\n'
+      printf '# The theme, but not under Secure Boot (GRUB refuses its fonts there).\n'
+      printf 'set pikko_theme=y\n'
+      printf 'if [ "${shim_lock}" = y ]; then set pikko_theme=n; fi\n'
+      printf 'if [ "${lockdown}" = y ]; then set pikko_theme=n; fi\n'
+      printf 'if [ "${pikko_theme}" = y ]; then\n'
+      printf '  insmod all_video\n  insmod gfxterm\n  insmod gfxmenu\n  insmod png\n'
+      for f in "$th"/*.pf2; do
+        printf '  if loadfont /boot/grub/themes/pikko/%s; then set pikko_font=y; else set pikko_theme=n; fi\n' "$(basename "$f")"
+      done
+      printf 'fi\n'
+      printf 'if [ "${pikko_theme}" = y ]; then\n'
+      printf '  set gfxmode=auto\n  set gfxpayload=keep\n  terminal_output gfxterm\n  set theme=/boot/grub/themes/pikko/theme.txt\n'
+      printf 'fi\n'
     } >"$tf"
   fi
   awk -v cmd="$CMDLINE" -v live="$LIVE_GUARDS" -v tf="$tf" '
@@ -371,8 +385,9 @@ stage_iso() { # ROOT SQUASHFS ISO
   ln "$sq" "$isodir/casper/filesystem.squashfs" 2>/dev/null || cp "$sq" "$isodir/casper/filesystem.squashfs"
   du -sxb --exclude=boot "$r" | cut -f1 >"$isodir/casper/filesystem.size"
   chroot "$r" dpkg-query -W >"$isodir/casper/filesystem.manifest"
-  # casper takes the live user's name from the first word: "pikko" (Task 3 CMDLINE).
-  echo "Pikko OS $VERSION amd64" >"$isodir/.disk/info"
+  # What the medium is called. casper would take the live user's name from its first word;
+  # pikko-live's casper.conf sets FLAVOUR, so the live user stays pikko (Task 3 CMDLINE).
+  echo "Plutos OS $VERSION amd64" >"$isodir/.disk/info"
   # SP3's GRUB theme, when the image has it with its fonts (a stub has no fonts).
   local th="$r/usr/share/grub/themes/pikko"
   if [ -f "$th/theme.txt" ] && ls "$th"/*.pf2 >/dev/null 2>&1; then
