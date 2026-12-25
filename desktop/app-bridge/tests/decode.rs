@@ -524,8 +524,9 @@ fn no_call_takes_a_path_or_command() {
         call_inline.matches("{ \"call\": ").count(),
         // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2, the
         // new tab page 1. (The System monitor's 2 went with it to its own
-        // folder.) Office's `office_preview`.
-        328,
+        // folder.) The App store's front page, categories and app pages: 4.
+        // Office's `office_preview`.
+        332,
         "{call_inline}"
     );
 
