@@ -363,6 +363,7 @@ impl PageHost for Host {
             b.emit_raw(r#"{"event":"browser_key","data":{"offered":false}}"#);
         }
         b.area.show(view);
+        b.area.set_blank(b.is_blank());
         if let Some(p) = b.pap.get() {
             p.set_front(Some(view));
         }
@@ -399,6 +400,8 @@ impl Browser {
             .build();
         if private {
             private::mark(&window);
+        } else {
+            private::light(&window);
         }
         let prefix = scheme::app_prefix("browser");
         let chrome = views.create_in(prefix.clone());
@@ -460,14 +463,22 @@ impl Browser {
         // The chrome and the front page, as one PAP tree (Task 45g): never a
         // private window's, nor a web app's.
         if !private && web_app.is_none() {
-            let _ = b.pap.set(pap::WindowPap::new(
+            let p = pap::WindowPap::new(
                 AppId::Browser.app_id(),
                 &b.window,
                 &b.chrome,
                 &overlay,
                 sites::for_this_process(),
                 assets::PAP_OUTSIDE_JS,
-            ));
+            );
+            // The tab strip names only the allowed sites' pages.
+            let weak = Rc::downgrade(&b);
+            p.on_sites_changed(move || {
+                if let Some(b) = weak.upgrade() {
+                    b.changed();
+                }
+            });
+            let _ = b.pap.set(p);
         }
         // Every event but the state goes to the chrome as it comes; the
         // state is sent by `emit`, with the window's tools.
@@ -722,6 +733,11 @@ impl Browser {
     pub fn page(&self) -> Option<WebView> {
         let tabs = self.tabs.get()?;
         tabs.view(tabs.front())
+    }
+
+    /// The front tab shows the chrome's new tab page.
+    pub fn is_blank(&self) -> bool {
+        self.tabs.get().is_some_and(|t| t.is_blank(t.front()))
     }
 
     /// Whether `view` is the front tab's.
@@ -1061,6 +1077,7 @@ impl Browser {
             }
             call @ (AppCall::BrowserTab { .. }
             | AppCall::BrowserSuggest { .. }
+            | AppCall::BrowserStart
             | AppCall::BrowserFirstRun { .. }
             | AppCall::BrowserRestart
             | AppCall::BrowserResend { .. }) => {
@@ -1186,7 +1203,12 @@ impl Browser {
 
     pub fn state(&self) -> BrowserState {
         let mut state = match self.tabs.get() {
-            Some(tabs) => tabs.state(),
+            // A tab is named to the assistant only on an allowed site, and
+            // only in a window it may read at all (Task 45h).
+            Some(tabs) => match self.pap.get() {
+                Some(p) => tabs.state_with(&|url| p.readable(url)),
+                None => tabs.state(),
+            },
             None => BrowserState {
                 window: 0,
                 private: self.private,
@@ -1247,6 +1269,7 @@ impl Browser {
 
     fn emit(&self) {
         let state = self.state();
+        self.area.set_blank(self.is_blank());
         // The window's title names the site from the browser's own record of
         // the page on screen, never the page's words, so no page can dress
         // its window up as something else. A private window's title never
@@ -1319,6 +1342,7 @@ fn web_app_takes(call: &AppCall) -> bool {
         AppCall::BrowserTab { op } => !matches!(op, TabOp::New | TabOp::Reopen),
         AppCall::BrowserBookmark { .. }
         | AppCall::BrowserSuggest { .. }
+        | AppCall::BrowserStart
         | AppCall::BrowserFirstRun { .. } => false,
         _ => true,
     }
@@ -1386,6 +1410,8 @@ fn plain_refusal(
         .build();
     if private {
         private::mark(&window);
+    } else {
+        private::light(&window);
     }
     let column = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     column.set_halign(gtk4::Align::Center);

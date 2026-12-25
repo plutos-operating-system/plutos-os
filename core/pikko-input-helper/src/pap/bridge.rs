@@ -493,7 +493,7 @@ impl<'a> BridgeCtx<'a> {
     }
 
     /// The rights decided for `site`: none unless told.
-    fn site_rights(&self, site: &Site) -> u8 {
+    pub(super) fn site_rights(&self, site: &Site) -> u8 {
         if self.never_show.hides_site(site.as_str()) {
             return 0;
         }
@@ -1227,7 +1227,7 @@ const SITE_SEE_TEXT: u8 = 2;
 /// node `n`: a name that is the title or holds it (a title of four or more
 /// letters), and any name, description or value that holds the host. The
 /// closed page itself has none to take.
-fn scrub_node(n: &mut Node, title: &str, hosts: &[String]) {
+pub(super) fn scrub_node(n: &mut Node, title: &str, hosts: &[String]) {
     let title = title.trim();
     let shows = |s: &str| {
         let lower = s.to_lowercase();
@@ -1711,7 +1711,7 @@ fn doc_name(name: &str, site: &Site) -> String {
 /// open page it starts with (`open`: each host as shown and as the network
 /// writes it), else nothing; a name or description that looks like one, or
 /// holds an open page's host and more, goes.
-fn chrome_address(n: &mut Node, open: &[(String, String)]) {
+pub(super) fn chrome_address(n: &mut Node, open: &[(String, String)]) {
     let bare = |s: &str| {
         let lower = s.trim().to_lowercase();
         let lower = lower
