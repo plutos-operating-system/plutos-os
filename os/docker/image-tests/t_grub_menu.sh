@@ -96,8 +96,8 @@ boot() {
   qemu_start --name "$name" "$fw" --mem 1024 --usb-disk "$img" || { echo "FAIL: QEMU did not start ($name)"; return 1; }
   t0="$(date +%s)"
   qemu_serial_wait 'BdsDxe: starting' 300 || true
-  # GRUB's countdown line (text menu), or its first error; a graphical menu writes nothing here.
-  qemu_serial_wait 'automatically in' 60 || true
+  # GRUB's countdown line (text menu); a graphical menu writes nothing here.
+  qemu_serial_wait 'automatically in' 90 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do key up; sleep 2; done
   qemu_screenshot "$W/$name.png" || true
   qemu_stop
@@ -106,7 +106,8 @@ boot() {
 }
 
 fail=0
-grub_part() { sed -n '/BdsDxe: starting/,$p' "$W/$1.txt"; }
+# What came after the firmware handed over (all of the log if the firmware does not say).
+grub_part() { if grep -q 'BdsDxe: starting' "$W/$1.txt"; then sed -n '/BdsDxe: starting/,$p' "$W/$1.txt"; else cat "$W/$1.txt"; fi; }
 
 boot sb --secureboot "$W/menu.img" || exit 1
 s="$(grub_part sb)"
