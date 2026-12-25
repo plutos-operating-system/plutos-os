@@ -522,10 +522,10 @@ fn no_call_takes_a_path_or_command() {
     let call_inline = &types[0].1;
     assert_eq!(
         call_inline.matches("{ \"call\": ").count(),
-        // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2. (The
-        // System monitor's 2 went with it to its own folder.) Suggestions for
-        // repeated jobs: 3.
-        329,
+        // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2, the
+        // new tab page 1. (The System monitor's 2 went with it to its own
+        // folder.) Suggestions for repeated jobs: 3.
+        330,
         "{call_inline}"
     );
 
@@ -1027,6 +1027,7 @@ fn browser_state_is_the_event_the_chrome_reads() {
             note: None,
             needs_firefox: None,
             readable: false,
+            blank: false,
         }],
         window: 1,
         private: false,
