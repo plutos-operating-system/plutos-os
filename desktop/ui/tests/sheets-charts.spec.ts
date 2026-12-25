@@ -237,7 +237,7 @@ test("the wheel over a chart scrolls the sheet, and a drag at its edge does too"
   const from = await middle(page);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(from.x, grid.y + grid.height - 20, { steps: 5 });
+  await page.mouse.move(from.x, grid.y + grid.height - 6, { steps: 5 });
   await expect.poll(() => sheet(page).getByRole("grid").evaluate((g) => g.scrollTop)).toBeGreaterThan(ROW_H * 6);
   await page.mouse.up();
   await expect.poll(async () => (await places(page))[0]![1]).toBeGreaterThan(8);
