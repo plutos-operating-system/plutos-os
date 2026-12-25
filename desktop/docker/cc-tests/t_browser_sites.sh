@@ -254,7 +254,10 @@ done
 echo "ok: private_window_is_never_read"
 kill "$BROWSER_PID" 2>/dev/null || true
 wait "$BROWSER_PID" 2>/dev/null || true
-rig_wait '! pgrep -f "WebKit(Web|Network)Process" >/dev/null' 20 || fail "WebKit's processes outlived the browser"
+# (The shell and Settings draw with WebKit too: only the browser is waited
+# for, and its name on the bus.)
+rig_wait '! kill -0 "$BROWSER_PID" 2>/dev/null' 20 || fail "the browser didn't stop"
+rig_wait '! rig_bus_has session org.pikkoos.Browser' 20 || fail "the browser's name outlived it"
 
 # ---- helper_is_the_gate: the test-hooks build reads both sites' pages
 # (PIKKO_BROWSER_TEST_SITES), but the session allowed only A
