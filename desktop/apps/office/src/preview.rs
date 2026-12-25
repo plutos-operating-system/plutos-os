@@ -134,7 +134,7 @@ fn document(d: &Document) -> Value {
         for _ in 0..(n / LINE_CHARS).min(LINES) {
             rows.push(json!([look, 100]));
         }
-        if n % LINE_CHARS > 0 {
+        if !n.is_multiple_of(LINE_CHARS) {
             rows.push(json!([look, share(n % LINE_CHARS, LINE_CHARS)]));
         }
     };

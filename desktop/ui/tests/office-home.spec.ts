@@ -207,6 +207,7 @@ test("a file moved or deleted since says so, opens no tab, and leaves the list",
 
 test("the list doesn't wait for the pictures, and few are asked for at once", async ({ page }) => {
   await mountApp(page, "office", { replies: { office_recent: { files: [] } } });
+  await expect(page.getByText("Nothing here yet.")).toBeVisible();
   const files = Array.from({ length: 24 }, (_, i): File => ({ ...FILES[i % 6]!, name: `File ${i}.pikkodoc`, kind: "doc", picture: PLAN }));
   await page.evaluate((r) => {
     Object.assign(window.__mockApp!.replies, r);
@@ -296,7 +297,16 @@ test("golden: office-home-no-picture", async ({ page }) => {
     { ...FILES[3]!, picture: none("broken") },
   ]);
   await expect(page.locator(".tile-why")).toHaveCount(4);
+  await page.mouse.move(0, 0);
+  // The reason takes no more room than a picture: the names stay on one line.
+  const tops = await tiles(page).locator(".tile-name").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  await expect(page.getByRole("region", { name: "Recent files" })).toHaveScreenshot("office-home-no-picture.png");
+});
+
+test("golden: office-home-templates", async ({ page }) => {
+  await mount(page);
   await more(page).click();
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("office-home-no-picture.png");
+  await expect(fresh(page)).toHaveScreenshot("office-home-templates.png");
 });

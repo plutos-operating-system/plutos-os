@@ -261,6 +261,10 @@
   overflow: hidden;
   forced-color-adjust: none;
 }
+/* Room for the reason under a page that has no picture. */
+.tile-art:has(.tile-why) .art {
+  zoom: 0.75;
+}
 .mini i,
 .mini b {
   height: 3px;
@@ -424,4 +428,16 @@
   border-radius: 2px;
   background: currentColor;
   opacity: 0.2;
+}
+/* Office's smallest window: a little air on both sides of the wide ones. */
+@media (max-width: 1080px) {
+  .mini-slide {
+    width: 108px;
+    height: 62px;
+    padding: 10px 12px;
+  }
+  .mini-grid,
+  .mini-chart {
+    width: 104px;
+  }
 }
