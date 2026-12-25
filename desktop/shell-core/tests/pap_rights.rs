@@ -582,7 +582,10 @@ fn rebuild(chunks: &[(Vec<u8>, u32)]) -> Vec<String> {
 }
 
 fn site_list(t: &RightsTable, app: &str) -> Vec<String> {
-    t.sites_for(app).iter().map(|s| s.as_str().to_string()).collect()
+    t.sites_for(app)
+        .iter()
+        .map(|s| s.as_str().to_string())
+        .collect()
 }
 
 fn saved_site(rights: Rights) -> SavedSite {
@@ -600,27 +603,54 @@ fn only_plutos_browser_reads_sites() {
 #[test]
 fn sites_for_lists_sites_with_see_saved_and_this_sessions() {
     let mut saved = RightsFile::default();
-    saved.sites.insert("https://a.example".into(), saved_site(Rights::SEE));
+    saved
+        .sites
+        .insert("https://a.example".into(), saved_site(Rights::SEE));
     // Text without see is no see.
-    saved.sites.insert("https://b.example".into(), saved_site(Rights::SEE_TEXT));
-    saved.sites.insert("https://c.example".into(), saved_site(Rights::SEE | Rights::ACT));
+    saved
+        .sites
+        .insert("https://b.example".into(), saved_site(Rights::SEE_TEXT));
+    saved.sites.insert(
+        "https://c.example".into(),
+        saved_site(Rights::SEE | Rights::ACT),
+    );
     let mut t = table(saved);
     assert_eq!(
         site_list(&t, BROWSER),
         ["https://a.example", "https://c.example"]
     );
     // This session's answers: a new site, and a no to a saved one.
-    t.grant_site("https://d.example", BROWSER, Rights::SEE, GrantUntil::Session);
-    t.grant_site("https://c.example", BROWSER, Rights::NONE, GrantUntil::Session);
+    t.grant_site(
+        "https://d.example",
+        BROWSER,
+        Rights::SEE,
+        GrantUntil::Session,
+    );
+    t.grant_site(
+        "https://c.example",
+        BROWSER,
+        Rights::NONE,
+        GrantUntil::Session,
+    );
     assert_eq!(
         site_list(&t, BROWSER),
         ["https://a.example", "https://d.example"]
     );
     // Wherever it was allowed: a site's rights are its own (agentd's too).
-    t.grant_site("http://localhost:8080", FIREFOX, Rights::SEE, GrantUntil::Session);
+    t.grant_site(
+        "http://localhost:8080",
+        FIREFOX,
+        Rights::SEE,
+        GrantUntil::Session,
+    );
     assert!(site_list(&t, BROWSER).contains(&"http://localhost:8080".to_string()));
     // Only a site reader is told any.
-    for app in [FIREFOX, MAIL, "org.pikkoos.Notes", "org.pikkoos.Browser.Private"] {
+    for app in [
+        FIREFOX,
+        MAIL,
+        "org.pikkoos.Notes",
+        "org.pikkoos.Browser.Private",
+    ] {
         assert!(t.sites_for(app).is_empty(), "{app}");
     }
     t.end_session();
@@ -634,8 +664,12 @@ fn sites_for_lists_sites_with_see_saved_and_this_sessions() {
 #[test]
 fn sites_for_leaves_out_never_show_and_damaged() {
     let mut saved = RightsFile::default();
-    saved.sites.insert("https://a.example".into(), saved_site(Rights::ALL));
-    saved.sites.insert("https://intranet.example".into(), saved_site(Rights::ALL));
+    saved
+        .sites
+        .insert("https://a.example".into(), saved_site(Rights::ALL));
+    saved
+        .sites
+        .insert("https://intranet.example".into(), saved_site(Rights::ALL));
     let ns = NeverShow::from_read(Ok("sites = [\"https://intranet.example\"]\n".into()));
     let t = RightsTable::new(saved.clone(), ns);
     assert_eq!(site_list(&t, BROWSER), ["https://a.example"]);
@@ -647,14 +681,21 @@ fn sites_for_leaves_out_never_show_and_damaged() {
     damaged.damaged = true;
     let mut t = table(damaged);
     assert!(t.sites_for(BROWSER).is_empty());
-    t.grant_site("https://e.example", BROWSER, Rights::SEE, GrantUntil::Session);
+    t.grant_site(
+        "https://e.example",
+        BROWSER,
+        Rights::SEE,
+        GrantUntil::Session,
+    );
     assert_eq!(site_list(&t, BROWSER), ["https://e.example"]);
 }
 
 #[test]
 fn sites_for_is_empty_while_the_browser_may_not_be_read() {
     let mut saved = RightsFile::default();
-    saved.sites.insert("https://a.example".into(), saved_site(Rights::ALL));
+    saved
+        .sites
+        .insert("https://a.example".into(), saved_site(Rights::ALL));
     let mut t = table(saved);
     assert_eq!(site_list(&t, BROWSER), ["https://a.example"]);
     // The looking dot's "Stop reading Plutos Browser": both locks, the
@@ -665,7 +706,11 @@ fn sites_for_is_empty_while_the_browser_may_not_be_read() {
 
 #[test]
 fn chunks_fit_a_wayland_message() {
-    assert_eq!(chunks(&[]), vec![(Vec::new(), 3)], "no site: one empty chunk, first and last");
+    assert_eq!(
+        chunks(&[]),
+        vec![(Vec::new(), 3)],
+        "no site: one empty chunk, first and last"
+    );
     let one = vec![pap_tree::Site::parse("https://a.example").unwrap()];
     assert_eq!(chunks(&one), vec![(b"https://a.example".to_vec(), 3)]);
     // Long sites (near the 255-byte cap), many of them.

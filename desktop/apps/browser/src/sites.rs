@@ -291,7 +291,10 @@ mod tests {
     fn shell_sites_say_when_the_list_changed() {
         let s = ShellSites::default();
         assert!(s.take_chunk(b"https://a.example", FIRST | LAST));
-        assert!(!s.take_chunk(b"https://a.example", FIRST | LAST), "the same list");
+        assert!(
+            !s.take_chunk(b"https://a.example", FIRST | LAST),
+            "the same list"
+        );
         assert!(!s.take_chunk(b"https://b.example", FIRST), "not whole yet");
         assert!(s.take_chunk(b"", LAST));
         assert!(s.allows(&site("https://b.example")));

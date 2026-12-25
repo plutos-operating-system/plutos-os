@@ -1472,10 +1472,8 @@ impl Native<'_, '_> {
                     PageGate::Content => {}
                     PageGate::Open(pc) => {
                         n.site = Some(pc.site.as_str().to_string());
-                        open_hosts.push((
-                            pc.site.host().to_string(),
-                            pc.site.ascii_host().to_string(),
-                        ));
+                        open_hosts
+                            .push((pc.site.host().to_string(), pc.site.ascii_host().to_string()));
                         inner = Some(pc);
                     }
                     PageGate::Closed(site) => {

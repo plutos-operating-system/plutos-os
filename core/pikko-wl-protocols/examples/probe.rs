@@ -1236,7 +1236,11 @@ mod linux {
             let mut out: Vec<Vec<u8>> = vec![Vec::new()];
             for s in sites {
                 let last = out.last_mut().expect("one chunk");
-                let more = if last.is_empty() { s.len() } else { s.len() + 1 };
+                let more = if last.is_empty() {
+                    s.len()
+                } else {
+                    s.len() + 1
+                };
                 if !last.is_empty() && last.len() + more > SITES_CHUNK_MAX {
                     out.push(Vec::new());
                 }
@@ -1970,7 +1974,10 @@ mod linux {
             if !roundtrip(&mut queue, &mut state)? {
                 return Ok(());
             }
-            emit(&format!("{{\"bound\":true,\"version\":{}}}", admin.version()));
+            emit(&format!(
+                "{{\"bound\":true,\"version\":{}}}",
+                admin.version()
+            ));
             let rx = commands();
             loop {
                 while let Ok(cmd) = rx.try_recv() {

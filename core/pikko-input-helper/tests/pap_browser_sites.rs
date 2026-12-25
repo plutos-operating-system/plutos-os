@@ -99,9 +99,7 @@ fn browser_nodes(site: Option<&str>) -> Vec<Node> {
         Node {
             name: "Address".into(),
             key: Some("browser.address".into()),
-            value: Some(NodeValue::Text(
-                "https://news.example/today?story=5".into(),
-            )),
+            value: Some(NodeValue::Text("https://news.example/today?story=5".into())),
             states: States::ENABLED,
             bounds: rect(100, 10, 500, 30),
             actions: vec![1],
@@ -277,7 +275,9 @@ fn document(m: &Mirror) -> &Node {
 }
 
 fn window(m: &Mirror) -> &Node {
-    m.iter().find(|n| n.role == Role::Window).expect("the window")
+    m.iter()
+        .find(|n| n.role == Role::Window)
+        .expect("the window")
 }
 
 fn keyed<'a>(m: &'a Mirror, key: &str) -> &'a Node {
@@ -296,7 +296,11 @@ fn an_allowed_site_is_read_with_its_site() {
     let u = read(&mut d, &native);
     let m = mirror_of(&u);
     let doc = document(&m);
-    assert_eq!(doc.site.as_deref(), Some(NEWS), "the site the browser stamped");
+    assert_eq!(
+        doc.site.as_deref(),
+        Some(NEWS),
+        "the site the browser stamped"
+    );
     assert!(!doc.states.contains(States::HIDDEN));
     assert_eq!(doc.children.len(), 3, "the page is under it");
     assert!(sent(&u, "Today's paper"));
@@ -524,9 +528,15 @@ async fn invoke_under_site_without_act_is_refused() {
     let seen = mirror_of(&read(&mut d, &native));
     let d = Mutex::new(d);
     let env = Env::default();
-    let out = invoke(&d, &native, &RequestIds::new(), &env, press(&seen, link(&seen)))
-        .await
-        .unwrap();
+    let out = invoke(
+        &d,
+        &native,
+        &RequestIds::new(),
+        &env,
+        press(&seen, link(&seen)),
+    )
+    .await
+    .unwrap();
     assert_eq!(out, PapInvokeOutcome::Refused(NO_ACT_SITE_WORDS.into()));
     assert!(rx.try_recv().is_err(), "nothing reached the browser");
     assert!(env.presses.lock().unwrap().is_empty(), "nothing pressed");
@@ -565,9 +575,15 @@ async fn invoke_after_the_tab_changed_site_is_refused() {
     ));
     let d = Mutex::new(d);
     let env = Env::default();
-    let out = invoke(&d, &native, &RequestIds::new(), &env, press(&seen, link(&seen)))
-        .await
-        .unwrap();
+    let out = invoke(
+        &d,
+        &native,
+        &RequestIds::new(),
+        &env,
+        press(&seen, link(&seen)),
+    )
+    .await
+    .unwrap();
     assert_eq!(out, PapInvokeOutcome::Refused(SITE_CHANGED_WORDS.into()));
     assert!(rx.try_recv().is_err(), "nothing reached the browser");
     assert!(env.presses.lock().unwrap().is_empty());
