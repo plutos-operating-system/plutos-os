@@ -326,8 +326,9 @@ fn run_with_progress(
 fn new_transaction(inst: &Installation) -> Result<Transaction, SourceError> {
     let t = Transaction::for_installation(inst, gio::Cancellable::NONE).map_err(map_err)?;
     t.set_no_interaction(true);
+    // The fixture app's runtime isn't in the fixture repo; one check puts one there.
     #[cfg(feature = "test-hooks")]
-    {
+    if std::env::var_os("PIKKO_FLATPAK_PARTS").is_none() {
         t.set_disable_dependencies(true);
         t.set_disable_related(true);
     }
