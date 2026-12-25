@@ -780,6 +780,10 @@ fn office_calls_decode_and_are_bounded() {
     assert!(decode(AppId::Office, &call("office_dirty", r#"{"count":3}"#)).is_ok());
     assert!(decode(AppId::Office, &call("office_dirty", r#"{"count":200}"#)).is_err());
     assert!(decode(AppId::Docs, &call("office_dirty", r#"{"count":1}"#)).is_err());
+    let preview = |token: &str| call("office_preview", &format!(r#"{{"token":"{token}"}}"#));
+    assert!(decode(AppId::Office, &preview(&"a".repeat(32))).is_ok());
+    assert!(decode(AppId::Office, &preview(&"a".repeat(65))).is_err());
+    assert!(decode(AppId::Docs, &preview(&"a".repeat(32))).is_err());
     let closed = |tab: u32| {
         let args = format!(r#"{{"tab":{tab},"keep_draft":false}}"#);
         call("office_tab_closed", &args)
