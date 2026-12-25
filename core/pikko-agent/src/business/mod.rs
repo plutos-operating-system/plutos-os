@@ -189,8 +189,13 @@ impl Service {
         let kit = b.take_awaiting()?;
         if res().skip.is_match(t) {
             return Some(match kit {
-                Some(kit) => self.business_offer(kit, None, Details::default(), false).await,
-                None => done(format!("Okay. Tell me what kind of business it is. {KINDS}")),
+                Some(kit) => {
+                    self.business_offer(kit, None, Details::default(), false)
+                        .await
+                }
+                None => done(format!(
+                    "Okay. Tell me what kind of business it is. {KINDS}"
+                )),
             });
         }
         looks_like_site(t).then(|| self.business_site(b, t, kit))
@@ -232,12 +237,14 @@ impl Service {
         let host = read.site.host().to_string();
         let pages = match read_site(b.fetcher.as_ref(), &read.site).await {
             Ok(p) => p,
-            Err(e) => return Some(refused(format!("I couldn't read {host}. {e} {}", tell_kind()))),
+            Err(e) => {
+                return Some(refused(format!(
+                    "I couldn't read {host}. {e} {}",
+                    tell_kind()
+                )));
+            }
         };
-        let words: String = pages
-            .iter()
-            .flat_map(|p| [p.text.as_str(), "\n"])
-            .collect();
+        let words: String = pages.iter().flat_map(|p| [p.text.as_str(), "\n"]).collect();
         if words.trim().is_empty() {
             return Some(refused(format!(
                 "I couldn't find any words on {host}: it may only show them with scripts. {}",

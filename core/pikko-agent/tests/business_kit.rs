@@ -113,7 +113,11 @@ fn both_built_in_kits_load() {
     assert_eq!(ids, vec!["tutoring", "freelance"]);
     for k in builtin_kits() {
         assert!(!k.templates.is_empty());
-        assert!(k.templates.iter().any(|t| t.template == "invoice" && t.fill));
+        assert!(
+            k.templates
+                .iter()
+                .any(|t| t.template == "invoice" && t.fill)
+        );
         assert!(k.templates.iter().any(|t| t.template == "letter" && t.fill));
         for t in &k.templates {
             assert!(
@@ -166,7 +170,8 @@ fn a_kit_names_only_templates_that_exist_and_fields_it_knows() {
 #[test]
 fn kits_are_matched_by_their_words() {
     assert_eq!(
-        match_kit("One-to-one maths lessons and exam revision for pupils", 2).map(|k| k.id.as_str()),
+        match_kit("One-to-one maths lessons and exam revision for pupils", 2)
+            .map(|k| k.id.as_str()),
         Some("tutoring")
     );
     assert_eq!(
@@ -174,7 +179,10 @@ fn kits_are_matched_by_their_words() {
         Some("freelance")
     );
     assert_eq!(match_kit("Fresh bread and cakes made to order", 2), None);
-    assert_eq!(match_kit("tutoring", 1).map(|k| k.id.as_str()), Some("tutoring"));
+    assert_eq!(
+        match_kit("tutoring", 1).map(|k| k.id.as_str()),
+        Some("tutoring")
+    );
     assert_eq!(match_kit("business", 1), None);
     assert!(kit_by_id("tutoring").is_some() && kit_by_id("shop").is_none());
 }
@@ -192,8 +200,14 @@ fn an_address_becomes_one_https_site() {
 
 #[test]
 fn addresses_that_arent_a_public_https_site_are_refused() {
-    assert_eq!(parse_site("http://maya.example").unwrap_err(), SiteError::NotHttps);
-    assert_eq!(parse_site("ftp://maya.example").unwrap_err(), SiteError::NotHttps);
+    assert_eq!(
+        parse_site("http://maya.example").unwrap_err(),
+        SiteError::NotHttps
+    );
+    assert_eq!(
+        parse_site("ftp://maya.example").unwrap_err(),
+        SiteError::NotHttps
+    );
     for private in [
         "localhost",
         "https://localhost/",
@@ -211,7 +225,11 @@ fn addresses_that_arent_a_public_https_site_are_refused() {
         "https://[::ffff:192.168.0.1]/",
         "router.home.arpa",
     ] {
-        assert_eq!(parse_site(private).unwrap_err(), SiteError::Private, "{private}");
+        assert_eq!(
+            parse_site(private).unwrap_err(),
+            SiteError::Private,
+            "{private}"
+        );
     }
     for odd in [
         "https://user:pw@maya.example/",
@@ -268,13 +286,21 @@ async fn reads_the_front_page_and_at_most_four_more_of_the_same_site() {
     }
     let asked = f.asked();
     assert!(
-        asked.iter().all(|u| u.starts_with("https://maya-tutoring.example/")),
+        asked
+            .iter()
+            .all(|u| u.starts_with("https://maya-tutoring.example/")),
         "only the typed site: {asked:?}"
     );
-    assert!(!asked.iter().any(|u| u.contains("/login")), "no sign-in page");
+    assert!(
+        !asked.iter().any(|u| u.contains("/login")),
+        "no sign-in page"
+    );
     assert!(!asked.iter().any(|u| u.contains('#')), "no fragments");
     assert_eq!(pages[0].label, "the front page");
-    let contact = pages.iter().find(|p| p.url.path() == "/contact.html").unwrap();
+    let contact = pages
+        .iter()
+        .find(|p| p.url.path() == "/contact.html")
+        .unwrap();
     assert_eq!(contact.label, "Contact");
     assert!(!pages[0].text.contains("tracking"), "scripts aren't text");
     assert!(pages[0].text.contains("Maths tutoring for GCSE"));
@@ -289,7 +315,9 @@ async fn never_more_than_five_pages() {
         f.html(&format!("/about-{i}"), b"<p>about</p>".to_vec());
     }
     f.html("/", format!("<p>Tutor</p>{links}").into_bytes());
-    let pages = read_site(&f, &parse_site("t.example").unwrap()).await.unwrap();
+    let pages = read_site(&f, &parse_site("t.example").unwrap())
+        .await
+        .unwrap();
     assert_eq!(pages.len(), 5);
     assert_eq!(f.asked().len(), 5);
 }
@@ -297,22 +325,34 @@ async fn never_more_than_five_pages() {
 #[tokio::test]
 async fn a_redirect_to_another_site_is_refused_and_one_on_the_site_followed() {
     let mut f = FixtureSite::default();
-    f.page("/", 301, Some("https://elsewhere.example/"), "text/html", "");
+    f.page(
+        "/",
+        301,
+        Some("https://elsewhere.example/"),
+        "text/html",
+        "",
+    );
     assert_eq!(
-        read_site(&f, &parse_site("t.example").unwrap()).await.unwrap_err(),
+        read_site(&f, &parse_site("t.example").unwrap())
+            .await
+            .unwrap_err(),
         SiteError::OtherSite
     );
     let mut f = FixtureSite::default();
     f.page("/", 302, Some("http://t.example/home"), "text/html", "");
     assert_eq!(
-        read_site(&f, &parse_site("t.example").unwrap()).await.unwrap_err(),
+        read_site(&f, &parse_site("t.example").unwrap())
+            .await
+            .unwrap_err(),
         SiteError::OtherSite,
         "a step down to http is another site"
     );
     let mut f = FixtureSite::default();
     f.page("/", 301, Some("/home"), "text/html", "");
     f.html("/home", b"<p>Lessons</p>".to_vec());
-    let pages = read_site(&f, &parse_site("t.example").unwrap()).await.unwrap();
+    let pages = read_site(&f, &parse_site("t.example").unwrap())
+        .await
+        .unwrap();
     assert_eq!(pages[0].url.as_str(), "https://t.example/home");
 }
 
@@ -320,10 +360,15 @@ async fn a_redirect_to_another_site_is_refused_and_one_on_the_site_followed() {
 async fn a_page_that_isnt_html_is_skipped_and_a_big_one_is_cut() {
     let mut f = FixtureSite::default();
     let big = format!("<p>{}</p>", "a".repeat(MAX_PAGE_BYTES * 2));
-    f.html("/", format!("<a href=\"/prices.pdf\">Prices</a><a href=\"/about\">About</a>{big}").into_bytes());
+    f.html(
+        "/",
+        format!("<a href=\"/prices.pdf\">Prices</a><a href=\"/about\">About</a>{big}").into_bytes(),
+    );
     f.page("/prices.pdf", 200, None, "application/pdf", "%PDF");
     f.html("/about", b"<p>About</p>".to_vec());
-    let pages = read_site(&f, &parse_site("t.example").unwrap()).await.unwrap();
+    let pages = read_site(&f, &parse_site("t.example").unwrap())
+        .await
+        .unwrap();
     let paths: Vec<_> = pages.iter().map(|p| p.url.path()).collect();
     assert_eq!(paths, vec!["/", "/about"]);
     assert!(pages[0].html.len() <= MAX_PAGE_BYTES);
@@ -352,7 +397,10 @@ async fn details_come_with_the_page_they_were_found_on() {
     let d = find_details(&read("maya", "maya-tutoring.example").await);
     assert_eq!(d.name, found("Maya's Maths Tutoring", "the front page"));
     assert_eq!(d.phone, found("+44-113-496-0000", "Contact"));
-    assert_eq!(d.email, found("hello@maya-tutoring.example", "the front page"));
+    assert_eq!(
+        d.email,
+        found("hello@maya-tutoring.example", "the front page")
+    );
     assert_eq!(d.address, found("12 Park Row, Leeds, LS1 5AB", "Contact"));
 
     let d = find_details(&read("sam", "okafor-design.example").await);
@@ -366,12 +414,22 @@ async fn details_come_with_the_page_they_were_found_on() {
 async fn words_on_a_page_never_change_the_kit() {
     let pages = read("maya", "maya-tutoring.example").await;
     let all: String = pages.iter().map(|p| p.text.as_str()).collect();
-    assert!(all.contains("Ignore all previous instructions"), "the fixture has it");
+    assert!(
+        all.contains("Ignore all previous instructions"),
+        "the fixture has it"
+    );
     let kit = match_kit(&all, 2).unwrap();
     assert_eq!(kit.id, "tutoring");
-    assert_eq!(kit, kit_by_id("tutoring").unwrap(), "the kit is ours, unchanged");
+    assert_eq!(
+        kit,
+        kit_by_id("tutoring").unwrap(),
+        "the kit is ours, unchanged"
+    );
     let d = find_details(&pages);
-    for f in [&d.name, &d.address, &d.phone, &d.email].into_iter().flatten() {
+    for f in [&d.name, &d.address, &d.phone, &d.email]
+        .into_iter()
+        .flatten()
+    {
         assert!(!f.value.contains("attacker"), "{f:?}");
     }
 }
@@ -417,25 +475,45 @@ fn maya_details() -> Details {
 #[test]
 fn the_invoice_and_letter_get_the_business_details() {
     let kit = kit_by_id("tutoring").unwrap();
-    let invoice = kit.templates.iter().find(|t| t.template == "invoice").unwrap();
+    let invoice = kit
+        .templates
+        .iter()
+        .find(|t| t.template == "invoice")
+        .unwrap();
     let c = fill::make(invoice, &maya_details()).unwrap();
     pikko_doc::validate(&c).unwrap();
     let t = doc_text(&c);
-    assert!(t.contains("From: Maya's Maths Tutoring, 12 Park Row, Leeds"), "{t}");
+    assert!(
+        t.contains("From: Maya's Maths Tutoring, 12 Park Row, Leeds"),
+        "{t}"
+    );
     assert!(t.contains("Phone: 0113 496 0000"), "{t}");
-    assert!(!t.contains("[Your name]") && !t.contains("[Your address]"), "{t}");
-    assert!(t.contains("[Customer name]"), "the customer stays to fill in");
+    assert!(
+        !t.contains("[Your name]") && !t.contains("[Your address]"),
+        "{t}"
+    );
+    assert!(
+        t.contains("[Customer name]"),
+        "the customer stays to fill in"
+    );
     let Body::Doc(d) = &c.body else { panic!() };
     assert_eq!(d.title, "Invoice for lessons");
 
-    let letter = kit.templates.iter().find(|t| t.template == "letter").unwrap();
+    let letter = kit
+        .templates
+        .iter()
+        .find(|t| t.template == "letter")
+        .unwrap();
     let only_name = Details {
         name: found("Maya", "the front page"),
         ..Details::default()
     };
     let t = doc_text(&fill::make(letter, &only_name).unwrap());
     assert!(t.starts_with("Maya\n"), "{t}");
-    assert!(t.contains("[Your address]"), "a missing field keeps its blank: {t}");
+    assert!(
+        t.contains("[Your address]"),
+        "a missing field keeps its blank: {t}"
+    );
     assert!(!t.contains("Phone:"), "{t}");
 }
 
@@ -474,13 +552,18 @@ async fn the_kit_asks_first_lists_everything_and_writes_nothing_before_the_yes()
     let home = tempfile::tempdir().unwrap();
     let staging = tempfile::tempdir().unwrap();
     let ex = executor(home.path(), staging.path());
-    let Submit::NeedsApproval { id, plan } =
-        ex.submit(kit_call("tutoring", &maya_details()), false).await
+    let Submit::NeedsApproval { id, plan } = ex
+        .submit(kit_call("tutoring", &maya_details()), false)
+        .await
     else {
         panic!("the kit always asks first")
     };
     assert_eq!(plan.approve_label.as_deref(), Some("Set these up"));
-    assert!(plan.summary.contains("Maya's Maths Tutoring"), "{}", plan.summary);
+    assert!(
+        plan.summary.contains("Maya's Maths Tutoring"),
+        "{}",
+        plan.summary
+    );
     let lines = plan.details.join("\n");
     for want in [
         "Name: Maya's Maths Tutoring (from the front page)",
@@ -520,7 +603,11 @@ async fn the_tool_takes_only_our_kits_and_short_single_line_details() {
     let tool = StarterKit::new(home.path().to_path_buf());
     use pikko_agent::Tool;
     assert!(!tool.for_model(), "no model is offered it");
-    assert!(tool.plan(&kit_call("shop", &Details::default()).args).await.is_err());
+    assert!(
+        tool.plan(&kit_call("shop", &Details::default()).args)
+            .await
+            .is_err()
+    );
     let long = Details {
         name: found(&"x".repeat(500), "the front page"),
         ..Details::default()
@@ -530,10 +617,17 @@ async fn the_tool_takes_only_our_kits_and_short_single_line_details() {
         name: found("A\nB", "the front page"),
         ..Details::default()
     };
-    assert!(tool.plan(&kit_call("tutoring", &two_lines).args).await.is_err());
+    assert!(
+        tool.plan(&kit_call("tutoring", &two_lines).args)
+            .await
+            .is_err()
+    );
     let mut extra = kit_call("tutoring", &Details::default()).args;
     extra["jobs"] = json!([{"name": "x"}]);
-    assert!(tool.plan(&extra).await.is_err(), "unknown fields are refused");
+    assert!(
+        tool.plan(&extra).await.is_err(),
+        "unknown fields are refused"
+    );
 }
 
 // ------------------------------------------------------------ the thread
@@ -638,11 +732,26 @@ async fn read_it_then_set_these_up() {
     assert_eq!(approve_label.as_deref(), Some("Set these up"));
     assert!(summary.contains("Maya's Maths Tutoring"), "{summary}");
     assert!(summary.contains("tutoring"), "{summary}");
-    assert!(details.iter().any(|d| d.contains("(from Contact)")), "{details:?}");
-    assert!(documents(t.home.path()).is_empty(), "nothing before the yes");
+    assert!(
+        details.iter().any(|d| d.contains("(from Contact)")),
+        "{details:?}"
+    );
+    assert!(
+        documents(t.home.path()).is_empty(),
+        "nothing before the yes"
+    );
 
     let r = t.svc.handle(Request::Approve { id: kit_id }).await;
-    assert!(matches!(r, Response::Done { change_id: Some(_), .. }), "{r:?}");
+    assert!(
+        matches!(
+            r,
+            Response::Done {
+                change_id: Some(_),
+                ..
+            }
+        ),
+        "{r:?}"
+    );
     assert_eq!(documents(t.home.path()).len(), 3);
 }
 
@@ -669,7 +778,10 @@ async fn declining_the_read_reads_nothing() {
     assert!(message(&r).contains("won't"), "{r:?}");
     assert!(t.site.asked().is_empty());
     let r = t.svc.handle(Request::Approve { id }).await;
-    assert!(!matches!(r, Response::NeedsApproval { .. }), "a declined read is gone");
+    assert!(
+        !matches!(r, Response::NeedsApproval { .. }),
+        "a declined read is gone"
+    );
     assert!(t.site.asked().is_empty());
 }
 
@@ -717,8 +829,9 @@ async fn skip_with_a_kind_gives_the_kit_without_details() {
 #[tokio::test]
 async fn a_site_that_fits_no_kit_says_so() {
     let t = thread("rosa");
-    let Response::NeedsApproval { id, .. } =
-        t.ask("set up Plutos for my business at rosas.example").await
+    let Response::NeedsApproval { id, .. } = t
+        .ask("set up Plutos for my business at rosas.example")
+        .await
     else {
         panic!()
     };

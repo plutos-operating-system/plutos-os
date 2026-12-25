@@ -158,9 +158,10 @@ impl Tool for StarterKit {
             };
             let dir = self.home.join("Documents");
             let stem = file_stem(&t.title);
-            let wrote =
-                tokio::task::spawn_blocking(move || write_new(&dir, &stem, kind.extension(), &bytes))
-                    .await;
+            let wrote = tokio::task::spawn_blocking(move || {
+                write_new(&dir, &stem, kind.extension(), &bytes)
+            })
+            .await;
             match wrote {
                 Ok(Ok(path)) => made.push(path),
                 _ => {

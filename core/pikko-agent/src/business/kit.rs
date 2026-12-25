@@ -130,10 +130,7 @@ pub fn parse_kit(toml: &str) -> Result<Kit, KitError> {
         short("a job's name", &j.name)?;
         short("what a job does", &j.what)?;
         if j.looks_at.is_empty() {
-            return Err(bad(format!(
-                "the job {} must say what it looks at",
-                j.name
-            )));
+            return Err(bad(format!("the job {} must say what it looks at", j.name)));
         }
         jobs.push(JobSpec {
             name: j.name,

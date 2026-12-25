@@ -76,11 +76,33 @@ const MAX_REDIRECTS: usize = 3;
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 /// Words in a link (its text or its path) that point to a page worth reading.
 const GOOD_LINK_WORDS: &[&str] = &[
-    "about", "contact", "menu", "price", "prices", "pricing", "services", "service", "hours",
-    "opening", "lessons", "fees", "rates", "find-us", "find us", "visit", "work-with-me",
+    "about",
+    "contact",
+    "menu",
+    "price",
+    "prices",
+    "pricing",
+    "services",
+    "service",
+    "hours",
+    "opening",
+    "lessons",
+    "fees",
+    "rates",
+    "find-us",
+    "find us",
+    "visit",
+    "work-with-me",
 ];
 /// Names that are always this computer or the home network.
-const LOCAL_SUFFIXES: &[&str] = &[".localhost", ".local", ".internal", ".lan", ".home.arpa", ".home"];
+const LOCAL_SUFFIXES: &[&str] = &[
+    ".localhost",
+    ".local",
+    ".internal",
+    ".lan",
+    ".home.arpa",
+    ".home",
+];
 
 fn address(why: &str) -> SiteError {
     SiteError::Address(why.into())
@@ -99,10 +121,12 @@ pub fn parse_site(input: &str) -> Result<Site, SiteError> {
         Some(_) => return Err(SiteError::NotHttps),
         None => format!("https://{t}"),
     };
-    let mut url =
-        Url::parse(&with_scheme).map_err(|_| address("That doesn't look like a website's address."))?;
+    let mut url = Url::parse(&with_scheme)
+        .map_err(|_| address("That doesn't look like a website's address."))?;
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(address("Give me the address without a name or password in it."));
+        return Err(address(
+            "Give me the address without a name or password in it.",
+        ));
     }
     if url.port().is_some_and(|p| p != 443) {
         return Err(address("I only read sites on the usual https port."));
@@ -177,7 +201,9 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
 
 fn same_site(url: &Url, site: &Site) -> bool {
     url.scheme() == "https"
-        && url.host_str().is_some_and(|h| h.eq_ignore_ascii_case(&site.host))
+        && url
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case(&site.host))
         && url.port().is_none_or(|p| p == 443)
         && url.username().is_empty()
         && url.password().is_none()
@@ -237,7 +263,10 @@ fn pick_links(front: &Url, html: &str, site: &Site) -> Vec<(Url, String)> {
             continue;
         }
         let words = format!("{} {}", link.text, url.path()).to_lowercase();
-        let score = GOOD_LINK_WORDS.iter().filter(|w| words.contains(*w)).count();
+        let score = GOOD_LINK_WORDS
+            .iter()
+            .filter(|w| words.contains(*w))
+            .count();
         if score == 0 {
             continue;
         }
@@ -355,7 +384,10 @@ impl Fetcher for HttpFetcher {
             }
             None => {
                 let (host, addrs) = Self::checked_addrs(url).await?;
-                if url.host_str().is_some_and(|h| h.parse::<IpAddr>().is_err() && !h.starts_with('[')) {
+                if url
+                    .host_str()
+                    .is_some_and(|h| h.parse::<IpAddr>().is_err() && !h.starts_with('['))
+                {
                     builder = builder.resolve_to_addrs(&host, &addrs);
                 }
                 builder = builder.https_only(true);

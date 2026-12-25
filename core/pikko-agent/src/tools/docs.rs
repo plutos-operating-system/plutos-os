@@ -158,7 +158,12 @@ pub(crate) fn file_stem(title: &str) -> String {
 
 /// Saves bytes as a new file named after `stem`, never replacing anything:
 /// a number is added when the name is taken.
-pub(crate) fn write_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+pub(crate) fn write_new(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> std::io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     for n in 1..=1000 {
         let name = if n == 1 {
