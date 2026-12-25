@@ -526,7 +526,7 @@ fn no_call_takes_a_path_or_command() {
         // new tab page 1. (The System monitor's 2 went with it to its own
         // folder.) The App store's front page, categories and app pages: 4.
         // Office's `office_preview`.
-        332,
+        335,
         "{call_inline}"
     );
 
