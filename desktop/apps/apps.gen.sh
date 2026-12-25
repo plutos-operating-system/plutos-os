@@ -8,12 +8,12 @@
 apps_gen_bus() {
   case "$1" in
     monitor) echo org.pikkoos.Monitor ;;
-    recorder) echo org.pikkoos.Recorder ;;
+    podcasts) echo org.pikkoos.Podcasts ;;
     *) return 1 ;;
   esac
 }
 
 # Each app's desktop entry, by the last part of its id.
-APPS_GEN_ENTRIES="Monitor Recorder"
+APPS_GEN_ENTRIES="Monitor Podcasts"
 # Each app's backend crate.
-APPS_GEN_CRATES="pikko-monitor pikko-recorder"
+APPS_GEN_CRATES="pikko-monitor pikko-podcasts"
