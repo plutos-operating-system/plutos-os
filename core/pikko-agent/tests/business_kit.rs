@@ -28,10 +28,13 @@ const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/business");
 
 // ------------------------------------------------------------ fixtures
 
-/// A pretend site: path → (status, location, content type, body). Counts gets.
+/// One pretend page: (status, location, content type, body).
+type FixturePage = (u16, Option<String>, Option<String>, Vec<u8>);
+
+/// A pretend site: path → page. Counts gets.
 #[derive(Default)]
 struct FixtureSite {
-    pages: HashMap<String, (u16, Option<String>, Option<String>, Vec<u8>)>,
+    pages: HashMap<String, FixturePage>,
     asked: Mutex<Vec<String>>,
 }
 
