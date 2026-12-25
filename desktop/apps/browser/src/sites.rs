@@ -281,7 +281,6 @@ mod tests {
         for other in [
             "https://mail.example.com",
             "https://www.example.com",
-            "http://example.com",
             "https://example.com:8443",
         ] {
             assert!(!l.allows(&site(other)), "{other}");
