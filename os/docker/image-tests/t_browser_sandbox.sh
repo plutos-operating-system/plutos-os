@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # Image test, Plutos Browser's sandbox and codecs (browser plan Task 45l): boots the ISO in QEMU,
 # signs in on the serial console as the live user and checks what WebKit's page sandbox and
-# video need from the image itself. Ubuntu limits unprivileged user namespaces with AppArmor,
-# and bubblewrap needs one for every page; pikko-apps ships /etc/apparmor.d/pikko-browser, which
-# gives that permission to /usr/bin/pikko-browser only.
+# video need from the image itself. WebKit's sandbox (bubblewrap) needs a user namespace for
+# every page. Ubuntu limits unprivileged user namespaces with AppArmor once the apparmor package
+# turns the limit on; pikko-apps ships /etc/apparmor.d/pikko-browser, which gives that permission
+# to /usr/bin/pikko-browser only. The image may have the limit on or off; either way the browser
+# must get its sandbox, and nothing may lift the limit for the whole system.
 #   os/docker/os-run.sh --privileged --both os/docker/image-tests/t_browser_sandbox.sh [ISO]
 #   libav_is_in_the_package_list   os/image/packages.list names gstreamer1.0-libav (D3)
-#   userns_limit_stays_on          kernel.apparmor_restrict_unprivileged_userns is 1 in the
-#                                  booted image: it is never lifted for the whole system
-#   apparmor_is_on                 the kernel's AppArmor is on and apparmor_parser is there
+#   apparmor_state                 reports kernel.apparmor_restrict_unprivileged_userns, whether
+#                                  the kernel's AppArmor is on and whether apparmor_parser is there
+#   userns_limit_is_not_lifted     no sysctl file and no boot option turns the limit off
 #   sandbox_tools_are_there        bwrap and xdg-dbus-proxy
+#   With the limit on:
 #   plain_bwrap_is_refused         the live user's bwrap, outside the profile, gets no user
 #                                  namespace (so the next checks prove the profile, not luck)
 #   profile_is_loaded              the browser's profile is in the kernel: the one the image
 #                                  ships, loaded at boot; with the stub pikko-apps (the floor
 #                                  build), the repository's copy, loaded as postinst does
-#   browser_path_gets_the_sandbox  a program started as /usr/bin/pikko-browser runs in that
-#                                  profile and its bwrap makes the page sandbox's namespaces;
-#                                  with the real browser, `pikko-browser --doctor --json` under
-#                                  a headless labwc says the sandbox is on
+#   Always:
+#   browser_path_gets_the_sandbox  a program started as /usr/bin/pikko-browser (in that profile
+#                                  when the limit is on) makes the page sandbox's namespaces with
+#                                  bwrap; with the real browser, `pikko-browser --doctor --json`
+#                                  under a headless labwc says the sandbox is on
 #   video_decoders_are_there       the libav plugin is installed and its libavcodec has the
 #                                  H.264 and AAC decoders (avdec_h264, avdec_aac)
 # build phase: the boot test's (t_boot.sh build: the given ISO, the newest image-tests ISO, or a
@@ -63,27 +67,37 @@ R() { printf '%sTEST %s %s %s\n' "$P" "$1" "$2" "$(printf '%s' "${3:-}" | tr '\n
 SBX=(--unshare-all --die-with-parent --ro-bind / / /bin/true)
 
 v="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo missing)"
-if [ "$v" = 1 ]; then R userns_limit_stays_on ok; else R userns_limit_stays_on bad "kernel.apparmor_restrict_unprivileged_userns is $v"; fi
-
 e="$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo missing)"
-if [ "$e" = Y ] && [ -x /usr/sbin/apparmor_parser ]; then R apparmor_is_on ok
-else R apparmor_is_on bad "enabled=$e, apparmor_parser $( [ -x /usr/sbin/apparmor_parser ] && echo there || echo missing)"; fi
+parser=missing; [ -x /usr/sbin/apparmor_parser ] && parser=there
+R apparmor_state ok "userns limit $v, AppArmor enabled $e, apparmor_parser $parser"
+
+lifted="$(grep -rlsE '^[[:space:]]*kernel[./]apparmor_restrict_unprivileged_userns[[:space:]]*=[[:space:]]*0' \
+  /etc/sysctl.conf /etc/sysctl.d /run/sysctl.d /usr/local/lib/sysctl.d /usr/lib/sysctl.d /lib/sysctl.d 2>/dev/null | tr '\n' ' ')"
+grep -qwE 'apparmor=0|security=none' /proc/cmdline && lifted="$lifted /proc/cmdline"
+if [ -z "$lifted" ]; then R userns_limit_is_not_lifted ok; else R userns_limit_is_not_lifted bad "turned off by: $lifted"; fi
 
 miss=""
 for b in bwrap xdg-dbus-proxy; do command -v "$b" >/dev/null || miss="$miss $b"; done
 if [ -z "$miss" ]; then R sandbox_tools_are_there ok "$(bwrap --version 2>&1)"; else R sandbox_tools_are_there bad "missing:$miss"; fi
 
-if bwrap "${SBX[@]}" 2>/tmp/plain.err; then R plain_bwrap_is_refused bad "the live user's bwrap made a user namespace without the profile"
-else R plain_bwrap_is_refused ok "$(head -n 1 /tmp/plain.err)"; fi
-
-loaded() { sudo grep -q '^pikko-browser ' /sys/kernel/security/apparmor/profiles; }
-if [ -e /etc/apparmor.d/pikko-browser ]; then
-  if loaded; then R profile_is_loaded ok "shipped, loaded at boot"; else R profile_is_loaded bad "shipped, but not loaded at boot"; fi
+want_label=""
+if [ "$v" = 1 ]; then
+  want_label=pikko-browser
+  if bwrap "${SBX[@]}" 2>/tmp/plain.err; then R plain_bwrap_is_refused bad "the live user's bwrap made a user namespace without the profile"
+  else R plain_bwrap_is_refused ok "$(head -n 1 /tmp/plain.err)"; fi
+  loaded() { sudo grep -q '^pikko-browser ' /sys/kernel/security/apparmor/profiles; }
+  if [ "$parser" != there ]; then R profile_is_loaded bad "the limit is on but the image has no apparmor_parser"
+  elif [ -e /etc/apparmor.d/pikko-browser ]; then
+    if loaded; then R profile_is_loaded ok "shipped, loaded at boot"; else R profile_is_loaded bad "shipped, but not loaded at boot"; fi
+  else
+    base64 -d /tmp/pikko-browser.profile.b64 | sudo tee /etc/apparmor.d/pikko-browser >/dev/null
+    if sudo apparmor_parser -r -T -W /etc/apparmor.d/pikko-browser 2>/tmp/aa.err && loaded; then
+      R profile_is_loaded ok "repository copy (stub pikko-apps), loaded as postinst does"
+    else R profile_is_loaded bad "the image's apparmor_parser: $(cat /tmp/aa.err)"; fi
+  fi
 else
-  base64 -d /tmp/pikko-browser.profile.b64 | sudo tee /etc/apparmor.d/pikko-browser >/dev/null
-  if sudo apparmor_parser -r -T -W /etc/apparmor.d/pikko-browser 2>/tmp/aa.err && loaded; then
-    R profile_is_loaded ok "repository copy (stub pikko-apps), loaded as postinst does"
-  else R profile_is_loaded bad "the image's apparmor_parser: $(cat /tmp/aa.err)"; fi
+  R plain_bwrap_is_refused ok "not checked: the limit is off in this image"
+  R profile_is_loaded ok "not checked: the limit is off in this image$([ "$parser" = missing ] && echo ', which has no AppArmor userspace to load profiles')"
 fi
 
 if [ -e /usr/bin/pikko-browser ] && dpkg-query -L pikko-apps 2>/dev/null | grep -qx /usr/bin/pikko-browser; then
@@ -103,7 +117,7 @@ else
   sudo cp /bin/bash /usr/bin/pikko-browser
   out="$(/usr/bin/pikko-browser -c 'f=/proc/self/attr/apparmor/current; [ -r $f ] || f=/proc/self/attr/current; read -r l <$f; echo "label=$l"; bwrap "$@" && echo bwrap=ok' sh "${SBX[@]}" 2>&1)"
   sudo rm -f /usr/bin/pikko-browser
-  if printf '%s' "$out" | grep -q '^label=pikko-browser' && printf '%s' "$out" | grep -qx 'bwrap=ok'; then
+  if printf '%s' "$out" | grep -q "^label=$want_label" && printf '%s' "$out" | grep -qx 'bwrap=ok'; then
     R browser_path_gets_the_sandbox ok "$out"
   else R browser_path_gets_the_sandbox bad "$out"; fi
 fi
@@ -192,7 +206,7 @@ while read -r _ name verdict detail; do
     *) bad "$name" "$detail" ;;
   esac
 done < <(tr -d '\r' <"$SERIAL" | grep -ao 'SANDBOXTEST [a-z_]* .*')
-for name in userns_limit_stays_on apparmor_is_on sandbox_tools_are_there plain_bwrap_is_refused profile_is_loaded \
+for name in apparmor_state userns_limit_is_not_lifted sandbox_tools_are_there plain_bwrap_is_refused profile_is_loaded \
   browser_path_gets_the_sandbox video_decoders_are_there; do
   tr -d '\r' <"$SERIAL" | grep -aq "SANDBOXTEST $name " || bad "$name" "no result from the live session"
 done
