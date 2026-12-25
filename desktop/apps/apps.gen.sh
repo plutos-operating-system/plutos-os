@@ -7,6 +7,7 @@
 # any other word.
 apps_gen_bus() {
   case "$1" in
+    clock) echo org.pikkoos.Clock ;;
     monitor) echo org.pikkoos.Monitor ;;
     podcasts) echo org.pikkoos.Podcasts ;;
     *) return 1 ;;
@@ -14,6 +15,6 @@ apps_gen_bus() {
 }
 
 # Each app's desktop entry, by the last part of its id.
-APPS_GEN_ENTRIES="Monitor Podcasts"
+APPS_GEN_ENTRIES="Clock Monitor Podcasts"
 # Each app's backend crate.
-APPS_GEN_CRATES="pikko-monitor pikko-podcasts"
+APPS_GEN_CRATES="pikko-clock pikko-monitor pikko-podcasts"
