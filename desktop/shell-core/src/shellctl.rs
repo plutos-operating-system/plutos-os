@@ -143,8 +143,9 @@ pub const FORCE_QUIT_APP: &str = "ForceQuitApp";
 
 /// The App store's Open: starts one installed app, as the dock does (its own
 /// unit, the apps' own display socket), so it never runs as part of the store.
-/// Only the desktop id of an app the launcher shows; nothing else is started,
-/// and no file or argument can be given.
+/// Only the store's own process may call it (the shell checks its program and
+/// unit), and only with the desktop id of an app the launcher shows; no path,
+/// file or argument can be given.
 pub const LAUNCH_APP: &str = "LaunchApp";
 
 /// `Heads() -> s` returns the screens connected now as JSON

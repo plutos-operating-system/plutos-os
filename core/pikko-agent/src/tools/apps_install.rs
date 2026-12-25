@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use pikko_appsrc::{AppRef, Level, Source, SourceError};
+use pikko_appsrc::{AppRef, Level, Pin, Source, SourceError, UpdatePlan};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -255,10 +255,11 @@ impl Tool for AppsInstall {
 
 // ------------------------------------------------------------------ update
 
-/// Gets the newer version of one installed app. The card says what the new
-/// version may do that the one here may not, so an update can't quietly gain
-/// a permission. There is no way back to the old version, and it says so; that
-/// also means it always asks.
+/// Gets one exact newer version of one installed app: the one the question was
+/// about. The card says everything that version may do and the one here may
+/// not. If that version is gone, or what would be installed differs from what
+/// was shown, nothing is installed and the person is asked anew. There is no
+/// way back to the old version, and it says so; that also means it always asks.
 pub struct AppsUpdate {
     runner: Arc<dyn AppSourceRunner>,
 }
@@ -282,10 +283,21 @@ impl Tool for AppsUpdate {
     }
 
     async fn plan(&self, args: &Value) -> Result<ActionPlan, ToolError> {
+        Ok(self.plan_pinned(args).await?.0)
+    }
+
+    /// Without its pin there is no telling which version the yes was for.
+    async fn apply(&self, _plan: &ActionPlan, _args: &Value) -> Result<Outcome, ToolError> {
+        Ok(Outcome::Refused {
+            message: update_words(&SourceError::Changed),
+        })
+    }
+
+    async fn plan_pinned(&self, args: &Value) -> Result<(ActionPlan, Option<String>), ToolError> {
         let app = parse(args)?;
         let runner = self.runner.clone();
         let asked = app.clone();
-        let plan = blocking(move || runner.plan_update(&asked))
+        let UpdatePlan { plan, pin } = blocking(move || runner.plan_update(&asked))
             .await?
             .map_err(|e| ToolError::Failed(update_words(&e)))?;
         let name = strip_control(&plan.name, false);
@@ -293,7 +305,7 @@ impl Tool for AppsUpdate {
             from_line(app.source),
             format!("Download: {}", size_words(plan.download_size)),
         ];
-        let mut perms = plan.permissions.clone();
+        let mut perms = plan.permissions;
         perms.sort_by_key(|p| level_rank(p.level));
         if perms.is_empty() {
             details.push("It can do the same things as before".into());
@@ -303,22 +315,31 @@ impl Tool for AppsUpdate {
                 .into_iter()
                 .map(|p| format!("New: {}", strip_control(&p.words, false))),
         );
-        Ok(ActionPlan {
+        let card = ActionPlan {
             action: "apps.update".into(),
             summary: format!("Update {name}. This can't be undone."),
             details,
             needs_undo: false,
             approve_label: Some(format!("Update {name}")),
-        })
+        };
+        Ok((card, Some(pin.to_string())))
     }
 
-    async fn apply(&self, plan: &ActionPlan, args: &Value) -> Result<Outcome, ToolError> {
+    async fn apply_pinned(
+        &self,
+        plan: &ActionPlan,
+        args: &Value,
+        pin: Option<&str>,
+    ) -> Result<Outcome, ToolError> {
         let app = parse(args)?;
+        let Some(pin) = pin.and_then(Pin::parse) else {
+            return self.apply(plan, args).await;
+        };
         let label = plan.approve_label.as_deref().unwrap_or("");
         let name = label.strip_prefix("Update ").unwrap_or(&app.id).to_string();
         let runner = self.runner.clone();
         let target = app.clone();
-        let res = blocking(move || runner.update(&target, &mut |_| {})).await?;
+        let res = blocking(move || runner.update(&target, &pin, &mut |_| {})).await?;
         match res {
             Ok(()) => Ok(Outcome::Done {
                 message: format!("Updated {name}."),

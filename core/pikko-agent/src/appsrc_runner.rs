@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use pikko_appsrc::model::clean;
 use pikko_appsrc::{
-    Answer, AppRef, InstallPlan, InstalledApp, Level, PermissionLine, Progress, Source, SourceError,
+    Answer, AppRef, InstallPlan, InstalledApp, Level, PermissionLine, Pin, Progress, Source,
+    SourceError, UpdatePlan,
 };
 use serde_json::Value;
 
@@ -30,10 +31,15 @@ pub trait AppSourceRunner: Send + Sync {
     fn plan(&self, a: &AppRef) -> Result<InstallPlan, SourceError>;
     fn install(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError>;
     fn uninstall(&self, a: &AppRef) -> Result<(), SourceError>;
-    /// What an update would download and what the new version may do that the
-    /// one here may not (`permissions`).
-    fn plan_update(&self, a: &AppRef) -> Result<InstallPlan, SourceError>;
-    fn update(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError>;
+    /// What an update would download, what the new version may do that the one
+    /// here may not (`permissions`), and the pin that gets exactly that.
+    fn plan_update(&self, a: &AppRef) -> Result<UpdatePlan, SourceError>;
+    fn update(
+        &self,
+        a: &AppRef,
+        pin: &Pin,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), SourceError>;
     /// What is installed from the three sources. Used to say "already installed"
     /// before a card is shown. A runner that can't tell says nothing is installed.
     fn installed(&self) -> Result<Vec<InstalledApp>, SourceError> {
@@ -178,6 +184,7 @@ fn error_of(e: &Value, source: Option<Source>) -> SourceError {
         "busy" => SourceError::Busy,
         "snapd_ready_app_failed" => SourceError::SnapdReadyAppFailed,
         "up_to_date" => SourceError::UpToDate,
+        "changed" => SourceError::Changed,
         _ => {
             let m = clean(e.get("message").and_then(Value::as_str).unwrap_or(""), 200);
             SourceError::Other(if m.trim().is_empty() {
@@ -283,19 +290,33 @@ impl AppSourceRunner for HelperRunner {
         .map(|_| ())
     }
 
-    fn plan_update(&self, a: &AppRef) -> Result<InstallPlan, SourceError> {
+    fn plan_update(&self, a: &AppRef) -> Result<UpdatePlan, SourceError> {
         let v = self.run(
             &["plan-update", source_word(a.source), &a.id],
             Some(a.source),
             self.plan_timeout,
             &mut |_| {},
         )?;
-        plan_of(&v, a).ok_or_else(|| SourceError::Other(GENERIC_FAILURE.into()))
+        let plan = plan_of(&v, a);
+        let pin = v.get("pin").and_then(Value::as_str).and_then(Pin::parse);
+        // A line that couldn't be read would be a permission nobody saw.
+        let lines = v.get("permissions").and_then(Value::as_array);
+        match (plan, pin, lines.map(Vec::len)) {
+            (Some(plan), Some(pin), Some(n)) if plan.permissions.len() == n => {
+                Ok(UpdatePlan { plan, pin })
+            }
+            _ => Err(SourceError::Other(GENERIC_FAILURE.into())),
+        }
     }
 
-    fn update(&self, a: &AppRef, progress: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+    fn update(
+        &self,
+        a: &AppRef,
+        pin: &Pin,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), SourceError> {
         self.run(
-            &["update", source_word(a.source), &a.id],
+            &["update", source_word(a.source), &a.id, &pin.to_string()],
             Some(a.source),
             self.install_timeout,
             progress,

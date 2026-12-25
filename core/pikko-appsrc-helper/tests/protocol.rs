@@ -13,8 +13,8 @@ mod snap;
 mod web;
 
 use pikko_appsrc::{
-    AppEntry, AppRef, AppUpdate, Block, BlockKind, Details, InstallPlan, InstalledApp, Progress,
-    Release, Source, SourceBackend, SourceError,
+    AppEntry, AppRef, AppUpdate, Block, BlockKind, Details, InstallPlan, InstalledApp, Pin,
+    Progress, Release, Source, SourceBackend, SourceError,
 };
 use std::process::Command;
 use std::sync::Arc;
@@ -293,6 +293,10 @@ fn installed_with_one_source_down_and_the_other_empty_is_an_empty_list_not_an_er
     assert_eq!(lines.last().unwrap()["ok"].as_array().unwrap().len(), 0);
 }
 
+fn pin_text() -> String {
+    ["a", "b", "c"].map(|c| c.repeat(64)).join("-")
+}
+
 /// Flathub with three apps that have a newer version, and a catalogue that
 /// knows about two of them.
 struct Newer;
@@ -328,7 +332,13 @@ impl SourceBackend for Newer {
             })
             .collect())
     }
-    fn update(&self, _a: &AppRef, p: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+    fn update(
+        &self,
+        _a: &AppRef,
+        pin: &Pin,
+        p: &mut dyn FnMut(Progress),
+    ) -> Result<(), SourceError> {
+        assert_eq!(pin.to_string(), pin_text());
         p(Progress {
             step: "Downloading".into(),
             percent: Some(10),
@@ -368,10 +378,18 @@ fn updates_name_the_new_version_only_when_it_is_known() {
     assert_eq!(got[0]["notes"][0]["text"], "Faster");
     assert!(got[1]["version"].is_null() && got[1]["notes"].is_null());
     assert!(got[2]["version"].is_null());
-    let (code, lines) = run(&["update", "flatpak", "org.example.One"], &b);
+    let (code, lines) = run(&["update", "flatpak", "org.example.One", &pin_text()], &b);
     assert_eq!((code, lines.len()), (0, 2));
     assert_eq!(lines[0]["progress"]["percent"], 10);
     assert_eq!(lines[1]["ok"], true);
+    // Never "the newest": without an exact pin nothing is even tried.
+    for bad in [
+        &["update", "flatpak", "org.example.One"][..],
+        &["update", "flatpak", "org.example.One", "latest"],
+    ] {
+        let (code, lines) = run(bad, &b);
+        assert_eq!((code, lines.len()), (2, 0), "{bad:?}");
+    }
 }
 
 #[test]
@@ -380,11 +398,16 @@ fn a_source_that_updates_itself_has_nothing_to_update() {
     let b = fakes(&calls, false);
     let (code, lines) = run(&["updates"], &b);
     assert_eq!((code, &lines[0]["ok"]), (0, &serde_json::json!([])));
-    for verb in ["update", "plan-update"] {
-        let (code, lines) = run(&[verb, "snap", "fakesnap"], &b);
+    let pin = pin_text();
+    for args in [
+        &["plan-update", "snap", "fakesnap"][..],
+        &["update", "snap", "fakesnap", &pin],
+    ] {
+        let (code, lines) = run(args, &b);
         assert_eq!(code, 1);
         assert_eq!(lines[0]["error"]["kind"], "up_to_date");
-        assert_eq!(run(&[verb, "snap", "../x"], &b).0, 2);
     }
+    assert_eq!(run(&["plan-update", "snap", "../x"], &b).0, 2);
+    assert_eq!(run(&["update", "snap", "../x", &pin], &b).0, 2);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }

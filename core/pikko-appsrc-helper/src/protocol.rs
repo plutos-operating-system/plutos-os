@@ -6,7 +6,8 @@
 //! plan | install | uninstall <source> <id>
 //! installed
 //! updates                         installed apps with a newer version
-//! plan-update | update <source> <id>
+//! plan-update <source> <id>        what an update would do, and its pin
+//! update <source> <id> <pin>       exactly that update, or nothing
 //! picked                          popular apps like the ones installed
 //! today                           what to show first: picks and featured apps
 //! category <word>                 one of Flathub's main categories, or `popular`
@@ -18,7 +19,8 @@
 use crate::shelf::Shelf;
 use pikko_appsrc::details::is_list;
 use pikko_appsrc::{
-    AppRef, AppUpdate, Details, InstallPlan, Level, Progress, Source, SourceBackend, SourceError,
+    AppRef, AppUpdate, Details, InstallPlan, Level, Pin, Progress, Source, SourceBackend,
+    SourceError,
 };
 use serde_json::{Value, json};
 use std::io::Write;
@@ -40,7 +42,7 @@ enum Cmd {
     Installed,
     Updates,
     PlanUpdate(AppRef),
-    Update(AppRef),
+    Update(AppRef, Pin),
     Picked,
     Today,
     Category(String),
@@ -74,8 +76,7 @@ fn parse(args: &[String]) -> Option<Cmd> {
             search_cmd(q, n)
         }
         [
-            verb @ ("plan" | "install" | "uninstall" | "details" | "pictures" | "plan-update"
-            | "update"),
+            verb @ ("plan" | "install" | "uninstall" | "details" | "pictures" | "plan-update"),
             s,
             id,
         ] => {
@@ -86,9 +87,12 @@ fn parse(args: &[String]) -> Option<Cmd> {
                 "details" => Cmd::Details(app),
                 "pictures" => Cmd::Pictures(app),
                 "plan-update" => Cmd::PlanUpdate(app),
-                "update" => Cmd::Update(app),
                 _ => Cmd::Uninstall(app),
             })
+        }
+        ["update", s, id, pin] => {
+            let app = AppRef::parse(source_of(s)?, id).ok()?;
+            Some(Cmd::Update(app, Pin::parse(pin)?))
         }
         ["installed"] => Some(Cmd::Installed),
         ["updates"] => Some(Cmd::Updates),
@@ -250,10 +254,15 @@ pub fn run(
             Err(e) => emit_error(out, &e),
         },
         Cmd::Install(app) => with_progress(out, backends, &app, |b, p| b.install(&app, p)),
-        Cmd::Update(app) => with_progress(out, backends, &app, |b, p| b.update(&app, p)),
+        Cmd::Update(app, pin) => with_progress(out, backends, &app, |b, p| b.update(&app, &pin, p)),
         Cmd::PlanUpdate(app) => {
             let plan = backend_for(backends, app.source).and_then(|b| b.plan_update(&app));
-            emit_result(out, plan.map(|p| plan_json(&p)))
+            let plan = plan.map(|u| {
+                let mut v = plan_json(&u.plan);
+                v["pin"] = json!(u.pin.to_string());
+                v
+            });
+            emit_result(out, plan)
         }
         Cmd::Updates => {
             let chosen: Vec<&dyn SourceBackend> = backends.iter().map(|b| b.as_ref()).collect();

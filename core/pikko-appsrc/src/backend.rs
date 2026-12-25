@@ -36,6 +36,46 @@ pub struct AppUpdate {
     pub version: String,
 }
 
+/// One exact update: the version here when the question was asked, the version
+/// to get, and a digest of everything the new one may do. All are 64 hex digits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub from: String,
+    pub to: String,
+    pub grants: String,
+}
+
+impl Pin {
+    /// Reads `<from>-<to>-<grants>`; anything else is no pin.
+    pub fn parse(s: &str) -> Option<Pin> {
+        let mut parts = s.split('-').map(|p| {
+            let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+            (p.len() == 64 && p.bytes().all(hex)).then(|| p.to_owned())
+        });
+        let pin = Pin {
+            from: parts.next()??,
+            to: parts.next()??,
+            grants: parts.next()??,
+        };
+        parts.next().is_none().then_some(pin)
+    }
+}
+
+impl fmt::Display for Pin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}-{}", self.from, self.to, self.grants)
+    }
+}
+
+/// What an update would do, and the pin that gets exactly that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdatePlan {
+    /// `permissions` holds only what the new version may do and the one here
+    /// may not.
+    pub plan: InstallPlan,
+    pub pin: Pin,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
     pub step: String,
@@ -53,6 +93,8 @@ pub enum SourceError {
     Busy,
     SnapdReadyAppFailed,
     UpToDate,
+    /// What would be installed is no longer what the person said yes to.
+    Changed,
     Other(String),
 }
 
@@ -69,6 +111,7 @@ impl SourceError {
             SourceError::Busy => "busy",
             SourceError::SnapdReadyAppFailed => "snapd_ready_app_failed",
             SourceError::UpToDate => "up_to_date",
+            SourceError::Changed => "changed",
             SourceError::Other(_) => "other",
         }
     }
@@ -91,6 +134,10 @@ impl fmt::Display for SourceError {
                 "The Snap service is installed. The app isn't yet. Please try again."
             ),
             SourceError::UpToDate => write!(f, "That app is already up to date."),
+            SourceError::Changed => write!(
+                f,
+                "This update has changed since you were asked, so nothing was changed. Choose Update to be asked again."
+            ),
             SourceError::Other(m) => write!(f, "{m}"),
         }
     }
@@ -111,12 +158,16 @@ pub trait SourceBackend: Send + Sync {
     fn updates(&self) -> Result<Vec<AppUpdate>, SourceError> {
         Ok(Vec::new())
     }
-    /// What an update would download. `permissions` holds only what the new
-    /// version may do and the one here may not.
-    fn plan_update(&self, _app: &AppRef) -> Result<InstallPlan, SourceError> {
+    fn plan_update(&self, _app: &AppRef) -> Result<UpdatePlan, SourceError> {
         Err(SourceError::UpToDate)
     }
-    fn update(&self, _app: &AppRef, _: &mut dyn FnMut(Progress)) -> Result<(), SourceError> {
+    /// Installs exactly what `pin` names, or nothing (`Changed`).
+    fn update(
+        &self,
+        _app: &AppRef,
+        _pin: &Pin,
+        _: &mut dyn FnMut(Progress),
+    ) -> Result<(), SourceError> {
         Err(SourceError::UpToDate)
     }
     /// The icon of an installed app, if it is a file on this computer.
