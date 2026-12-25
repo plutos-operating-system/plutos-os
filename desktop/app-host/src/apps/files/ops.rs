@@ -214,6 +214,7 @@ pub(super) fn entry_at(tokens: &RefCell<TokenTable<TokenTarget>>, path: &Path) -
         modified,
         is_dir,
         link_outside: false,
+        items: None,
     }
 }
 
