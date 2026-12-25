@@ -454,6 +454,7 @@ input::placeholder {
   overflow: hidden;
   text-align: start;
   background: var(--ground);
+  background-clip: padding-box;
   border: 1px solid transparent;
   border-radius: 16px;
 }
@@ -473,14 +474,14 @@ input::placeholder {
   margin: 20px 20px 0;
 }
 .card-words {
-  --shade: color-mix(in srgb, var(--ground) 86%, transparent);
+  --shade: color-mix(in srgb, var(--ground) 74%, transparent);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 52px 20px 16px;
+  padding: 68px 20px 16px;
   color: var(--page);
-  background: linear-gradient(to bottom, transparent, var(--shade) 44px);
+  background: linear-gradient(to bottom, transparent, var(--shade) 64px);
 }
 .card-label {
   font-size: var(--fs-footnote);
@@ -501,6 +502,16 @@ input::placeholder {
 }
 .card-sum {
   font-weight: var(--fw-regular);
+}
+/* A name keeps its own direction, but lines up with the page. */
+.card-name,
+.card-sum,
+.row-name,
+.row-sum,
+.detail-title h1,
+.detail-sum {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
 }
 /* Two lines at most, whatever the app is called. */
 .card-name,

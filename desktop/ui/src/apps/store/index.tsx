@@ -146,7 +146,7 @@ function Store({ app }: { app: AppApi }) {
   // Set before the call goes out, so a second click can't send a second call.
   const pendingRef = useRef<string | null>(null);
   // Update all: what is left, and what didn't work.
-  const queue = useRef<{ left: UpdateView[]; bad: string[] } | null>(null);
+  const queue = useRef<{ left: UpdateView[]; bad: { name: string; why: string }[] } | null>(null);
   const [updatingAll, setUpdatingAll] = useState(false);
   const asked = useRef(new Set<string>());
   const searchSeq = useRef(0);
@@ -246,7 +246,7 @@ function Store({ app }: { app: AppApi }) {
       return;
     }
     const done = q.left.shift();
-    if (how === "failed" && done) q.bad.push(done.name);
+    if (how === "failed" && done) q.bad.push({ name: done.name, why: message });
     // A no, or no answer, stops the rest: asking on would be nagging.
     if (q.left.length > 0 && how !== "declined" && how !== "expired") {
       next();
@@ -254,7 +254,9 @@ function Store({ app }: { app: AppApi }) {
     }
     queue.current = null;
     setUpdatingAll(false);
-    if (q.bad.length > 0) setNotice({ text: `Not updated: ${q.bad.join(", ")}. ${q.bad.length === 1 ? message : "Please try again."}`, bad: true });
+    const [first, ...more] = q.bad;
+    // One failure is said with its own reason, not with how the last app ended.
+    if (first) setNotice({ text: `Not updated: ${q.bad.map((b) => b.name).join(", ")}. ${more.length === 0 ? first.why : "Please try again."}`, bad: true });
     else setNotice({ text: how === "approved" ? "Everything is updated." : message, bad: false });
   };
 
@@ -460,6 +462,7 @@ function Store({ app }: { app: AppApi }) {
         <div class="body" id="store-panel" role="tabpanel" aria-labelledby={`store-tab-${tab}`} ref={panel}>
           {view !== null ? (
             <button type="button" class="back" data-pap-key="store.back" onClick={back}>
+              <span aria-hidden="true">‹ </span>
               Back
             </button>
           ) : null}

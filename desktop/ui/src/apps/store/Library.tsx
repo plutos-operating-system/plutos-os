@@ -110,7 +110,7 @@ export function Library() {
                       line={a.source_label}
                       end={
                         <>
-                          <AppButton entry={a} />
+                          <AppButton entry={a} opens />
                           <RemoveButton entry={a} />
                         </>
                       }

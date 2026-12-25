@@ -211,7 +211,7 @@ test("words on a card are over the shade, whatever the picture", async ({ page }
   });
   // A mix the canvas didn't take would leave white: 1:1, and this fails.
   expect(at.contrast).toBeGreaterThan(7);
-  expect(at.fade).toBeGreaterThanOrEqual(44);
+  expect(at.fade).toBeGreaterThanOrEqual(64);
   expect(at.inside).toBe(true);
 });
 
@@ -444,6 +444,9 @@ test("Library: updates with what's new, Open only for what can open, and Saved",
   await expect(page.getByRole("list", { name: "Updates" }).locator(".row-sum")).toHaveText(["Version 3.2. Scales a recipe with one press.", "A newer version is ready."]);
   const here = page.getByRole("list", { name: "Installed apps" }).locator(":scope > li");
   await expect(here).toHaveCount(3);
+  // Updating is in the list above; here the same app can be opened.
+  await expect(here.nth(0).getByRole("button", { name: "Open Star map" })).toBeVisible();
+  await expect(here.getByRole("button", { name: /^Update/ })).toHaveCount(0);
   // A snap without a window has nothing to open, and says it is installed.
   await expect(here.nth(2).getByRole("button", { name: /^Open/ })).toHaveCount(0);
   await expect(here.nth(2).locator(".installed-mark")).toHaveText("Installed");
@@ -532,6 +535,9 @@ test("right to left: the page mirrors, and the left arrow goes on", async ({ pag
   expect(await x(row.locator(".app-icon"))).toBeGreaterThan(await x(row.locator(".row-end")));
   expect(await page.locator(".body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await drawn(page);
+  // A name in the other direction still lines up with the page.
+  const sides = await page.locator(".card.big .card-words > span").evaluateAll((all) => all.map((el) => getComputedStyle(el).textAlign));
+  expect(sides.filter((s) => s !== "start" && s !== "right")).toEqual([]);
   await expect(page).toHaveScreenshot("store-rtl.png");
   await tab(page, "Today").focus();
   await page.keyboard.press("ArrowLeft");

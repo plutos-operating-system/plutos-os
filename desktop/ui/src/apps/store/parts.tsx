@@ -76,8 +76,9 @@ export function Notes({ reach, old }: { reach?: Reach | null; old?: string | nul
   );
 }
 
-/** The one thing to do with an app now: update it, open it or install it. */
-export function AppButton({ entry, primary, busy }: { entry: Pick<EntryView, "source" | "id" | "name">; primary?: boolean; busy?: boolean }) {
+/** The one thing to do with an app now: update it, open it or install it.
+    `opens` leaves updating to the list of updates above. */
+export function AppButton({ entry, primary, busy, opens }: { entry: Pick<EntryView, "source" | "id" | "name">; primary?: boolean; busy?: boolean; opens?: boolean }) {
   const store = useStore();
   if (!isSource(entry.source)) return null;
   const source: Source = entry.source;
@@ -88,7 +89,7 @@ export function AppButton({ entry, primary, busy }: { entry: Pick<EntryView, "so
   const label = (verb: string) => (primary ? undefined : `${verb} ${name}`);
   const common = { primary, class: "act" };
   const asking = store.pending !== null || store.updatingAll;
-  if (app && store.newer.has(key)) {
+  if (app && !opens && store.newer.has(key)) {
     return (
       <Button
         {...common}
