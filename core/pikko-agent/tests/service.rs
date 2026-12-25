@@ -1335,7 +1335,8 @@ async fn status_lists_features() {
             "snapshot",
             "phone_events",
             "file_results",
-            "standing_jobs"
+            "standing_jobs",
+            "repeat_offers"
         ]
     );
     assert_eq!(
@@ -1360,6 +1361,7 @@ async fn status_lists_features() {
             "phone_events",
             "file_results",
             "standing_jobs",
+            "repeat_offers",
             "local_model"
         ]
     );
