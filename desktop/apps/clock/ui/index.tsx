@@ -4,8 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ClockCall } from "./gen/ClockCall";
 import type { ClockMadeReply } from "./gen/ClockMadeReply";
-import { followContrast } from "../../../ui/src/lib/a11y";
-import { call as appCall, onHostEvent } from "@plutos/app/appbridge";
+import { call as appCall } from "@plutos/app/appbridge";
 import { registerVerb, type VerbResult } from "@plutos/app/pap/verbs";
 import { type AppApi, startApp } from "@plutos/app";
 import { done, refused, startPap } from "@plutos/app/frame/pap";
@@ -128,10 +127,4 @@ function Clock({ app }: { app: AppApi }) {
   );
 }
 
-// The host says {"event":"contrast","data":{"high":true}} when the page is ready, and at each change.
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: unknown; data?: { high?: unknown } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 startApp((app) => <Clock app={app} />);
