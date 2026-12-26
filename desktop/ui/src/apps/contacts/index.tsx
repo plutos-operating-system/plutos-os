@@ -7,7 +7,6 @@ import type { ContactsDone } from "../../gen/apps/ContactsDone";
 import type { ContactsEvent } from "../../gen/apps/ContactsEvent";
 import type { ContactsSame } from "../../gen/apps/ContactsSame";
 import type { ContactsView } from "../../gen/apps/ContactsView";
-import { followContrast } from "../../lib/a11y";
 import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import { Button } from "@plutos/app/components/Button";
 import { type AppApi, startApp } from "@plutos/app";
@@ -513,9 +512,4 @@ function Contacts({ app }: { app: AppApi }) {
   );
 }
 
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: unknown; data?: { high?: unknown } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 startApp((app) => <Contacts app={app} />, { look: "light" });
