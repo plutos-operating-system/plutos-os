@@ -588,9 +588,8 @@ fn no_call_takes_a_path_or_command() {
         // them to their own folders.) The App store's front page, categories
         // and app pages: 4; its picks, updates, Open and Save: 5; charts and
         // ratings: 2; events: 1. Office's `office_preview`. Suggestions for
-        // repeated jobs: 3.
-        // Contacts: 11.
-        341,
+        // repeated jobs: 3. Contacts: 11. Connectors' 5.
+        346,
         "{call_inline}"
     );
 
