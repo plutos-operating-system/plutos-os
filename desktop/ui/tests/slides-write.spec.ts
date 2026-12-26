@@ -3,7 +3,7 @@
 // host is src/lib/mock-appbridge.ts. What the show draws is SlideView's.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, test, type Page } from "@playwright/test";
-import { appCalls, emitApp, fileCommand, mountApp } from "./harness";
+import { appCalls, emitApp, fileCommand, mountApp, pickFrom } from "./harness";
 
 const TOKEN = "c".repeat(32);
 type Fmt = Partial<{ bold: boolean; italic: boolean; underline: boolean; font: string; size_pt: number; color: { r: number; g: number; b: number }; link: string }>;
@@ -209,7 +209,7 @@ test("undo and redo are one line for texts, notes, formats, slides and the theme
   await box(page, "Title").click();
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+b");
-  await deck(page).getByRole("combobox", { name: "Theme" }).selectOption("Dark");
+  await pickFrom(deck(page), "Theme", "Dark");
   await thumb(page, 2).click();
   await deck(page).getByRole("button", { name: "Move up" }).click();
   await word("Title", "?");
@@ -224,7 +224,7 @@ test("undo and redo are one line for texts, notes, formats, slides and the theme
   await undo();
   await expect(thumb(page, 1)).toHaveAccessibleName("Slide 1: Opening day today");
   await undo();
-  await expect(deck(page).getByRole("combobox", { name: "Theme" })).toHaveValue("Plain");
+  await expect(deck(page).getByRole("combobox", { name: "Theme" })).toHaveText("Plain");
   await expect(box(page, "Title").locator("strong")).toHaveText("Opening day today");
   await undo();
   await expect(box(page, "Title").locator("strong")).toHaveCount(0);

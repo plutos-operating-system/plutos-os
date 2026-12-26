@@ -5,9 +5,8 @@
 // on this device: there is no face recognition and no cloud. Names and places
 // are drawn as text, and the page holds photo numbers, never paths.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { appCall, onHostEvent } from "@plutos/app/appbridge";
+import { appCall } from "@plutos/app/appbridge";
 import { type AppApi, startApp } from "@plutos/app";
-import { followContrast } from "../../lib/a11y";
 import { Library, type Pages } from "./Library";
 import "./photos.css";
 import { type Group, type GroupsReply, type ScanState, words } from "./types";
@@ -210,11 +209,4 @@ function Photos({ app }: { app: AppApi }) {
   );
 }
 
-// High contrast (hc.css) when the system asks for it, or when the host says
-// {"event":"contrast","data":{"high":true}}, as Files does.
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: unknown; data?: { high?: unknown } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 startApp((app) => <Photos app={app} />, { look: "light" });
