@@ -4,7 +4,7 @@
 // hold something, as in the design. The host is src/lib/mock-appbridge.ts.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { appCalls, emitApp, fileCommand, mountApp } from "./harness";
+import { appCalls, emitApp, fileCommand, mountApp, pickFrom } from "./harness";
 import { PALETTE } from "../src/apps/slides/types";
 
 const run = (text: string, bold = false) => ({ text, bold, italic: false, underline: false, font: null, size_pt: null, color: null, link: null });
@@ -205,6 +205,92 @@ for (const kind of KINDS) {
   });
 }
 
+// ---- A choice in the bar (Pick.tsx) ----------------------------------------------------
+
+/** The choice the keyboard is at, as a screen reader is told; null while closed. */
+const atChoice = (page: Page, kind: Kind) =>
+  editor(page, kind).locator(":focus").evaluate((b) => document.getElementById(b.getAttribute("aria-activedescendant") ?? "")?.textContent ?? null);
+
+test("a choice: the keyboard opens it, moves in it, takes one and leaves it", async ({ page }) => {
+  await open(page, "sheet");
+  const pick = bar(page, "sheet").getByRole("combobox", { name: "Number format", exact: true });
+  const list = editor(page, "sheet").getByRole("listbox", { name: "Number format", exact: true });
+  const formats = async () => (await calls(page, "sheets_set_format")).length;
+  const before = await formats();
+  const press = async (key: string, at: string | null) => {
+    await page.keyboard.press(key);
+    await expect.poll(() => atChoice(page, "sheet"), key).toBe(at);
+    await expect(pick).toBeFocused();
+    await expect(pick).toHaveAttribute("aria-expanded", String(at !== null));
+  };
+  await pick.focus();
+  for (const key of ["ArrowDown", "ArrowUp", "Enter", "Space"]) {
+    await press(key, "General");
+    await expect(list.getByRole("option")).toHaveCount(6);
+    await press("Escape", null);
+  }
+  await press("ArrowDown", "General");
+  await press("ArrowUp", "General");
+  await press("ArrowDown", "Number (2 places)");
+  await press("End", "Date");
+  await press("ArrowDown", "Date");
+  await press("ArrowLeft", "Date");
+  await press("Home", "General");
+  // A letter goes to the next choice that starts with it; more make a word.
+  await press("r", "Rupees");
+  await press("r", "Rupees (lakh grouping)");
+  await press("r", "Rupees");
+  await page.waitForTimeout(900);
+  for (const letter of "rupees ") await page.keyboard.press(letter === " " ? "Space" : letter);
+  await press("(", "Rupees (lakh grouping)");
+  await page.waitForTimeout(900);
+  await press("p", "Percent");
+  // Esc changes nothing, and so does going on with Tab.
+  await press("Escape", null);
+  await expect(pick).toHaveText("General");
+  await press("d", "Date");
+  await page.keyboard.press("Tab");
+  await expect(list).toHaveCount(0);
+  await expect(pick).toHaveText("General");
+  expect(await formats()).toBe(before);
+  await pick.focus();
+  await press("p", "Percent");
+  await press("Enter", null);
+  await expect.poll(formats).toBe(before + 1);
+});
+
+for (const [kind, name] of [["doc", "Paragraph style"], ["sheet", "Number format"], ["slides", "Theme"]] as const) {
+  test(`${kind}: ${name} says what it is, and its list fits, in high contrast, large text and right to left`, async ({ page }, info) => {
+    await open(page, kind);
+    const pick = bar(page, kind).getByRole("combobox", { name, exact: true });
+    const list = editor(page, kind).getByRole("listbox", { name, exact: true });
+    // No <select>: its <option>s can end the page's process when the tab closes.
+    await expect(editor(page, kind).locator("select")).toHaveCount(0);
+    await pick.click();
+    await expect(list.getByRole("option", { selected: true })).toHaveText((await pick.textContent())!);
+    expect(await atChoice(page, kind)).toBe(await pick.textContent());
+    expect(await serious(page, kind)).toEqual([]);
+    await info.attach(`${kind}-open`, { body: await page.screenshot({ path: `test-results/pick-${kind}.png` }), contentType: "image/png" });
+    // A press anywhere else closes it.
+    await editor(page, kind).locator(".edfoot").click();
+    await expect(list).toHaveCount(0);
+    await editor(page, kind).locator("html").evaluate((h) => {
+      h.setAttribute("data-hc", "");
+      h.setAttribute("dir", "rtl");
+      h.style.setProperty("--text-scale", "1.5");
+    });
+    await pick.click();
+    expect(await serious(page, kind)).toEqual([]);
+    const box = (await list.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1200);
+    // It starts where its button does: at the right.
+    const button = (await pick.boundingBox())!;
+    expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(2);
+    await page.screenshot({ path: `test-results/pick-${kind}-hc-rtl.png` });
+  });
+}
+
 // ---- Docs ------------------------------------------------------------------------------
 
 const text = (page: Page) => editor(page, "doc").locator(".ProseMirror");
@@ -346,16 +432,16 @@ test("Sheets: Sum starts a sum of the numbers above the cell, or before it", asy
 test("Slides: the layout and theme are in the bar, and a picture where the layout has one", async ({ page }) => {
   await open(page, "slides", { slides_add_image: { cancelled: true } });
   const pick = (name: string) => bar(page, "slides").getByRole("combobox", { name });
-  await expect(pick("Layout")).toHaveValue("Title");
+  await expect(pick("Layout")).toHaveText("Title");
   await expect(key(page, "slides", "Add a picture")).toHaveCount(0);
-  await pick("Layout").selectOption("Picture");
+  await pickFrom(editor(page, "slides"), "Layout", "Picture");
   await key(page, "slides", "Add a picture").click();
   await expect.poll(async () => (await calls(page, "slides_add_image")).length).toBe(1);
   await key(page, "slides", "Undo").click();
-  await expect(pick("Layout")).toHaveValue("Title");
+  await expect(pick("Layout")).toHaveText("Title");
   await key(page, "slides", "Redo").click();
-  await expect(pick("Layout")).toHaveValue("Picture");
-  await pick("Theme").selectOption("Dark");
+  await expect(pick("Layout")).toHaveText("Picture");
+  await pickFrom(editor(page, "slides"), "Theme", "Dark");
   await expect(editor(page, "slides").locator(".edfoot")).toContainText("Not saved yet");
   // The slide's own colour, not one of the app's.
   const [r, g, b] = PALETTE.Dark.bg.match(/[0-9a-f]{2}/gi)!.map((v) => parseInt(v, 16));

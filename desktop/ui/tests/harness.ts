@@ -9,7 +9,7 @@ import { readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
 import * as esbuild from "esbuild";
-import type { FrameLocator, Page } from "@playwright/test";
+import { expect, type FrameLocator, type Page } from "@playwright/test";
 import type { Event } from "../src/gen/Event";
 import type { MockReply } from "../src/lib/mock-bridge";
 import type { MockBook, MockClock, MockFs, MockNote } from "../src/lib/mock-appbridge";
@@ -334,4 +334,13 @@ export function appCallTabs(page: Page) {
 export async function fileCommand(frame: FrameLocator, name: string): Promise<void> {
   await frame.getByRole("button", { name: "More", exact: true }).click();
   await frame.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Picks a choice by its words from one of the editors' lists (Pick.tsx). */
+export async function pickFrom(frame: FrameLocator, label: string, choice: string): Promise<void> {
+  const button = frame.getByRole("combobox", { name: label, exact: true });
+  await button.click();
+  await frame.getByRole("option", { name: choice, exact: true }).click();
+  await expect(button).toHaveText(choice);
+  await expect(frame.getByRole("listbox")).toHaveCount(0);
 }
