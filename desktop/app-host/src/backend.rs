@@ -223,6 +223,9 @@ pub fn backend_for(app: AppId, made: Option<&str>) -> Rc<dyn AppBackend> {
         },
         AppId::Calculator => Rc::new(Calculator::new()),
         AppId::Calendar => match CalendarApp::new() {
+            Ok(c) => Rc::new(c) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
+        },
         AppId::Contacts => match ContactsApp::new() {
             Ok(c) => Rc::new(c) as Rc<dyn AppBackend>,
             Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
