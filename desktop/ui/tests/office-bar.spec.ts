@@ -255,8 +255,11 @@ test("a choice: the keyboard opens it, moves in it, takes one and leaves it", as
   expect(await formats()).toBe(before);
   await pick.focus();
   await press("p", "Percent");
-  await press("Enter", null);
+  await page.keyboard.press("Enter");
   await expect.poll(formats).toBe(before + 1);
+  await expect(list).toHaveCount(0);
+  // The format is the cell's: the keyboard goes back to the grid.
+  await expect(editor(page, "sheet").getByRole("grid")).toBeFocused();
 });
 
 for (const [kind, name] of [["doc", "Paragraph style"], ["sheet", "Number format"], ["slides", "Theme"]] as const) {

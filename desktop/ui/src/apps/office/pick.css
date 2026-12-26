@@ -26,10 +26,10 @@
 .pick .pick-now:dir(rtl) {
   padding: 0 10px 0 9px;
 }
-.pick .pick-now:hover:not(:disabled) {
+.edbar .pick-now:hover:not(:disabled) {
   background: var(--soft-fill);
 }
-.pick .pick-now[aria-expanded="true"] {
+.edbar .pick-now[aria-expanded="true"] {
   background: var(--chosen-fill);
 }
 .pick .pick-now:disabled {
