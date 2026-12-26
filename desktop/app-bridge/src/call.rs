@@ -503,6 +503,9 @@ pub enum AppCall {
         source: Source,
         id: String,
     },
+    /// Store: new versions of popular apps, with their makers' own notes, and
+    /// our own collections.
+    StoreEvents,
     /// Store: ask to install. The question is shown on the shell's dock, never
     /// in this window; the outcome comes back as a store event.
     StoreInstall {
@@ -2319,6 +2322,7 @@ impl AppCall {
             | AppCall::StorePicked
             | AppCall::StoreCharts { .. }
             | AppCall::StoreRating { .. }
+            | AppCall::StoreEvents
             | AppCall::StoreInstall { .. }
             | AppCall::StoreUpdate { .. }
             | AppCall::StoreUpdates
