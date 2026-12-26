@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::platform::Platform;
 use crate::tool::{ActionPlan, Outcome, Tool, ToolError};
-use crate::undo::move_path;
+use crate::undo::{held_originals, move_path};
 
 const INSTALLER_EXTENSIONS: &[&str] = &["deb", "appimage", "exe", "msi", "dmg", "pkg", "iso"];
 /// How long moved-aside items are kept before they are removed for good.
@@ -25,7 +25,9 @@ pub fn human_size(bytes: u64) -> String {
     }
     let mut value = bytes as f64;
     let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
+    // Compare the value as it will be printed (one decimal), so 999.95 KB
+    // becomes "1.0 MB" and not "1000.0 KB".
+    while (value * 10.0).round() >= 10_000.0 && unit < UNITS.len() - 1 {
         value /= 1000.0;
         unit += 1;
     }
@@ -209,10 +211,12 @@ impl StorageCleanup {
     fn apply_sync(&self, plan: &ActionPlan) -> Result<Outcome, ToolError> {
         // Check everything before moving anything.
         let mut paths = Vec::new();
+        let mut gone = Vec::new();
         for raw in &plan.details {
             match self.check(raw) {
                 Ok(Some(p)) => paths.push(p),
-                Ok(None) => {} // already moved aside by the undo store
+                // Already moved aside by the undo store, or gone on its own.
+                Ok(None) => gone.push(PathBuf::from(raw)),
                 Err(()) => {
                     return Ok(Outcome::Refused {
                         message:
@@ -230,11 +234,21 @@ impl StorageCleanup {
             move_path(p, &batch.join(n.to_string()))
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
         }
+        // Count what was really moved: by us just now, or by the undo store
+        // just before. Items that were already gone don't count.
+        let held = if gone.is_empty() {
+            Default::default()
+        } else {
+            held_originals(&self.staging)
+        };
+        let cleared = paths.len() + gone.iter().filter(|g| held.contains(*g)).count();
+        let (they, noun) = if cleared == 1 {
+            ("It's", "1 item".to_string())
+        } else {
+            ("They're", format!("{cleared} items"))
+        };
         Ok(Outcome::Done {
-            message: format!(
-                "Cleared {} items. They're kept safe, and Undo puts them back.",
-                plan.details.len()
-            ),
+            message: format!("Cleared {noun}. {they} kept safe, and Undo puts them back."),
             result: None,
         })
     }
