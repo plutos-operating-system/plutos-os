@@ -29,12 +29,12 @@ use pikko_apps_core::calendar::{
     to_utc, words,
 };
 use pikko_apps_core::private;
+use pikko_shell_core::menubar::ClockFormat;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::clock::{CLOCK_FORMAT, interface_settings, is_h12};
 use crate::backend::{AppBackend, AppCtx, TokenTarget};
 use crate::pick::{self, PickKind};
 use crate::window::WindowHandle;
@@ -437,6 +437,23 @@ impl CalendarCore {
             was: Some(was),
         })
     }
+}
+
+const CLOCK_FORMAT: &str = "clock-format";
+
+/// The desktop's own settings, when they are installed (a missing schema would end the program, so
+/// look first).
+fn interface_settings() -> Option<gio::Settings> {
+    const SCHEMA: &str = "org.gnome.desktop.interface";
+    let schema = gio::SettingsSchemaSource::default()?.lookup(SCHEMA, true)?;
+    schema
+        .has_key(CLOCK_FORMAT)
+        .then(|| gio::Settings::new(SCHEMA))
+}
+
+/// Times are shown as "9:48 PM".
+fn is_h12(settings: &gio::Settings) -> bool {
+    ClockFormat::from_setting(&settings.string(CLOCK_FORMAT)) == ClockFormat::H12
 }
 
 type Window = Rc<RefCell<Option<WindowHandle>>>;

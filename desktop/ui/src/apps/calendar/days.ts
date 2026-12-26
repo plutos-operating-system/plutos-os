@@ -1,6 +1,6 @@
 // Days as the host has them, "2026-12-23": plain functions, without a clock of their own.
 import type { CalendarItem } from "../../gen/apps/CalendarItem";
-import { DAYS, timeText } from "../clock/entry";
+import { DAYS, timeText } from "./entry";
 
 /** In minutes. */
 export const DAY = 24 * 60;

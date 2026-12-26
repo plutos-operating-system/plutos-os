@@ -17,7 +17,6 @@ use crate::apps::{DefaultKind, PermTable};
 use crate::bluetooth::BtPromptView;
 use crate::browser::TabOp;
 use crate::calendar::{CalendarDraft, CalendarForm};
-use crate::clock::ClockPress;
 use crate::displays::DisplayHeadView;
 use crate::files::SmartFolder;
 use crate::language::LangSource;
@@ -62,9 +61,6 @@ pub enum AppId {
     /// spreadsheet or presentation (`pikko-app office`). `pikko-app docs`,
     /// `sheets` and `slides` are aliases that run this app.
     Office,
-    /// Alarms, timers, a stopwatch and the time in other cities. What rings
-    /// is kept by `pikko-ringer`, not here.
-    Clock,
     /// Events, kept as `.ics` files.
     Calendar,
     /// Plutos Browser's chrome (its own buttons). Decoded only by the separate
@@ -92,7 +88,6 @@ impl AppId {
             AppId::Camera => "org.pikkoos.Camera",
             AppId::Settings => "org.pikkoos.Settings",
             AppId::Office => "org.pikkoos.Office",
-            AppId::Clock => "org.pikkoos.Clock",
             AppId::Calendar => "org.pikkoos.Calendar",
             AppId::Browser => "org.pikkoos.Browser",
         }
@@ -129,7 +124,7 @@ pub const SETTINGS_PAGES: [&str; 20] = [
 /// aliases (`docs`, `sheets`, `slides`) included. The host's command line
 /// knows no other old words, and apps-gen refuses an app in its own folder
 /// whose command or alias is one of these.
-pub const LEGACY_COMMANDS: [&str; 17] = [
+pub const LEGACY_COMMANDS: [&str; 16] = [
     "calculator",
     "notes",
     "files",
@@ -145,7 +140,6 @@ pub const LEGACY_COMMANDS: [&str; 17] = [
     "music",
     "made",
     "settings",
-    "clock",
     "calendar",
 ];
 
@@ -1046,75 +1040,6 @@ pub enum AppCall {
     },
     /// Music: look through the Music folder again.
     MusicRescan,
-    /// Clock: the page begins. The reply is everything it shows (a
-    /// [`crate::ClockView`]), and from now on it gets the event `clock` after
-    /// every change and at each full minute.
-    ClockState,
-    /// Clock: "Try again": ask the ringer once more, which also starts it.
-    ClockTryAgain,
-    /// Clock: do what this sentence asks for (a [`crate::ClockSaidReply`]).
-    /// One that isn't clear is refused in words, and nothing is set. An hour
-    /// that could be in either half of the day is asked about in the reply;
-    /// the same sentence with `half` is the answer.
-    ClockSay {
-        text: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        half: Option<crate::ClockHalf>,
-    },
-    /// Clock: a new alarm, or with `id` a changed one (a
-    /// [`crate::ClockMadeReply`]). `days`: bit 0 is Monday; 0 is once.
-    ClockSetAlarm {
-        id: Option<u32>,
-        hour: u8,
-        minute: u8,
-        days: u8,
-        name: String,
-        on: bool,
-    },
-    ClockSwitchAlarm {
-        id: u32,
-        on: bool,
-    },
-    ClockDeleteAlarm {
-        id: u32,
-    },
-    /// Clock: a timer starts (a [`crate::ClockMadeReply`]).
-    ClockStartTimer {
-        seconds: u32,
-        name: String,
-    },
-    ClockPauseTimer {
-        id: u32,
-    },
-    ClockResumeTimer {
-        id: u32,
-    },
-    ClockStopTimer {
-        id: u32,
-    },
-    /// Clock: Undo, for the alarm or timer that was deleted or stopped last.
-    ClockPutBack {
-        id: u32,
-    },
-    /// Clock: "Hear it": the chime, once.
-    ClockHear,
-    ClockStopwatch {
-        press: ClockPress,
-    },
-    /// Clock: the cities this may be the beginning of (a
-    /// [`crate::ClockFoundReply`]).
-    ClockFindCity {
-        text: String,
-    },
-    /// Clock: a city joins the list, at the end or, for Undo, at this place.
-    ClockAddCity {
-        id: u32,
-        at: Option<u8>,
-    },
-    ClockRemoveCity {
-        id: u32,
-    },
     /// Calendar: what is on in `days` days from `from` (a [`crate::CalendarView`]).
     CalendarView {
         from: String,
@@ -2312,7 +2237,6 @@ pub enum AppNs {
     Office,
     Photos,
     Music,
-    Clock,
     Calendar,
     MadeApp,
     Camera,
@@ -2548,22 +2472,6 @@ impl AppCall {
             | AppCall::MusicShuffle { .. }
             | AppCall::MusicRepeat { .. }
             | AppCall::MusicRescan => AppNs::Music,
-            AppCall::ClockState
-            | AppCall::ClockTryAgain
-            | AppCall::ClockSay { .. }
-            | AppCall::ClockSetAlarm { .. }
-            | AppCall::ClockSwitchAlarm { .. }
-            | AppCall::ClockDeleteAlarm { .. }
-            | AppCall::ClockStartTimer { .. }
-            | AppCall::ClockPauseTimer { .. }
-            | AppCall::ClockResumeTimer { .. }
-            | AppCall::ClockStopTimer { .. }
-            | AppCall::ClockPutBack { .. }
-            | AppCall::ClockHear
-            | AppCall::ClockStopwatch { .. }
-            | AppCall::ClockFindCity { .. }
-            | AppCall::ClockAddCity { .. }
-            | AppCall::ClockRemoveCity { .. } => AppNs::Clock,
             AppCall::CalendarView { .. }
             | AppCall::CalendarEvent { .. }
             | AppCall::CalendarSave { .. }
@@ -2766,7 +2674,6 @@ pub fn allowed(a: AppId, ns: AppNs) -> bool {
         ),
         AppId::Photos => matches!(ns, AppNs::App | AppNs::Photos),
         AppId::Music => matches!(ns, AppNs::App | AppNs::Music),
-        AppId::Clock => matches!(ns, AppNs::App | AppNs::Clock),
         AppId::Calendar => matches!(ns, AppNs::App | AppNs::Calendar),
         AppId::MadeApp => matches!(ns, AppNs::App | AppNs::MadeApp),
         AppId::Camera => matches!(ns, AppNs::App | AppNs::Camera),

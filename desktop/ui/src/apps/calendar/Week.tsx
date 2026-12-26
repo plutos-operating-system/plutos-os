@@ -1,7 +1,7 @@
 // A week, or one day, by the hour.
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { CalendarItem } from "../../gen/apps/CalendarItem";
-import { DAYS } from "../clock/entry";
+import { DAYS } from "./entry";
 import { clock, date, DAY, dayText, type Kind, moved, on, placed, weekday } from "./days";
 import { dayName } from "./Month";
 

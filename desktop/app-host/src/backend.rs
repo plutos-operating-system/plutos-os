@@ -16,7 +16,6 @@ use pikko_web_host::scheme::{Dynamic, Ranged};
 
 use crate::apps::calculator::Calculator;
 use crate::apps::calendar::CalendarApp;
-use crate::apps::clock::ClockApp;
 use crate::apps::convert::Convert;
 use crate::apps::docs::DocsApp;
 use crate::apps::files::Files;
@@ -176,14 +175,6 @@ pub trait AppBackend {
         None
     }
 
-    /// The tabs in the top of the app's window, which then is the window's
-    /// own (`crate::top`; `Some(&[])`: one without tabs). `None`, as for most
-    /// apps: the compositor draws its bar. An app that answers here also needs
-    /// its icon in `top.rs` and a rule in `desktop/session/data/labwc/rc.xml`.
-    fn top_tabs(&self) -> Option<&'static [&'static str]> {
-        None
-    }
-
     /// Session `session` (an Office tab's, see `office::Tabs`) is over for good:
     /// the backend lets go of all it has for it, and a call for it that is
     /// still under way brings nothing back. `keep_draft`: nobody was asked
@@ -224,7 +215,6 @@ pub fn backend_for(app: AppId, made: Option<&str>) -> Rc<dyn AppBackend> {
             None => Rc::new(NoCalls(None)) as Rc<dyn AppBackend>,
         },
         AppId::Calculator => Rc::new(Calculator::new()),
-        AppId::Clock => Rc::new(ClockApp::new()),
         AppId::Calendar => match CalendarApp::new() {
             Ok(c) => Rc::new(c) as Rc<dyn AppBackend>,
             Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,

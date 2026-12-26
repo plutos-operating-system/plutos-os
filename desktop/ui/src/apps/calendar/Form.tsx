@@ -3,8 +3,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CalendarDraft } from "../../gen/apps/CalendarDraft";
 import type { CalendarRepeat } from "../../gen/apps/CalendarRepeat";
 import { Button } from "@plutos/app/components/Button";
-import { inHour, readTime, step } from "../clock/entry";
-import { Switch } from "../clock/parts";
+import { inHour, readTime, step } from "./entry";
+import { Switch } from "./Switch";
 import { addDays, addMonths, apart, clock, DAY, dayText, reminderText, title } from "./days";
 import { Month, Turn } from "./Month";
 

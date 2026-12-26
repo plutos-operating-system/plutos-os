@@ -44,7 +44,6 @@ const TITLES = {
   browser: "Plutos Browser",
   calculator: "Calculator",
   camera: "Camera",
-  clock: "Clock",
   calendar: "Calendar",
   docs: "Docs",
   files: "Files",

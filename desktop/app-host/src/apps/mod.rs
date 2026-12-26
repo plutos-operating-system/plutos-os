@@ -2,7 +2,6 @@
 
 pub mod calculator;
 pub mod calendar;
-pub mod clock;
 pub mod convert;
 pub mod docs;
 pub mod files;

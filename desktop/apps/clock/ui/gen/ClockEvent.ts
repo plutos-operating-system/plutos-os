@@ -2,6 +2,6 @@
 import type { ClockView } from "./ClockView";
 
 /**
- * What the host tells Clock's page on its own.
+ * What Clock tells its page on its own.
  */
 export type ClockEvent = { "event": "clock", "data": ClockView } | { "event": "open_alarm", "data": { id: number, } };

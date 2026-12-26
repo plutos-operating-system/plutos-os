@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import type { CalendarItem } from "../../gen/apps/CalendarItem";
 import { Button } from "@plutos/app/components/Button";
-import { DAYS } from "../clock/entry";
+import { DAYS } from "./entry";
 import { date, dayText, type Kind, moved, on, shown, title } from "./days";
 
 /** What has room in a day. */
