@@ -52,6 +52,21 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* In a row under the bar and in a side bar it has the edge of a field. */
+.edstrip .pick .pick-now,
+.side-section .pick .pick-now {
+  border: 1px solid var(--hairline);
+  background: var(--page);
+}
+.side-section .pick {
+  display: flex;
+}
+.side-section .pick .pick-now {
+  flex: 1;
+  max-width: none;
+  padding: 5px 9px 5px 8px;
+  font-weight: var(--fw-regular);
+}
 [data-hc] .pick .pick-now {
   border: 1px solid var(--hairline);
 }

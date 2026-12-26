@@ -260,7 +260,7 @@ test("a choice: the keyboard opens it, moves in it, takes one and leaves it", as
 });
 
 for (const [kind, name] of [["doc", "Paragraph style"], ["sheet", "Number format"], ["slides", "Theme"]] as const) {
-  test(`${kind}: ${name} says what it is, and its list fits, in high contrast, large text and right to left`, async ({ page }, info) => {
+  test(`${kind}: ${name} says what it is, and its list fits, in high contrast, large text and right to left`, async ({ page }) => {
     await open(page, kind);
     const pick = bar(page, kind).getByRole("combobox", { name, exact: true });
     const list = editor(page, kind).getByRole("listbox", { name, exact: true });
@@ -270,7 +270,6 @@ for (const [kind, name] of [["doc", "Paragraph style"], ["sheet", "Number format
     await expect(list.getByRole("option", { selected: true })).toHaveText((await pick.textContent())!);
     expect(await atChoice(page, kind)).toBe(await pick.textContent());
     expect(await serious(page, kind)).toEqual([]);
-    await info.attach(`${kind}-open`, { body: await page.screenshot({ path: `test-results/pick-${kind}.png` }), contentType: "image/png" });
     // A press anywhere else closes it.
     await editor(page, kind).locator(".edfoot").click();
     await expect(list).toHaveCount(0);
@@ -287,7 +286,6 @@ for (const [kind, name] of [["doc", "Paragraph style"], ["sheet", "Number format
     // It starts where its button does: at the right.
     const button = (await pick.boundingBox())!;
     expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(2);
-    await page.screenshot({ path: `test-results/pick-${kind}-hc-rtl.png` });
   });
 }
 
@@ -305,6 +303,31 @@ const more = async (page: Page, name: string) => {
   await editor(page, "doc").getByRole("menuitem", { name, exact: true }).click();
 };
 const choose = (page: Page, name: string) => editor(page, "doc").getByRole("menuitemradio", { name, exact: true });
+
+test("Docs: a picture's width is a choice in the row under the bar", async ({ page }) => {
+  await open(page, "doc", { docs_add_image: { asset: "a".repeat(64), url: "/__fixture/none.png" } });
+  await selectLine(page, "Sourdough");
+  await page.keyboard.press("End");
+  await key(page, "doc", "Insert picture").click();
+  const picture = text(page).locator("img[data-asset]");
+  await expect(picture).toHaveCount(1);
+  const row = editor(page, "doc").getByRole("group", { name: "Picture", exact: true });
+  // The picture is what the keyboard is at once it is stepped back to.
+  for (let i = 0; i < 3 && (await row.count()) === 0; i++) await page.keyboard.press("ArrowLeft");
+  const width = row.getByRole("combobox", { name: "Picture width" });
+  await expect(width).toHaveText("100%");
+  await width.press("ArrowDown");
+  await expect(row.getByRole("option")).toHaveText(["25%", "50%", "75%", "100%"]);
+  // Esc shuts the list and stays in the row; once more goes back to the text.
+  await page.keyboard.press("Escape");
+  await expect(width).toBeFocused();
+  await width.press("ArrowDown");
+  await page.keyboard.press("5");
+  await page.keyboard.press("Enter");
+  await expect(picture).toHaveAttribute("style", /width:\s*50%/);
+  await expect(width).toHaveText("50%");
+  await expect(editor(page, "doc").locator("select")).toHaveCount(0);
+});
 
 test("Docs: the font, its size and colour are under More, and say what they are now", async ({ page }) => {
   await open(page, "doc");

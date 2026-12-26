@@ -36,7 +36,11 @@ export function Pick(p: {
   const chosen = p.options.findIndex((o) => o.value === p.value);
   const last = p.options.length - 1;
   const open = at !== null && !p.disabled;
-  const close = () => setAt(null);
+  const close = () => {
+    setAt(null);
+    // The next time starts a new word.
+    typed.current = { word: "", when: 0 };
+  };
   const take = (o: Choice | undefined) => {
     close();
     if (o && o.value !== p.value) p.onPick(o.value);
@@ -142,7 +146,8 @@ export function Pick(p: {
         onBlur={close}
         onClick={() => {
           button.current?.focus();
-          setAt(open ? null : Math.max(chosen, 0));
+          if (open) close();
+          else setAt(Math.max(chosen, 0));
         }}
       >
         <span class="pick-words">{p.options[chosen]?.label ?? ""}</span>
