@@ -968,7 +968,6 @@ pub async fn shared_call(
             if env.app == AppId::Settings {
                 reply["launch"] = json!({ "page": env.settings_page.get() });
             }
-            }
             Reply::ok(id, reply)
         }
         AppCall::AppSetTitle { title } => {
