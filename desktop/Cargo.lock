@@ -2541,6 +2541,7 @@ dependencies = [
  "pikko-clock",
  "pikko-monitor",
  "pikko-podcasts",
+ "pikko-recorder",
  "plutos-app",
 ]
 
@@ -2945,6 +2946,20 @@ dependencies = [
  "tracing-subscriber",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "pikko-recorder"
+version = "0.1.0"
+dependencies = [
+ "gio",
+ "gstreamer",
+ "lofty",
+ "plutos-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ts-rs",
 ]
 
 [[package]]
