@@ -687,3 +687,34 @@ fn a_mistyped_approval_id_gets_plain_words() {
         assert!(!err.contains("urn:uuid"), "{cmd}: {err}");
     }
 }
+
+#[test]
+fn declining_something_already_approved_is_not_okay() {
+    let d = start();
+    let (_, out) = pikko(&d.socket, &["ask", "free up space"]);
+    let id = approval_id(&out);
+    let (code, out) = pikko(&d.socket, &["approve", &id]);
+    assert_eq!(code, 0, "{out}");
+    let decline = |id: &str| {
+        let out = assert_cmd::Command::new(env!("CARGO_BIN_EXE_pikko"))
+            .arg("--socket")
+            .arg(&d.socket)
+            .args(["decline", id])
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    // It was carried out: not "Okay, I won't do that.", and not "nothing was changed".
+    let (code, out, err) = decline(&id);
+    assert_eq!(code, Some(1), "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("nothing to decline"), "{err}");
+    assert!(!err.contains("nothing was changed"), "{err}");
+    // And an id nobody was asked about.
+    let (code, _, err) = decline(&uuid::Uuid::new_v4().to_string());
+    assert_eq!(code, Some(1), "{err}");
+}

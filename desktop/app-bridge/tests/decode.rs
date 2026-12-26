@@ -526,8 +526,9 @@ fn no_call_takes_a_path_or_command() {
         // new tab page 1. (The System monitor's 2 and Clock's 16 went with
         // them to their own folders.) The App store's front page, categories
         // and app pages: 4; its picks, updates, Open and Save: 5; charts and
-        // ratings: 2; events: 1. Office's `office_preview`. Calendar's 11.
-        338,
+        // ratings: 2; events: 1. Office's `office_preview`. Suggestions for
+        // repeated jobs: 3. Calendar's 11.
+        341,
         "{call_inline}"
     );
 
