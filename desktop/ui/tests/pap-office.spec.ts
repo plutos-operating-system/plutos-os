@@ -86,6 +86,12 @@ function treeOf(frames: PapPageFrame[]): PapPageNode[] {
     } else if (f.kind === "diff") {
       for (const u of f.upserts) nodes.set(u.id, { ...nodes.get(u.id), ...u });
       for (const id of f.removed) nodes.delete(id);
+    } else if (f.kind === "text_delta") {
+      const n = nodes.get(f.node);
+      if (!n) continue;
+      const text = [...(n.value && "text" in n.value ? (n.value.text ?? "") : "")];
+      text.splice(f.start, f.deleteLen, ...f.insert);
+      nodes.set(f.node, { ...n, value: { text: text.join("") } });
     }
   }
   const out: PapPageNode[] = [];

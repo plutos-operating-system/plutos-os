@@ -130,7 +130,8 @@ function SlideTextBox(p: TextProps) {
     };
     view.dom.addEventListener("pap-set-value", onSet);
     return () => {
-      if (views.current?.[p.place] === view) delete views.current[p.place];
+      const all = views.current;
+      if (all?.[p.place] === view) delete all[p.place];
       view.destroy();
     };
     // Made once: another slide or layout makes another one (see Editor's key).

@@ -274,6 +274,9 @@ export function setFormat(view: EditorView, format: Format): void {
  * null for one that is always its own. */
 export function kindOf(tr: Transaction, before: PMNode, next: PMNode): "in" | "out" | null {
   if (tr.getMeta("paste")) return null;
+  // An input method may put a shorter word in place of a longer one (かんじ,
+  // then 漢字): that is still one word being written.
+  if (tr.getMeta("composition") !== undefined) return "in";
   let a = 0;
   let b = 0;
   eachLine(before, () => a++);

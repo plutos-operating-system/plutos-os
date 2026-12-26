@@ -104,6 +104,8 @@ test("Enter, Backspace, Delete and Tab in the points", async ({ page }) => {
   await open(page, BAKERY, "Plain", 2);
   const first = box(page, "Text").locator("li").first();
   await first.click();
+  // The editor takes the caret in just after the press.
+  await page.waitForTimeout(100);
   // In the middle: two points.
   await page.keyboard.press("Home");
   for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowRight");
@@ -184,6 +186,7 @@ test("bold, italic and underline: with the toolbar and with the keys, in the fil
   const [first] = (await saved(page))[1]!.body;
   expect(first).toEqual([run("Sourdough", { bold: true, underline: true }), run(", 24 loaves a day"), run("!", { italic: true })]);
   await inBar(page, "Present").click();
+  await showing(page);
   await page.keyboard.press("ArrowRight");
   const shown = deck(page).getByTestId("slideshow").locator("li").first();
   await expect(shown).toHaveText("Sourdough, 24 loaves a day!");
@@ -308,6 +311,12 @@ for (const [name, steps] of [
   });
 }
 
+/** The show is up and takes keys (it listens just after it is drawn). */
+const showing = async (page: Page) => {
+  await expect(deck(page).getByTestId("slideshow")).toBeVisible();
+  await page.waitForTimeout(200);
+};
+
 const LOOK = { font: "Arial", size_pt: 30, color: { r: 200, g: 0, b: 0 } };
 
 test("a file isn't changed by opening it, and formatting that doesn't show stays with its words", async ({ page }) => {
@@ -426,6 +435,7 @@ test("the slide has the show's line breaks, in every layout", async ({ page }) =
     await thumb(page, n).click();
     const here = await drawn(".slide-edit .slide");
     await fileCommand(deck(page), "Present from here");
+    await showing(page);
     const there = await drawn(".show .slide");
     await page.keyboard.press("Escape");
     await expect(box(page, "Title")).toBeVisible();
@@ -437,7 +447,7 @@ test("the slide has the show's line breaks, in every layout", async ({ page }) =
 test("names and order for a screen reader, and no serious problem in any look", async ({ page }) => {
   await open(page, BAKERY, "Plain", 3);
   const region = deck(page).getByRole("region", { name: "Slide 3", exact: true });
-  const order = () => region.locator('[role="textbox"], textarea, [role="toolbar"]').evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")));
+  const order = () => region.locator('[role="textbox"], textarea, [role="toolbar"]').evaluateAll((all) => all.map((e) => e.getAttribute("aria-label") ?? (e as HTMLTextAreaElement).labels[0]?.textContent?.trim()));
   expect(await order()).toEqual(["Title", "Left column", "Right column", "Notes"]);
   await expect(box(page, "Title")).toHaveAttribute("aria-multiline", "false");
   await expect(box(page, "Left column")).toHaveAttribute("aria-multiline", "true");

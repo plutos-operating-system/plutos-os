@@ -101,7 +101,7 @@ export function Editor({ deck, index, now, change, history, select }: EditorProp
               >
                 <span class="sorter-n">{i + 1}</span>
                 <span class="sorter-thumb">
-                  <SlideView slide={s} theme={deck.theme} label="" />
+                  <SlideView slide={s} theme={deck.theme} />
                 </span>
               </button>
             </li>
@@ -128,10 +128,13 @@ export function Editor({ deck, index, now, change, history, select }: EditorProp
       {slide && (
         <section class="stage" aria-label={`Slide ${index + 1}`}>
           <SlideEdit key={key} slide={slide} theme={deck.theme} write={edit} focus={focus} history={history} />
+          <label class="stage-notes-name" htmlFor="slide-notes">
+            Notes
+          </label>
           <textarea
+            id="slide-notes"
             class="stage-notes"
-            aria-label="Notes"
-            placeholder="Notes for you. They never show on the slide."
+            placeholder="For you. They never show on the slide."
             rows={3}
             value={slide.notes}
             onInput={(e) => edit({ notes: e.currentTarget.value }, notesKind(e as unknown as InputEvent))}
