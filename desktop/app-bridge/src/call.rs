@@ -16,7 +16,7 @@ use crate::ai::{AiEvent, AiPapSwitches, AiPrefChoice, AiTierChoice};
 use crate::apps::{DefaultKind, PermTable};
 use crate::bluetooth::BtPromptView;
 use crate::browser::TabOp;
-use crate::clock::ClockPress;
+use crate::contacts::ContactForm;
 use crate::displays::DisplayHeadView;
 use crate::files::SmartFolder;
 use crate::language::LangSource;
@@ -35,6 +35,8 @@ use uuid::Uuid;
 #[ts(export, export_to = "../../ui/src/gen/apps/")]
 pub enum AppId {
     Calculator,
+    /// People, their numbers and addresses.
+    Contacts,
     Notes,
     Files,
     Viewer,
@@ -61,9 +63,6 @@ pub enum AppId {
     /// spreadsheet or presentation (`pikko-app office`). `pikko-app docs`,
     /// `sheets` and `slides` are aliases that run this app.
     Office,
-    /// Alarms, timers, a stopwatch and the time in other cities. What rings
-    /// is kept by `pikko-ringer`, not here.
-    Clock,
     /// Plutos Browser's chrome (its own buttons). Decoded only by the separate
     /// `pikko-browser` binary, never by `pikko-app`.
     Browser,
@@ -74,6 +73,7 @@ impl AppId {
     pub fn app_id(&self) -> &'static str {
         match self {
             AppId::Calculator => "org.pikkoos.Calculator",
+            AppId::Contacts => "org.pikkoos.Contacts",
             AppId::Notes => "org.pikkoos.Notes",
             AppId::Files => "org.pikkoos.Files",
             AppId::Viewer => "org.pikkoos.Viewer",
@@ -89,7 +89,6 @@ impl AppId {
             AppId::Camera => "org.pikkoos.Camera",
             AppId::Settings => "org.pikkoos.Settings",
             AppId::Office => "org.pikkoos.Office",
-            AppId::Clock => "org.pikkoos.Clock",
             AppId::Browser => "org.pikkoos.Browser",
         }
     }
@@ -127,6 +126,7 @@ pub const SETTINGS_PAGES: [&str; 20] = [
 /// whose command or alias is one of these.
 pub const LEGACY_COMMANDS: [&str; 16] = [
     "calculator",
+    "contacts",
     "notes",
     "files",
     "viewer",
@@ -141,7 +141,6 @@ pub const LEGACY_COMMANDS: [&str; 16] = [
     "music",
     "made",
     "settings",
-    "clock",
 ];
 
 /// One request from an app page: `{"id": 1, "body": {"call": "...", "args": {...}}}`.
@@ -257,6 +256,42 @@ pub enum AppCall {
     },
     /// Calculator: how numbers are grouped here (a [`CalcGroupingReply`]).
     CalcGrouping,
+    /// Contacts: who matches `query`, or everyone (a [`ContactsView`]).
+    ContactsList {
+        query: String,
+    },
+    /// Contacts: one person (a [`ContactView`]).
+    ContactsGet {
+        id: Uuid,
+    },
+    /// Contacts: adds or changes a person. This and the calls below that change something
+    /// reply with a [`ContactsDone`].
+    ContactsSave {
+        person: Box<ContactForm>,
+    },
+    /// Contacts: what is typed so far, kept until it is saved, or nothing to forget it.
+    ContactsDraft {
+        person: Option<Box<ContactForm>>,
+    },
+    ContactsDelete {
+        id: Uuid,
+    },
+    /// Contacts: asks for a `.vcf` file and adds who is in it. Null when nothing was chosen.
+    ContactsImport,
+    /// Contacts: adds who is in the files Contacts was opened with. Null when there are none.
+    ContactsOpened,
+    /// Contacts: asks where to save everyone, or one person, as a `.vcf` file. Null when
+    /// nothing was chosen.
+    ContactsExport {
+        id: Option<Uuid>,
+    },
+    /// Contacts: people who may be the same (a list of [`ContactsSame`]).
+    ContactsDuplicates,
+    ContactsMerge {
+        ids: Vec<Uuid>,
+    },
+    /// Contacts: takes back the last change that isn't taken back yet.
+    ContactsUndo,
     /// "Make Pikko your desktop" (the Convert app only): one of the fixed
     /// [`ConvertCall`]s. None carries a path, a command or a package name.
     Convert {
@@ -509,6 +544,9 @@ pub enum AppCall {
         source: Source,
         id: String,
     },
+    /// Store: new versions of popular apps, with their makers' own notes, and
+    /// our own collections.
+    StoreEvents,
     /// Store: ask to install. The question is shown on the shell's dock, never
     /// in this window; the outcome comes back as a store event.
     StoreInstall {
@@ -1057,75 +1095,6 @@ pub enum AppCall {
     },
     /// Music: look through the Music folder again.
     MusicRescan,
-    /// Clock: the page begins. The reply is everything it shows (a
-    /// [`crate::ClockView`]), and from now on it gets the event `clock` after
-    /// every change and at each full minute.
-    ClockState,
-    /// Clock: "Try again": ask the ringer once more, which also starts it.
-    ClockTryAgain,
-    /// Clock: do what this sentence asks for (a [`crate::ClockSaidReply`]).
-    /// One that isn't clear is refused in words, and nothing is set. An hour
-    /// that could be in either half of the day is asked about in the reply;
-    /// the same sentence with `half` is the answer.
-    ClockSay {
-        text: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        half: Option<crate::ClockHalf>,
-    },
-    /// Clock: a new alarm, or with `id` a changed one (a
-    /// [`crate::ClockMadeReply`]). `days`: bit 0 is Monday; 0 is once.
-    ClockSetAlarm {
-        id: Option<u32>,
-        hour: u8,
-        minute: u8,
-        days: u8,
-        name: String,
-        on: bool,
-    },
-    ClockSwitchAlarm {
-        id: u32,
-        on: bool,
-    },
-    ClockDeleteAlarm {
-        id: u32,
-    },
-    /// Clock: a timer starts (a [`crate::ClockMadeReply`]).
-    ClockStartTimer {
-        seconds: u32,
-        name: String,
-    },
-    ClockPauseTimer {
-        id: u32,
-    },
-    ClockResumeTimer {
-        id: u32,
-    },
-    ClockStopTimer {
-        id: u32,
-    },
-    /// Clock: Undo, for the alarm or timer that was deleted or stopped last.
-    ClockPutBack {
-        id: u32,
-    },
-    /// Clock: "Hear it": the chime, once.
-    ClockHear,
-    ClockStopwatch {
-        press: ClockPress,
-    },
-    /// Clock: the cities this may be the beginning of (a
-    /// [`crate::ClockFoundReply`]).
-    ClockFindCity {
-        text: String,
-    },
-    /// Clock: a city joins the list, at the end or, for Undo, at this place.
-    ClockAddCity {
-        id: u32,
-        at: Option<u8>,
-    },
-    ClockRemoveCity {
-        id: u32,
-    },
     /// Camera: open the camera and show the preview. The camera is held only
     /// while the window is visible and the mode needs it.
     CameraStart,
@@ -1466,6 +1435,17 @@ pub enum AppCall {
     AiNeverShowSet {
         apps: Vec<String>,
     },
+    /// "Suggest small apps for jobs I repeat": the switch, what was noticed
+    /// and which jobs fill an app (an
+    /// [`AiRepeatsReply`](crate::ai::AiRepeatsReply)).
+    AiRepeats,
+    /// The switch (off until the person turns it on). Replies like `AiRepeats`.
+    AiRepeatsSet {
+        on: bool,
+    },
+    /// Forgets what was noticed, every "don't suggest" and every job that
+    /// fills an app. Replies like `AiRepeats`.
+    AiRepeatsClear,
     /// The cloud log and what is using the camera and microphone now (an
     /// [`AiPrivacyReply`](crate::ai::AiPrivacyReply)).
     AiPrivacyDashboard,
@@ -2264,6 +2244,8 @@ pub struct CalcGroupingReply {
 pub enum AppNs {
     App,
     Calc,
+    /// Only Contacts'.
+    Contacts,
     Notes,
     Files,
     Viewer,
@@ -2281,7 +2263,6 @@ pub enum AppNs {
     Office,
     Photos,
     Music,
-    Clock,
     MadeApp,
     Camera,
     /// Settings' own calls, and the namespaces each of its pages uses (every
@@ -2358,6 +2339,17 @@ impl AppCall {
             | AppCall::CalcLoadState
             | AppCall::CalcSaveState { .. }
             | AppCall::CalcGrouping => AppNs::Calc,
+            AppCall::ContactsList { .. }
+            | AppCall::ContactsGet { .. }
+            | AppCall::ContactsSave { .. }
+            | AppCall::ContactsDraft { .. }
+            | AppCall::ContactsDelete { .. }
+            | AppCall::ContactsImport
+            | AppCall::ContactsOpened
+            | AppCall::ContactsExport { .. }
+            | AppCall::ContactsDuplicates
+            | AppCall::ContactsMerge { .. }
+            | AppCall::ContactsUndo => AppNs::Contacts,
             AppCall::Convert { .. } => AppNs::Convert,
             AppCall::HwCheck { .. } => AppNs::HwCheck,
             AppCall::NotesList
@@ -2414,6 +2406,7 @@ impl AppCall {
             | AppCall::StorePicked
             | AppCall::StoreCharts { .. }
             | AppCall::StoreRating { .. }
+            | AppCall::StoreEvents
             | AppCall::StoreInstall { .. }
             | AppCall::StoreUpdate { .. }
             | AppCall::StoreUpdates
@@ -2520,22 +2513,7 @@ impl AppCall {
             | AppCall::MusicShuffle { .. }
             | AppCall::MusicRepeat { .. }
             | AppCall::MusicRescan => AppNs::Music,
-            AppCall::ClockState
-            | AppCall::ClockTryAgain
-            | AppCall::ClockSay { .. }
-            | AppCall::ClockSetAlarm { .. }
-            | AppCall::ClockSwitchAlarm { .. }
-            | AppCall::ClockDeleteAlarm { .. }
-            | AppCall::ClockStartTimer { .. }
-            | AppCall::ClockPauseTimer { .. }
-            | AppCall::ClockResumeTimer { .. }
-            | AppCall::ClockStopTimer { .. }
-            | AppCall::ClockPutBack { .. }
-            | AppCall::ClockHear
-            | AppCall::ClockStopwatch { .. }
-            | AppCall::ClockFindCity { .. }
-            | AppCall::ClockAddCity { .. }
-            | AppCall::ClockRemoveCity { .. } => AppNs::Clock,
+
             AppCall::CameraStart
             | AppCall::CameraStop
             | AppCall::CameraMode { .. }
@@ -2628,6 +2606,9 @@ impl AppCall {
             | AppCall::AiNeverShowList
             | AppCall::AiNeverShowSet { .. }
             | AppCall::AiPrivacyDashboard
+            | AppCall::AiRepeats
+            | AppCall::AiRepeatsSet { .. }
+            | AppCall::AiRepeatsClear
             | AppCall::AiPapRights
             | AppCall::AiPapSet { .. }
             | AppCall::PhoneInfo
@@ -2701,6 +2682,7 @@ pub fn allowed(a: AppId, ns: AppNs) -> bool {
     }
     match a {
         AppId::Calculator => matches!(ns, AppNs::App | AppNs::Calc),
+        AppId::Contacts => matches!(ns, AppNs::App | AppNs::Contacts),
         AppId::Notes => matches!(ns, AppNs::App | AppNs::Notes),
         AppId::Files => matches!(ns, AppNs::App | AppNs::Files | AppNs::Agent),
         AppId::Viewer => matches!(ns, AppNs::App | AppNs::Viewer),
@@ -2727,7 +2709,6 @@ pub fn allowed(a: AppId, ns: AppNs) -> bool {
         ),
         AppId::Photos => matches!(ns, AppNs::App | AppNs::Photos),
         AppId::Music => matches!(ns, AppNs::App | AppNs::Music),
-        AppId::Clock => matches!(ns, AppNs::App | AppNs::Clock),
         AppId::MadeApp => matches!(ns, AppNs::App | AppNs::MadeApp),
         AppId::Camera => matches!(ns, AppNs::App | AppNs::Camera),
         // The browser's chrome: its own calls and the app's. No `Agent`: the

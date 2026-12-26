@@ -62,7 +62,7 @@ app_start() {
   shift
   case "$app" in
     calculator) APP_BUS=org.pikkoos.Calculator ;;
-    clock) APP_BUS=org.pikkoos.Clock ;;
+    contacts) APP_BUS=org.pikkoos.Contacts ;;
     notes) APP_BUS=org.pikkoos.Notes ;;
     files) APP_BUS=org.pikkoos.Files ;;
     viewer) APP_BUS=org.pikkoos.Viewer ;;
