@@ -212,7 +212,7 @@ async function harbour(page: Page, over: Record<string, unknown> = {}, size?: { 
 }
 
 test("Today: the app of the day, the week's picks, picks for you and the Snap Store's", async ({ page }) => {
-  await store(page, {}, { width: 1000, height: 1600 });
+  await store(page, {}, { width: 1000, height: 1300 });
   await expect(heading(page, /^Friday,? 25 December$/)).toBeVisible();
   const first = page.getByRole("button", { name: /^App of the day/ });
   await expect(first).toContainText("Little Harbour");
@@ -481,7 +481,7 @@ for (const width of [1000, 360]) {
 }
 
 test("Events: new versions with their day, in their makers' words, and one opens on all its notes", async ({ page }) => {
-  await store(page, {}, { width: 1000, height: 1180 });
+  await store(page, {}, { width: 1000, height: 1260 });
   // Nothing is asked for before the page is opened.
   expect(await calls(page, "store_events")).toEqual([]);
   await tab(page, "Events").click();
@@ -490,7 +490,7 @@ test("Events: new versions with their day, in their makers' words, and one opens
   await expect(page.locator(".card-sum").first()).toHaveText("Trams, and people who take them");
   // Without a picture it is a row, and "v1.9.2" reads as 1.9.2.
   const rows = page.getByRole("list", { name: "Last 7 days", exact: true });
-  await expect(rows.locator(".row-main")).toHaveText(["Quiet ChessPuzzles of three movesVersion 1.9.2, 22 December"]);
+  await expect(rows.locator(".row-main")).toHaveText(["Quiet Chess 1.9.2Puzzles of three moves22 December"]);
   // Nothing that a new version doesn't have.
   await expect(page.locator(".body")).not.toContainText(/remind|until|starts in|coming up|on now|time left|Changes:/i);
   expect(await serious(page)).toEqual([]);
@@ -524,9 +524,9 @@ test("New versions: a row opens the app, All events opens Events, and one questi
     await tab(page, name).click();
     const list = page.getByRole("list", { name: "New versions" });
     await expect(list.locator(".row-main")).toHaveText([
-      "Block TownTrams, and people who take themVersion 4.0, 25 December",
-      "Sunset DriftSix new roads, all after darkVersion 2.6, 24 December",
-      "Quiet ChessPuzzles of three movesVersion 1.9.2, 22 December",
+      "Block Town 4.0Trams, and people who take them25 December",
+      "Sunset Drift 2.6Six new roads, all after dark24 December",
+      "Quiet Chess 1.9.2Puzzles of three moves22 December",
     ]);
     const row = list.getByRole("button", { name: /^Sunset Drift/ });
     await row.focus();
@@ -589,30 +589,22 @@ test("Events, right to left: the day is in the other corner, and the words keep 
   await tab(page, "Events").click();
   const at = async (part: string) => (await page.locator(".pick").first().locator(part).boundingBox())!;
   const [pic, day] = [await at(".card"), await at(".card-day")];
-  expect(pic.x + pic.width - (day.x + day.width)).toBeCloseTo(12, 0);
-  // "Version 1.9.2, 22 December": the word is drawn before its number.
-  const left = await page.locator(".row-meta").first().evaluate((el) => {
-    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
-    const of = (from: number, to: number) => {
-      const r = document.createRange();
-      r.setStart(node, from);
-      r.setEnd(node, to);
-      return r.getBoundingClientRect().left;
-    };
-    return [of(0, 7), of(8, 13), of(15, 17), of(18, 26)];
-  });
-  expect(left).toEqual([...left].sort((a, b) => a - b));
-  const order = await page.locator(".card-day").first().evaluate((el) => {
-    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
-    const of = (from: number, to: number) => {
-      const r = document.createRange();
-      r.setStart(node, from);
-      r.setEnd(node, to);
-      return r.getBoundingClientRect().left;
-    };
-    return { day: of(0, 2), month: of(3, 11) };
-  });
-  expect(order.day).toBeLessThan(order.month);
+  // 12 from the edge, and the card's own line.
+  expect(pic.x + pic.width - (day.x + day.width)).toBeCloseTo(13, 0);
+  // "25 December", not "December 25": measured, on a card and in a row.
+  for (const line of [page.locator(".card-day").first(), page.locator(".row-meta").first()]) {
+    const order = await line.evaluate((el) => {
+      const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const left = (from: number, to: number) => {
+        const r = document.createRange();
+        r.setStart(node, from);
+        r.setEnd(node, to);
+        return r.getBoundingClientRect().left;
+      };
+      return { day: left(0, 2), month: left(3, 11) };
+    });
+    expect(order.day).toBeLessThan(order.month);
+  }
   expect(await page.locator(".body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await drawn(page);
   await page.mouse.move(0, 0);

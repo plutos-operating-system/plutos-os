@@ -147,6 +147,7 @@ export function Row({
   row,
   line,
   meta,
+  title,
   note,
   end,
   rank,
@@ -157,6 +158,8 @@ export function Row({
   row?: RowView | null;
   line?: ComponentChildren;
   meta?: boolean;
+  /** In place of the app's name alone. */
+  title?: string;
   /** A quiet line of ours under the app's own words. */
   note?: string;
   end?: ComponentChildren;
@@ -177,7 +180,7 @@ export function Row({
         <Icon src={entry.icon} />
         <span class="row-text">
           <span class="row-name" data-part="name" dir="auto">
-            {entry.name}
+            {title ?? entry.name}
           </span>
           {under !== "" ? (
             // The app's own words go their own way; a line of ours goes the page's.
@@ -297,16 +300,14 @@ export function Card({ card, label, big, event }: { card: CardView; label?: stri
 /** "Little Harbour 3.2". */
 export const eventTitle = (e: EventView) => `${e.name} ${plainVersion(e.version)}`.trim();
 
-/** New versions as rows: what is new, and which version of when. A row opens
+/** New versions as rows: which one, what is new, and its day. A row opens
     the app's page, which has the notes. `also` has the apps that have a row
     of their own on the page already. */
 export const EventRows = ({ label, events, also }: { label: string; events: EventView[]; also?: Set<string> }) => (
   <ul class="rows cols" aria-label={label}>
     {events.map((e) => {
       const key = sourceKey(e.source, e.id);
-      const version = plainVersion(e.version);
-      const day = dayText(e.date_unix);
-      return <Row key={key} entry={e} place="new." waits={!also?.has(key)} line={e.line} note={version === "" ? day : `Version ${version}, ${day}`} />;
+      return <Row key={key} entry={e} place="new." waits={!also?.has(key)} title={eventTitle(e)} line={e.line} note={dayText(e.date_unix)} />;
     })}
   </ul>
 );

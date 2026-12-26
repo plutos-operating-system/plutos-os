@@ -585,6 +585,8 @@ input::placeholder {
 /* The day a version came out, dark on white in the picture's corner. */
 .card-day {
   position: absolute;
+  /* Over the shade, which can reach this far up a small card. */
+  z-index: 1;
   inset-block-start: 12px;
   inset-inline-start: 12px;
   max-width: calc(100% - 24px);
