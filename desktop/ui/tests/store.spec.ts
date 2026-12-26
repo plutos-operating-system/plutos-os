@@ -204,7 +204,7 @@ test("words on a card can be read on a white picture, and the shade has no edge"
   await expect(cards).toHaveCount(3);
   const tops = await cards.evaluateAll((all) => all.map((el) => el.querySelector(".card-label")!.getBoundingClientRect().top - el.getBoundingClientRect().top));
   // What is really drawn, without the words: one line of pixels down the middle.
-  await page.addStyleTag({ content: ".card-words > * { visibility: hidden; }" });
+  await page.locator(".card-words > *").evaluateAll((all) => all.forEach((el) => ((el as HTMLElement).style.visibility = "hidden")));
   for (const [i, top] of tops.entries()) {
     const shot = (await cards.nth(i).screenshot()).toString("base64");
     const greys = await page.evaluate(async (b64) => {
@@ -285,8 +285,8 @@ test("a list without pictures is only the list, and one with two fills the space
 
   await store(page, { store_category: { ...games, cards: games.cards.slice(0, 2) } });
   await tab(page, "Games").click();
+  await expect(page.locator(".hero .card")).toHaveCount(2);
   const heights = await page.locator(".hero .card").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)));
-  expect(heights).toHaveLength(2);
   expect(heights[0]).toBe(heights[1]);
 });
 
@@ -299,6 +299,7 @@ test("no row of tiles has a colour twice, and none touches its own", async ({ pa
   for (const width of [500, 760, 1000, 1240, 1500, 2200]) {
     await store(page, {}, { width, height: 680 });
     await tab(page, "Apps").click();
+    await expect(page.locator(".tile")).toHaveCount(12);
     const tiles = await page.locator(".tile").evaluateAll((all) =>
       all.map((el) => {
         const b = el.getBoundingClientRect();

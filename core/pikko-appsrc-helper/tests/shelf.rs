@@ -371,7 +371,12 @@ fn games_and_popular_apps_open_with_the_first_three_that_have_a_picture() {
         assert_eq!(r.at(NOW + 60).category(&r.backends, word).unwrap(), v);
         assert!(r.net.asked().is_empty());
         r.net.offline();
-        let later = r.at(NOW + 2 * 86_400).category(&r.backends, word).unwrap();
+        // A copy's age is its file's: two days.
+        let copy = r.dir.0.join(format!("lists/category-{word}.json"));
+        let f = std::fs::File::options().append(true).open(copy).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(2 * 86_400))
+            .unwrap();
+        let later = r.at(NOW).category(&r.backends, word).unwrap();
         assert_eq!(later["old"], true);
         assert_eq!(later["cards"], v["cards"]);
     }
