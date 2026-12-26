@@ -25,7 +25,7 @@ function __fish_pikko_using_subcommand
 end
 
 complete -c pikko -n "__fish_pikko_needs_command" -l socket -d 'Where the assistant is listening (normally found automatically)' -r -F
-complete -c pikko -n "__fish_pikko_needs_command" -s h -l help -d 'Print help'
+complete -c pikko -n "__fish_pikko_needs_command" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c pikko -n "__fish_pikko_needs_command" -s V -l version -d 'Print version'
 complete -c pikko -n "__fish_pikko_needs_command" -f -a "ask" -d 'Ask for something, for example: pikko ask "brightness up"'
 complete -c pikko -n "__fish_pikko_needs_command" -f -a "approve" -d 'Say yes to something that is waiting for your OK'
@@ -98,11 +98,11 @@ complete -c pikko -n "__fish_pikko_using_subcommand updates; and __fish_seen_sub
 complete -c pikko -n "__fish_pikko_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pikko -n "__fish_pikko_using_subcommand look" -l window -d 'Only this window' -r
 complete -c pikko -n "__fish_pikko_using_subcommand look" -l socket -d 'Where the assistant is listening (normally found automatically)' -r -F
-complete -c pikko -n "__fish_pikko_using_subcommand look" -s h -l help -d 'Print help'
+complete -c pikko -n "__fish_pikko_using_subcommand look" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c pikko -n "__fish_pikko_using_subcommand do" -l socket -d 'Where the assistant is listening (normally found automatically)' -r -F
 complete -c pikko -n "__fish_pikko_using_subcommand do" -l even-while-sharing -d 'Allow this even while the screen is shared or a call is on'
 complete -c pikko -n "__fish_pikko_using_subcommand do" -l show-me -d 'Do it yourself: Pikko points at each step and waits for you to do it. It never clicks or types'
-complete -c pikko -n "__fish_pikko_using_subcommand do" -s h -l help -d 'Print help'
+complete -c pikko -n "__fish_pikko_using_subcommand do" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c pikko -n "__fish_pikko_using_subcommand stop" -l socket -d 'Where the assistant is listening (normally found automatically)' -r -F
 complete -c pikko -n "__fish_pikko_using_subcommand stop" -s h -l help -d 'Print help'
 complete -c pikko -n "__fish_pikko_using_subcommand pending" -l socket -d 'Where the assistant is listening (normally found automatically)' -r -F
