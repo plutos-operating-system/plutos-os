@@ -556,6 +556,17 @@ fn plain_file_searches_match_fixed_patterns_and_nothing_else() {
 }
 
 #[test]
+fn the_name_limit_counts_letters_not_bytes() {
+    use pikko_agent::tools::files::FindArgs;
+    let tamil = "த".repeat(60);
+    let ok = FindArgs::from_json(&json!({"name": tamil})).unwrap();
+    assert_eq!(ok.name.as_deref(), Some(tamil.as_str()));
+    assert!(FindArgs::from_json(&json!({"name": "த".repeat(100)})).is_ok());
+    assert!(FindArgs::from_json(&json!({"name": "த".repeat(101)})).is_err());
+    assert!(FindArgs::from_json(&json!({"name": "a".repeat(101)})).is_err());
+}
+
+#[test]
 fn file_search_refusals_are_plain_sentences_without_field_names() {
     use pikko_agent::tools::files::FindArgs;
     let bad = [
