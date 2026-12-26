@@ -72,6 +72,7 @@ fn bars(values: &str) -> Chart {
             labels: None,
         }],
         anchor: (0, 5),
+        size: None,
     }
 }
 

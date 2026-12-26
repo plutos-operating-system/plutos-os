@@ -24,6 +24,7 @@ mod call;
 mod decode;
 mod displays;
 mod files;
+pub mod framework;
 mod input;
 mod language;
 mod net;
