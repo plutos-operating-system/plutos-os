@@ -104,8 +104,9 @@ test("Enter, Backspace, Delete and Tab in the points", async ({ page }) => {
   await open(page, BAKERY, "Plain", 2);
   const first = box(page, "Text").locator("li").first();
   await first.click();
-  // The editor takes the caret in just after the press.
-  await page.waitForTimeout(100);
+  // For 200 ms after it gets the keyboard, ProseMirror takes a jump to the very
+  // start for a slip of the browser and puts the caret back.
+  await page.waitForTimeout(300);
   // In the middle: two points.
   await page.keyboard.press("Home");
   for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowRight");
