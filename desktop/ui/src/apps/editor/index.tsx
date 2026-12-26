@@ -8,7 +8,6 @@ import type { EditorAnswer } from "../../gen/apps/EditorAnswer";
 import type { EditorDisk } from "../../gen/apps/EditorDisk";
 import type { EditorSaved } from "../../gen/apps/EditorSaved";
 import type { EditorView } from "../../gen/apps/EditorView";
-import { followContrast } from "../../lib/a11y";
 import "./editor.css";
 import { FindBar, type Finder, type Query } from "./find";
 import { type Look, Surface } from "./surface";
@@ -739,9 +738,4 @@ function App({ app }: { app: AppApi }) {
   return <Editor key={shown.n} app={app} view={shown.view} kept={kept} closing={closing} onView={show} />;
 }
 
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: unknown; data?: { high?: unknown } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 startApp((app) => <App app={app} />, { look: "light" });
