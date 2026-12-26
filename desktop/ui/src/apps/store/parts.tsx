@@ -7,8 +7,11 @@ import { useStore } from "./state";
 import {
   type BlockView,
   type CardView,
+  dayText,
   type EntryView,
+  type EventView,
   isSource,
+  plainVersion,
   type Rating,
   type Reach,
   type RowView,
@@ -22,12 +25,19 @@ export function Icon({ src, big }: { src: string; big?: boolean }) {
   return <img class={big ? "app-icon big" : "app-icon"} src={src} alt="" width={side} height={side} />;
 }
 
-/** A heading and what is under it. */
-export function Section({ title, children }: { title: string; children: ComponentChildren }) {
+/** A heading and what is under it, perhaps with a way to all of it. */
+export function Section({ title, more, children }: { title: string; more?: ComponentChildren; children: ComponentChildren }) {
   const id = useId();
   return (
     <section class="section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      {more ? (
+        <div class="title-line">
+          <h2 id={id}>{title}</h2>
+          {more}
+        </div>
+      ) : (
+        <h2 id={id}>{title}</h2>
+      )}
       {children}
     </section>
   );
@@ -137,6 +147,7 @@ export function Row({
   row,
   line,
   meta,
+  note,
   end,
   rank,
   place = "",
@@ -146,6 +157,8 @@ export function Row({
   row?: RowView | null;
   line?: ComponentChildren;
   meta?: boolean;
+  /** A quiet line of ours under the app's own words. */
+  note?: string;
   end?: ComponentChildren;
   /** Its number in a chart. */
   rank?: number;
@@ -170,6 +183,11 @@ export function Row({
             // The app's own words go their own way; a line of ours goes the page's.
             <span class="row-sum" dir={typeof under === "string" ? "auto" : undefined}>
               {under}
+            </span>
+          ) : null}
+          {note ? (
+            <span class="row-meta">
+              <span dir="auto">{note}</span>
             </span>
           ) : null}
           {meta ? (
@@ -246,24 +264,66 @@ export const Rows = ({ label, apps }: { label: string; apps: EntryView[] }) => (
   </ul>
 );
 
+/** The day of a version, in the picture's corner. The number stays before the
+    month on a right-to-left page; the corner is the page's. */
+export const Day = ({ text }: { text: string }) => (
+  <span class="card-day">
+    <span dir="auto">{text}</span>
+  </span>
+);
+
 /** An app as a picture with its name over a dark shade; without a picture,
     its icon on the same dark. */
-export function Card({ card, label, big }: { card: CardView; label?: string; big?: boolean }) {
-  const { open } = useStore();
+export function Card({ card, label, big, event }: { card: CardView; label?: string; big?: boolean; event?: EventView }) {
+  const { open, go } = useStore();
   const key = sourceKey(card.source, card.id);
   return (
-    <button type="button" class={big ? "card big" : "card"} data-open={`card.${key}`} data-pap-key={`store.card.${key}`} onClick={() => open(card)}>
+    <button type="button" class={big ? "card big" : "card"} data-open={`card.${key}`} data-pap-key={`store.card.${key}`} onClick={() => (event ? go({ kind: "event", event }) : open(card))}>
       {card.picture ? <img class="card-pic" src={card.picture.src} alt="" /> : <Icon src={card.icon} />}
+      {event ? <Day text={dayText(event.date_unix)} /> : null}
       <span class="card-words">
         {label ? <span class="card-label">{label}</span> : null}
         <span class="card-name" dir="auto">
-          {card.name}
+          {event ? eventTitle(event) : card.name}
         </span>
         <span class="card-sum" dir="auto">
-          {card.summary}
+          {event ? event.line : card.summary}
         </span>
       </span>
     </button>
+  );
+}
+
+/** "Little Harbour 3.2". */
+export const eventTitle = (e: EventView) => `${e.name} ${plainVersion(e.version)}`.trim();
+
+/** New versions as rows: what is new, and which version of when. A row opens
+    the app's page, which has the notes. `also` has the apps that have a row
+    of their own on the page already. */
+export const EventRows = ({ label, events, also }: { label: string; events: EventView[]; also?: Set<string> }) => (
+  <ul class="rows cols" aria-label={label}>
+    {events.map((e) => {
+      const key = sourceKey(e.source, e.id);
+      const version = plainVersion(e.version);
+      const day = dayText(e.date_unix);
+      return <Row key={key} entry={e} place="new." waits={!also?.has(key)} line={e.line} note={version === "" ? day : `Version ${version}, ${day}`} />;
+    })}
+  </ul>
+);
+
+/** The newest versions on a page about more than them, or nothing. */
+export function News({ events, also }: { events: EventView[]; also: Set<string> }) {
+  const { show } = useStore();
+  if (events.length === 0) return null;
+  const more = (
+    <button type="button" class="link" data-pap-key="store.all_events" onClick={() => show("events")}>
+      All events
+    </button>
+  );
+  return (
+    <Section title="New versions" more={more}>
+      <EventRows label="New versions" events={events} also={also} />
+    </Section>
   );
 }
 
