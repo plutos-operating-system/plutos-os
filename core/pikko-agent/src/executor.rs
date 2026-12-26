@@ -457,7 +457,8 @@ impl Executor {
     }
 
     pub fn set_tier(&self, action: &str, tier: Tier) -> Result<String, PolicyError> {
-        let actions = self.registry.actions();
+        let names = self.registry.actions();
+        let actions: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut p = self.policy.lock().unwrap();
         p.set_known(action, tier, &actions)?;
         Ok(p.to_toml())
