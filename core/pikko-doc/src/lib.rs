@@ -8,7 +8,7 @@ pub mod editing;
 pub mod sheet;
 pub mod validate;
 
-pub use container::{Body, Container, Kind, load, save};
+pub use container::{Body, Container, Kind, load, load_body, save};
 pub use deck::{Deck, Layout, Slide, Theme};
 pub use doc::{Align, AssetId, Block, Document, Font, Page, Rgb, Run};
 pub use sheet::{CellEntry, Chart, ChartKind, NumFmt, Series, Sheet, Workbook};
