@@ -22,8 +22,19 @@ shell_ui_ready
 desktop/docker/rig/clippy.sh
 
 M=(--manifest-path desktop/Cargo.toml --locked)
-CRATES=(-p pikko-session -p pikko-web-host -p pikko-shell -p pikko-lock -p pikko-app-host -p pikko-terminal -p pikko-browser -p pikko-webapps)
+CRATES=(-p pikko-session -p pikko-web-host -p pikko-shell -p pikko-lock -p pikko-app-host -p pikko-terminal -p pikko-browser -p pikko-webapps -p pikko-appmenu)
 trap rig_down EXIT
 rig_up
 cargo test "${M[@]}" "${CRATES[@]}"
+# The framework apps' backends (desktop/apps/apps.gen.sh lists them) with the
+# `host` feature the app host links them with: what needs GLib is tested here.
+# shellcheck source=../../apps/apps.gen.sh
+. desktop/apps/apps.gen.sh
+APPS=()
+HOST=""
+for c in $APPS_GEN_CRATES; do
+  APPS+=(-p "$c")
+  HOST+="$c/host,"
+done
+cargo test "${M[@]}" "${APPS[@]}" --features "${HOST%,}"
 echo "RIG CARGO TESTS PASSED"
