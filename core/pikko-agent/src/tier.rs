@@ -66,6 +66,7 @@ const DEFAULTS: &[(&str, Tier)] = &[
     ("storage.delete", Tier::AsksFirst),
     ("storage.purge", Tier::AsksFirst),
     ("apps.install", Tier::AsksFirst),
+    ("apps.update", Tier::AsksFirst),
     ("apps.remove", Tier::AsksFirst),
     ("apps.uninstall", Tier::AsksFirst),
     ("apps.make", Tier::AsksFirst),
@@ -244,6 +245,8 @@ fn must_ask(action: &str) -> bool {
         && action != "apps.revert")
         || action == "network.disconnect"
         || action == "files.delete"
+        // A file that runs by itself at sign-in.
+        || action == crate::tools::files_write::SIGN_IN_ACTION
         // Sending, deleting and spending on screen can't be taken back.
         || matches!(action, "screen.send" | "screen.delete" | "screen.spend")
 }
