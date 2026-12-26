@@ -109,6 +109,7 @@ fn legacy_title(app: AppId) -> &'static str {
         AppId::Settings => "Settings",
         AppId::Office => "Office",
         AppId::Browser => "Plutos Browser",
+        AppId::Calendar => "Calendar",
     }
 }
 

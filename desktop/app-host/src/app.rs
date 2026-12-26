@@ -290,6 +290,11 @@ pub fn build(app_id: HostApp, made: Option<&str>) -> gtk4::Application {
                 }
                 win.window.present();
             }
+            // Calendar's one window takes the files too.
+            Some(win) if app_id == AppId::Calendar => {
+                win.open_files(launch.targets);
+                win.window.present();
+            }
             Some(win) if env.backend.takes(&launch.targets, &win.handle()) => {
                 win.window.present();
             }

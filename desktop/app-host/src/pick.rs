@@ -20,6 +20,8 @@ use gtk4::prelude::*;
 pub enum PickKind {
     /// A picture (a wallpaper photo, an account picture).
     Image,
+    /// A calendar (`.ics`).
+    Calendar,
     /// Any file (a theme to import).
     Any,
     /// A `.vcf` file (people to add to Contacts).
@@ -76,6 +78,10 @@ pub async fn pick_file(kind: PickKind) -> Option<PathBuf> {
         PickKind::Image => {
             filter.set_name(Some("Pictures"));
             filter.add_mime_type("image/*");
+        }
+        PickKind::Calendar => {
+            filter.set_name(Some("Calendars"));
+            filter.add_mime_type("text/calendar");
         }
         PickKind::People => {
             filter.set_name(Some("Contacts (.vcf)"));
