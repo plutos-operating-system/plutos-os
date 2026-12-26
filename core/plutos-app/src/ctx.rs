@@ -65,6 +65,12 @@ pub trait Host {
     fn ask_secret(&self, _ask: SecretAsk) -> SecretFuture {
         Box::pin(async { None })
     }
+
+    /// Whether the window still has its page: one that was closed, crashed
+    /// or put away with a hidden app hears nothing.
+    fn is_open(&self) -> bool {
+        true
+    }
 }
 
 /// One call's context.
@@ -94,5 +100,12 @@ impl AppCtx {
     /// [`Host::ask_secret`]). `None`: cancelled.
     pub fn ask_secret(&self, ask: SecretAsk) -> SecretFuture {
         self.host.ask_secret(ask)
+    }
+
+    /// Whether this window's page is still there to hear an event. An app
+    /// that keeps a window's context to tell it things later drops it once
+    /// this is false.
+    pub fn is_open(&self) -> bool {
+        self.host.is_open()
     }
 }

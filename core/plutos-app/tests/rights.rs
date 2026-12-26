@@ -199,30 +199,36 @@ fn the_real_table_holds_with_the_real_manifests() {
         namespaces: pikko_ipc::app_rights::APP_NAMESPACES,
         exempt: pikko_ipc::app_rights::NOT_FRAMEWORK_APPS,
     };
-    // The manifests in desktop/apps: Mail's and the System monitor's.
+    // The manifests in desktop/apps.
     let manifests = claims(&[
+        ("org.pikkoos.Clock", &["clock"]),
         ("org.pikkoos.Mail", &["mail"]),
         ("org.pikkoos.Monitor", &["monitor"]),
+        ("org.pikkoos.Podcasts", &["podcasts"]),
+        ("org.pikkoos.Recorder", &["recorder"]),
     ]);
     assert_eq!(check(&manifests, &grants), Ok(()));
-    // Every other app it names is exempt; each framework app's line needs its folder.
+    // Every other app it names is exempt; these lines need their folders.
+    let orphan = |app: &str| RightsError::Orphan { app: app.into() };
     assert_eq!(
         check(&[], &grants),
         Err(vec![
-            RightsError::Orphan {
-                app: "org.pikkoos.Mail".into()
-            },
-            RightsError::Orphan {
-                app: "org.pikkoos.Monitor".into()
-            },
+            orphan("org.pikkoos.Clock"),
+            orphan("org.pikkoos.Mail"),
+            orphan("org.pikkoos.Monitor"),
+            orphan("org.pikkoos.Podcasts"),
+            orphan("org.pikkoos.Recorder")
         ])
     );
     // A manifest can't take a namespace the table doesn't give it.
     assert_eq!(
         check(
             &claims(&[
+                ("org.pikkoos.Clock", &["clock"]),
                 ("org.pikkoos.Mail", &["mail"]),
                 ("org.pikkoos.Monitor", &["monitor", "notes"]),
+                ("org.pikkoos.Podcasts", &["podcasts"]),
+                ("org.pikkoos.Recorder", &["recorder"]),
             ]),
             &grants
         ),
