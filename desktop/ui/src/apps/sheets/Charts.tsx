@@ -4,6 +4,7 @@
 // panel lists them, finds one on the sheet, and makes new ones from A1 ranges
 // the person types (the module checks them).
 import { useMemo, useState } from "preact/hooks";
+import { Pick } from "../office/Pick";
 import { spotName, spotOf } from "./spot";
 import type { ChartData } from "./types";
 
@@ -15,6 +16,12 @@ const LINE = 18;
 const MANY = 200;
 /** About how wide a character is, at the usual text size. */
 const CHAR = 7;
+
+const KINDS = [
+  { value: "bar", label: "Bar" },
+  { value: "line", label: "Line" },
+  { value: "pie", label: "Pie" },
+];
 
 const nums = (v: (number | null)[]): number[] => v.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0));
 const number = (n: number): string => n.toLocaleString("en", { maximumFractionDigits: 2 });
@@ -249,14 +256,10 @@ export function Charts(p: Props) {
         }}
       >
         <h3>Add a chart</h3>
-        <label class="field-label" for="chart-kind">
+        <span class="field-label" aria-hidden="true">
           Kind
-        </label>
-        <select id="chart-kind" value={kind} onChange={(e) => setKind((e.target as HTMLSelectElement).value as typeof kind)}>
-          <option value="bar">Bar</option>
-          <option value="line">Line</option>
-          <option value="pie">Pie</option>
-        </select>
+        </span>
+        <Pick label="Kind" value={kind} options={KINDS} onPick={(k) => setKind(k as typeof kind)} />
         <label class="field-label" for="chart-title">
           Title
         </label>

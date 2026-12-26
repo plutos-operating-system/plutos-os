@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use crate::apps::viewer::launched_path;
 use crate::backend::{AppBackend, AppCtx, TokenTarget};
 use crate::pick::{PickKind, pick_file};
-use crate::top::{follow_contrast, tell_contrast};
 use crate::window::WindowHandle;
 
 mod engine;
@@ -47,7 +46,6 @@ struct Inner {
     /// Counts what was chosen: only the newest file opens.
     chosen: Cell<u64>,
     told: RefCell<Option<VideoView>>,
-    contrast: RefCell<Option<gio::Settings>>,
     ticks: RefCell<Option<glib::SourceId>>,
     next_line: RefCell<Option<glib::SourceId>>,
     awake: Cell<Option<u32>>,
@@ -78,7 +76,6 @@ impl VideoApp {
                 started: Cell::new(false),
                 chosen: Cell::new(0),
                 told: RefCell::default(),
-                contrast: RefCell::default(),
                 ticks: RefCell::default(),
                 next_line: RefCell::default(),
                 awake: Cell::new(None),
@@ -144,13 +141,6 @@ impl Inner {
     /// The page is there, for the first time or again.
     fn meet(&self, page: &WindowHandle) {
         *self.page.borrow_mut() = Some(page.clone());
-        let mut contrast = self.contrast.borrow_mut();
-        if contrast.is_none()
-            && let Some(window) = self.window.upgrade()
-        {
-            *contrast = follow_contrast(&window, page.clone());
-        }
-        tell_contrast(contrast.as_ref(), page);
     }
 
     fn emit(&self, event: &VideoEvent) {
