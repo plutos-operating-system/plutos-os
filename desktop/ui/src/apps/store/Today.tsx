@@ -1,9 +1,13 @@
 // Today: Flathub's app of the day and this week's picks, apps like the ones
 // here (chosen on this computer), and the Snap Store's own picks. A part with
-// nothing in it isn't shown.
+// nothing in it isn't shown, and no app is picked twice.
 import { useStore } from "./state";
 import { Card, Failed, Icon, Notes, Quiet, Row, Rows, Section } from "./parts";
 import { type CardView, sourceKey } from "./types";
+
+/** "Picked for you" is a few apps not shown above it, or nothing. */
+const PICKED_MIN = 3;
+const PICKED_SHOWN = 6;
 
 /** A picture with the app's row under it. The row is the way in for the
     keyboard and a screen reader; the picture is a second one for the mouse. */
@@ -29,6 +33,9 @@ export function Today() {
   // Beside the app of the day there is room for two.
   const beside = first ? (t?.picks ?? []).slice(0, 2) : [];
   const rest = (t?.picks ?? []).slice(beside.length);
+  const shown = new Set([...(first ? [first] : []), ...(t?.picks ?? [])].map((a) => sourceKey(a.source, a.id)));
+  // Not before the rest of the page is known: rows would come and go.
+  const mine = today === null ? [] : picked.filter((a) => !shown.has(sourceKey(a.source, a.id))).slice(0, PICKED_SHOWN);
   return (
     <>
       <h1 tabIndex={-1}>{date}</h1>
@@ -52,9 +59,9 @@ export function Today() {
           </div>
         </Section>
       ) : null}
-      {picked.length > 0 ? (
+      {mine.length >= PICKED_MIN ? (
         <Section title="Picked for you">
-          <Rows label="Picked for you" apps={picked} />
+          <Rows label="Picked for you" apps={mine} />
           <p class="hint">Picked on this computer from the apps you have. The list is never sent anywhere.</p>
         </Section>
       ) : null}

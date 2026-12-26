@@ -7,6 +7,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { appCalls, emitApp, mountApp, setReply } from "./harness";
+import { scene } from "./store-scenes";
 
 test.use({ locale: "en-GB", timezoneId: "UTC" });
 
@@ -14,18 +15,7 @@ const REACH = { offline: false, snap_down: false, failed: [], offline_line: null
 const OLD = "The store can't be reached right now. Showing the last list.";
 const OFFLINE = "You're offline. Showing what's on this computer.";
 
-/** Demo pictures: flat shapes on one colour, served beside the page. */
-const COLOURS: Record<string, [string, string]> = {
-  harbour: ["#7fd0e8", "#c6540a"],
-  stars: ["#141c4a", "#f2b45c"],
-  kitchen: ["#ffecc2", "#c52f36"],
-  drift: ["#ff9c5b", "#b0336b"],
-  chess: ["#1c3a34", "#f2b45c"],
-  town: ["#cfdefc", "#1f4fc4"],
-  paint: ["#ffe1da", "#6a4fc8"],
-  white: ["#ffffff", "#ffffff"],
-};
-const picture = (name: string) => ({ src: `/demo/${name}.svg`, caption: "", width: 1600, height: 900 });
+const picture = (name: string) => ({ src: `/demo/${name}.svg`, caption: "", width: 1600, height: 960 });
 
 const entry = (name: string, summary: string, art: string, over: Record<string, unknown> = {}) => ({
   source: "flatpak",
@@ -45,6 +35,8 @@ const DRIFT = entry("Sunset Drift", "Fast roads, slow evenings", "drift");
 const CHESS = entry("Quiet Chess", "One good game a day", "chess");
 const TOWN = entry("Block Town", "Build a town street by street", "town");
 const PAINT = entry("Colour Room", "Paint with real brushes", "paint");
+const PHOTO = entry("Photo editor", "Crop, colour and fix photos", "photo");
+const TYPING = entry("Typing tutor", "Learn to type faster", "typing");
 const SNAP = entry("Picture viewer", "Look through your pictures", "town", { source: "snap", source_label: "Snap Store", id: "picture-viewer", size_text: "41 MB" });
 const HARBOUR_APT = { ...HARBOUR, source: "apt", source_label: "Ubuntu", id: "little-harbour", verified: false, size_text: "" };
 const LONG = "An app with a very long name that goes on and on, far past the end of any row it could be shown in, and then some more";
@@ -103,14 +95,27 @@ const DETAIL = {
   needs_snap_service: false,
   steps: [],
 };
+/** The popular apps of every kind, on Apps. */
+const POPULAR = {
+  category: "popular",
+  old_line: null,
+  cards: [card(PAINT, "paint"), card(COOK, "kitchen"), card(STARS, "stars")],
+  apps: [PAINT, COOK, STARS, PHOTO, TYPING],
+};
 const REPLIES: Record<string, unknown> = {
   store_refresh: REACH,
   store_installed: INSTALLED,
   store_made_apps: { apps: [] },
   store_today: TODAY,
-  store_picked: { apps: [PAINT, DRIFT, CHESS] },
+  // Two of these are on Today already.
+  store_picked: { apps: [PAINT, DRIFT, PHOTO, CHESS, TYPING] },
   store_updates: { apps: [], unsure: false },
-  store_category: { category: "game", old_line: null, apps: [HARBOUR, DRIFT, CHESS, TOWN, STARS] },
+  store_category: {
+    category: "game",
+    old_line: null,
+    cards: [card(HARBOUR, "harbour"), card(DRIFT, "drift"), card(CHESS, "chess")],
+    apps: [HARBOUR, DRIFT, CHESS, TOWN, STARS],
+  },
   store_search: { ...REACH, rows: [{ default: HARBOUR, others: [HARBOUR_APT] }, { default: SNAP, others: [] }] },
   store_page: PAGE,
   store_pictures: { pictures: [picture("harbour"), { ...picture("stars"), caption: "The harbour at night" }, picture("town")] },
@@ -139,9 +144,8 @@ async function serious(page: Page) {
 async function store(page: Page, over: Record<string, unknown> = {}, size?: { width: number; height: number }) {
   await page.clock.setFixedTime(new Date("2026-12-25T10:00:00Z"));
   await page.route("**/demo/*.svg", (route) => {
-    const [ground, shape] = COLOURS[/demo\/(\w+)\.svg/.exec(route.request().url())?.[1] ?? ""] ?? ["#ccc", "#999"];
-    const body = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><rect width="160" height="90" fill="${ground}"/><circle cx="80" cy="40" r="22" fill="${shape}"/></svg>`;
-    return route.fulfill({ contentType: "image/svg+xml", body });
+    const name = /demo\/(\w+)\.svg/.exec(route.request().url())?.[1] ?? "";
+    return route.fulfill({ contentType: "image/svg+xml", body: scene(name) });
   });
   await mountApp(page, "store", { replies: { ...REPLIES, ...over }, size });
   await expect(page.getByText("Getting the app list…")).toHaveCount(0);
@@ -179,7 +183,10 @@ test("Today: the app of the day, the week's picks, picks for you and the Snap St
   await expect(page.getByRole("button", { name: /^This week's pick/ })).toHaveCount(2);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "Picked for you", "From the Snap Store"]);
   await expect(page.getByText("The list is never sent anywhere.")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Picked for you" }).getByRole("button", { name: "Install Colour Room" })).toBeVisible();
+  // Not the ones already shown above.
+  const mine = page.getByRole("list", { name: "Picked for you" });
+  await expect(mine.locator(".row-name")).toHaveText(["Colour Room", "Photo editor", "Typing tutor"]);
+  await expect(mine.getByRole("button", { name: "Install Colour Room" })).toBeVisible();
   // Nothing that isn't built, or that nobody measured, is promised.
   await expect(page.getByRole("tab")).toHaveText(["Today", "Games", "Apps", "Library"]);
   await expect(page.getByRole("main")).not.toContainText(/rating|review|event|chart|installs this week|\$|£|€/i);
@@ -188,31 +195,37 @@ test("Today: the app of the day, the week's picks, picks for you and the Snap St
   await expect(page).toHaveScreenshot("store-today.png");
 });
 
-test("words on a card are over the shade, whatever the picture", async ({ page }) => {
-  await store(page, { store_today: { ...TODAY, app_of_the_day: card({ ...HARBOUR, name: LONG, summary: LONG }, "white") } });
-  const at = await page.locator(".card.big").evaluate((el) => {
-    const words = el.querySelector(".card-words")!;
-    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    // The page's own shade over white, as the browser mixes it.
-    const probe = document.createElement("i");
-    probe.style.color = "var(--shade)";
-    words.append(probe);
-    c.fillStyle = "#fff";
-    c.fillRect(0, 0, 1, 1);
-    c.fillStyle = getComputedStyle(probe).color;
-    c.fillRect(0, 0, 1, 1);
-    probe.remove();
-    const lum = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-    return {
-      contrast: 1.05 / (0.2126 * lum[0]! + 0.7152 * lum[1]! + 0.0722 * lum[2]! + 0.05),
-      fade: words.querySelector(".card-label")!.getBoundingClientRect().top - words.getBoundingClientRect().top,
-      inside: words.getBoundingClientRect().height <= el.getBoundingClientRect().height,
-    };
+test("words on a card can be read on a white picture, and the shade has no edge", async ({ page }) => {
+  await store(page, {
+    store_today: { ...TODAY, app_of_the_day: card(HARBOUR, "white"), picks: [card(STARS, "white"), card({ ...COOK, name: LONG, summary: LONG }, "white")] },
   });
-  // A mix the canvas didn't take would leave white: 1:1, and this fails.
-  expect(at.contrast).toBeGreaterThan(7);
-  expect(at.fade).toBeGreaterThanOrEqual(64);
-  expect(at.inside).toBe(true);
+  await drawn(page);
+  const cards = page.locator(".hero .card");
+  await expect(cards).toHaveCount(3);
+  const tops = await cards.evaluateAll((all) => all.map((el) => el.querySelector(".card-label")!.getBoundingClientRect().top - el.getBoundingClientRect().top));
+  // What is really drawn, without the words: one line of pixels down the middle.
+  await page.addStyleTag({ content: ".card-words > * { visibility: hidden; }" });
+  for (const [i, top] of tops.entries()) {
+    const shot = (await cards.nth(i).screenshot()).toString("base64");
+    const greys = await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      c.drawImage(bitmap, 0, 0);
+      const d = c.getImageData(Math.floor(bitmap.width / 2), 0, 1, bitmap.height).data;
+      return Array.from({ length: bitmap.height }, (_, y) => [d[y * 4]!, d[y * 4 + 1]!, d[y * 4 + 2]!]);
+    }, shot);
+    const light = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    const contrast = greys.map(([r, g, b]) => 1.05 / (0.2126 * light(r!) + 0.7152 * light(g!) + 0.0722 * light(b!) + 0.05));
+    // The edge and the round corners aside.
+    const words = contrast.slice(Math.floor(top), -3);
+    expect(words.length).toBeGreaterThan(40);
+    expect(Math.min(...words), `card ${i}`).toBeGreaterThan(4.5);
+    // It starts at the picture's own white, and no line is a step from the last.
+    expect(greys[3]![0]).toBeGreaterThan(240);
+    const steps = greys.slice(3, -3).map((g, y, all) => (y === 0 ? 0 : Math.abs(g[0]! - all[y - 1]![0]!)));
+    expect(Math.max(...steps), `card ${i}`).toBeLessThanOrEqual(4);
+  }
 });
 
 test("offline with a saved copy: the last list, and a line that says so", async ({ page }) => {
@@ -243,10 +256,13 @@ test("offline with nothing saved: why, and Try again; no empty parts", async ({ 
   await expect(page.getByRole("list", { name: "Popular games" })).toBeVisible();
 });
 
-test("Games is Flathub's list of games, in its order", async ({ page }) => {
+test("Games opens with three pictures, then the rest of Flathub's list in its order", async ({ page }) => {
   await store(page);
   await tab(page, "Games").click();
-  await expect(page.getByRole("list", { name: "Popular games" }).locator(".row-name")).toHaveText(["Little Harbour", "Sunset Drift", "Quiet Chess", "Block Town", "Star map"]);
+  await expect(page.locator(".hero .card-name")).toHaveText(["Little Harbour", "Sunset Drift", "Quiet Chess"]);
+  await expect(page.locator(".card.big")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More popular games"]);
+  await expect(page.getByRole("list", { name: "Popular games" }).locator(".row-name")).toHaveText(["Block Town", "Star map"]);
   // One that is here opens; the others install.
   await expect(page.getByRole("button", { name: "Open Star map" })).toBeVisible();
   expect(await calls(page, "store_category")).toEqual([{ call: "store_category", args: { category: "game" } }]);
@@ -259,10 +275,49 @@ test("Games is Flathub's list of games, in its order", async ({ page }) => {
   await expect(page).toHaveScreenshot("store-games.png");
 });
 
+test("a list without pictures is only the list, and one with two fills the space", async ({ page }) => {
+  const games = REPLIES["store_category"] as typeof POPULAR;
+  await store(page, { store_category: { ...games, cards: [] } });
+  await tab(page, "Games").click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Popular on Flathub"]);
+  await expect(page.getByRole("list", { name: "Popular games" }).locator(":scope > li")).toHaveCount(5);
+  await expect(page.locator(".card")).toHaveCount(0);
+
+  await store(page, { store_category: { ...games, cards: games.cards.slice(0, 2) } });
+  await tab(page, "Games").click();
+  const heights = await page.locator(".hero .card").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)));
+  expect(heights).toHaveLength(2);
+  expect(heights[0]).toBe(heights[1]);
+});
+
+test("Picked for you needs three apps that aren't on the page yet", async ({ page }) => {
+  await store(page, { store_picked: { apps: [PAINT, DRIFT, PHOTO, CHESS, HARBOUR] } });
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "From the Snap Store"]);
+});
+
+test("no row of tiles has a colour twice, and none touches its own", async ({ page }) => {
+  for (const width of [500, 760, 1000, 1240, 1500, 2200]) {
+    await store(page, {}, { width, height: 680 });
+    await tab(page, "Apps").click();
+    const tiles = await page.locator(".tile").evaluateAll((all) =>
+      all.map((el) => {
+        const b = el.getBoundingClientRect();
+        return { name: el.textContent, colour: getComputedStyle(el).backgroundColor, x: b.x, y: b.y, w: b.width, h: b.height, icon: el.querySelector("svg") !== null };
+      }),
+    );
+    expect(tiles.every((t) => t.icon)).toBe(true);
+    const same = tiles.flatMap((a, i) =>
+      tiles.slice(i + 1).filter((b) => a.colour === b.colour && (Math.abs(a.y - b.y) < 2 || (Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < a.h + 20))).map((b) => `${a.name} and ${b.name}`),
+    );
+    expect(same, `${width} wide`).toEqual([]);
+  }
+});
+
 test("Apps: kinds as tiles, each with its list, and Back returns to the tile", async ({ page }) => {
-  await store(page);
+  await store(page, { store_category: POPULAR });
   await tab(page, "Apps").click();
-  await expect(page.getByRole("list", { name: "Popular apps" })).toBeVisible();
+  await expect(page.locator(".cards .card-name")).toHaveText(["Colour Room", "Home cook", "Star map"]);
+  await expect(page.getByRole("list", { name: "Popular apps" }).locator(".row-name")).toHaveText(["Photo editor", "Typing tutor"]);
   // White words on every tile are readable.
   const low = await page.locator(".tile").evaluateAll((els) =>
     els
@@ -383,7 +438,7 @@ test("pictures that can't be fetched leave no empty frames", async ({ page }) =>
 for (const width of [1000, 640, 360]) {
   test(`very long names stay in their rows, ${width} wide`, async ({ page }) => {
     const long = { ...DRIFT, name: LONG, summary: LONG };
-    await store(page, { store_picked: { apps: [long, CHESS] }, store_today: { ...TODAY, picks: [card(long, "drift"), card(CHESS, null)], app_of_the_day: card(long, "white") } }, { width, height: 680 });
+    await store(page, { store_picked: { apps: [{ ...PAINT, name: LONG, summary: LONG }, PHOTO, TYPING] }, store_today: { ...TODAY, picks: [card(long, "drift"), card(CHESS, null)], app_of_the_day: card(long, "white") } }, { width, height: 680 });
     const row = page.getByRole("list", { name: "Picked for you" }).locator(":scope > li").first();
     expect((await row.boundingBox())!.height).toBeLessThan(90);
     for (const part of [".body", ".top"]) {

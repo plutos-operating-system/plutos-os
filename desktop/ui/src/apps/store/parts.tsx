@@ -186,14 +186,14 @@ export const Rows = ({ label, apps }: { label: string; apps: EntryView[] }) => (
 
 /** An app as a picture with its name over a dark shade; without a picture,
     its icon on the same dark. */
-export function Card({ card, label, big }: { card: CardView; label: string; big?: boolean }) {
+export function Card({ card, label, big }: { card: CardView; label?: string; big?: boolean }) {
   const { open } = useStore();
   const key = sourceKey(card.source, card.id);
   return (
     <button type="button" class={big ? "card big" : "card"} data-open={`card.${key}`} data-pap-key={`store.card.${key}`} onClick={() => open(card)}>
       {card.picture ? <img class="card-pic" src={card.picture.src} alt="" /> : <Icon src={card.icon} />}
       <span class="card-words">
-        <span class="card-label">{label}</span>
+        {label ? <span class="card-label">{label}</span> : null}
         <span class="card-name" dir="auto">
           {card.name}
         </span>

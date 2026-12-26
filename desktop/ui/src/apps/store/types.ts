@@ -126,6 +126,8 @@ export interface TodayReply extends Reach {
 export interface CategoryReply {
   category: string;
   old_line: string | null;
+  /** The first few with a picture; they are in `apps` too. */
+  cards: CardView[];
   apps: EntryView[];
 }
 

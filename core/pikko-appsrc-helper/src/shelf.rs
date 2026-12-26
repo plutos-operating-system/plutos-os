@@ -19,7 +19,13 @@ const DAY: i64 = 86_400;
 const PICKS_MAX: usize = 5;
 const FEATURED_MAX: usize = 12;
 const CATEGORY_PAGE: usize = 60;
-const PICKED_MAX: usize = 6;
+/// More than the page shows: it leaves out those it has already shown.
+const PICKED_MAX: usize = 12;
+/// The lists that open with pictures, how many, and how many apps are tried
+/// for them: at most that many requests, however long the list is.
+const WITH_CARDS: [&str; 2] = ["game", POPULAR];
+const CARDS_MAX: usize = 3;
+const CARD_TRIES: usize = 6;
 /// How wide the pictures at the top of the page are drawn, on a sharp screen.
 const WIDE: u32 = 1248;
 /// And the ones on an app's page.
@@ -113,13 +119,33 @@ impl Shelf {
         json!(e)
     }
 
-    /// One app with its first picture that can be had.
-    fn card(&self, d: &Details) -> Value {
-        let picture = d.pictures.iter().take(2).find_map(|p| {
+    /// The first of an app's pictures that can be had, trying `tries`.
+    fn picture_of(&self, d: &Details, tries: usize) -> Option<Value> {
+        d.pictures.iter().take(tries).find_map(|p| {
             let (file, i) = self.web.picture(&p.best(WIDE)?.url).ok()?;
             Some(picture_json(&file, &p.caption, i.width, i.height))
-        });
-        json!({"entry": self.entry(d), "picture": picture})
+        })
+    }
+
+    /// One app with its first picture that can be had.
+    fn card(&self, d: &Details) -> Value {
+        json!({"entry": self.entry(d), "picture": self.picture_of(d, 2)})
+    }
+
+    /// The first apps of a list that have a picture, for the top of its page.
+    fn cards(&self, apps: &[Details]) -> Vec<Value> {
+        let cards = apps
+            .iter()
+            .filter(|d| !d.pictures.is_empty())
+            .take(CARD_TRIES)
+            .filter_map(|d| {
+                let picture = self.picture_of(d, 1)?;
+                Some(json!({"entry": self.entry(d), "picture": picture}))
+            })
+            .take(CARDS_MAX)
+            .collect();
+        self.web.trim();
+        cards
     }
 
     pub fn today(&self, backends: &[Box<dyn SourceBackend>]) -> Result<Shown, SourceError> {
@@ -204,16 +230,23 @@ impl Shelf {
     }
 
     /// The most installed apps of one of Flathub's categories, or its popular
-    /// apps of every category, in its order.
+    /// apps of every category, in its order. Games and the popular apps come
+    /// with pictures of the first few that have one.
     pub fn category(
         &self,
         backends: &[Box<dyn SourceBackend>],
         word: &str,
     ) -> Result<Value, SourceError> {
         let (old, apps) = self.list(backends, word)?;
+        let cards = if WITH_CARDS.contains(&word) {
+            self.cards(&apps)
+        } else {
+            Vec::new()
+        };
         Ok(json!({
             "category": word,
             "old": old,
+            "cards": cards,
             "apps": apps.iter().map(|d| json!(d.entry)).collect::<Vec<_>>(),
         }))
     }

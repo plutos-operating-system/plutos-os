@@ -14,6 +14,8 @@ use crate::helper::{Output, SHELF_TIMEOUT};
 use crate::{StoreModule, reach, source_word};
 
 const MAX_CARDS: usize = 12;
+/// The pictures at the top of a list.
+const LIST_CARDS: usize = 3;
 const MAX_LISTED: usize = 60;
 const MAX_UPDATES: usize = 200;
 
@@ -94,8 +96,16 @@ impl StoreModule {
         let out = self.helper.run(&["category", word], SHELF_TIMEOUT).await?;
         let v = answer(&out, NO_LIST)?;
         let old = v["old"] == true;
+        let cards = v["cards"].as_array().into_iter().flatten();
+        // A card here is its picture: without one the app is only in the list.
+        let cards: Vec<Value> = cards
+            .filter_map(|c| self.card(c))
+            .filter(|c| c["picture"].is_object())
+            .take(LIST_CARDS)
+            .collect();
         Ok(json!({
             "category": word,
+            "cards": cards,
             "old_line": old.then_some(OLD_LINE),
             "apps": self.entries(&v["apps"], MAX_LISTED),
         }))
@@ -322,6 +332,41 @@ mod tests {
     }
 
     #[test]
+    fn a_list_opens_with_at_most_three_cards_and_only_with_pictures() {
+        let r = Rig::new();
+        let good = r.png("good", 800);
+        let huge = r.png("huge", 40_000);
+        let card = |id: &str, f: &PathBuf| {
+            json!({
+                "entry": app(id),
+                "picture": {"file": f, "caption": "", "width": 800, "height": 800},
+            })
+        };
+        let bad = [
+            card("org.example.Huge", &huge),
+            card("../../etc", &good),
+            json!({"entry": app("org.example.None"), "picture": null}),
+        ];
+        let four =
+            ["One", "Two", "Three", "Four"].map(|n| card(&format!("org.example.{n}"), &good));
+        let cards: Vec<Value> = bad.into_iter().chain(four).collect();
+        r.answers(
+            "category",
+            &[json!({"ok": {"old": false, "cards": cards, "apps": [app("org.example.One")]}})],
+        );
+        let v = wait(r.store.category("game")).unwrap();
+        let cards = v["cards"].as_array().unwrap();
+        let ids: Vec<&str> = cards.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            ids,
+            ["org.example.One", "org.example.Two", "org.example.Three"]
+        );
+        let src = cards[0]["picture"]["src"].as_str().unwrap();
+        assert!(src.starts_with("pikko://app/store/picture/"));
+        assert!(!v.to_string().contains(r.dir.to_str().unwrap()));
+    }
+
+    #[test]
     fn a_category_must_be_a_known_word() {
         let r = Rig::new();
         r.answers(
@@ -330,6 +375,7 @@ mod tests {
         );
         let v = wait(r.store.category("game")).unwrap();
         assert_eq!(v["apps"][0]["id"], "org.example.One");
+        assert_eq!(v["cards"], json!([]));
         assert_eq!(v["old_line"], Value::Null);
         assert_eq!(wait(r.store.category("--limit")).unwrap_err(), NO_CATEGORY);
         assert_eq!(r.asked(), "category game\n", "asked only for the good one");
