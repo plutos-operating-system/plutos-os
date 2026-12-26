@@ -181,6 +181,34 @@ pub const TASK_SNAPSHOT_MAX_ENTRIES: usize = 20_000;
 pub const TASK_ACTION: &str = "screen.task";
 
 /// The actions whose changes the journal keeps (agent mode).
+/// The files a business starter kit made (`result.paths`): Undo removes
+/// them. Each must be a plain absolute path to a file that is there now.
+fn created_files_snapshot(plan: &ActionPlan, outcome: &Outcome) -> Option<Snapshot> {
+    let Outcome::Done {
+        result: Some(result),
+        ..
+    } = outcome
+    else {
+        return None;
+    };
+    let mut created = Vec::new();
+    for p in result.get("paths")?.as_array()? {
+        let path = PathBuf::from(p.as_str()?);
+        let plain =
+            path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir));
+        if !plain || !fs::symlink_metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        created.push(path);
+    }
+    (!created.is_empty()).then(|| Snapshot {
+        id: Uuid::new_v4().simple().to_string(),
+        label: format!("Before: {}", plan.summary),
+        created: SystemTime::now(),
+        kind: SnapshotKind::Created { created },
+    })
+}
+
 pub fn is_journal_action(action: &str) -> bool {
     matches!(action, "files.write" | "files.move" | "files.delete")
 }
@@ -613,7 +641,9 @@ impl UndoStore for FallbackUndo {
             a if a.starts_with("audio.") => {
                 let argv = self.platform.volume_get();
                 let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-                let out = run_command(self.runner()?, &refs).await?;
+                let out = run_command(self.runner()?, &refs)
+                    .await
+                    .map_err(|e| self.explain_missing(e))?;
                 let (percent, muted) = self.platform.parse_volume(&out).ok_or_else(|| {
                     UndoError::Unavailable("I can't read the current volume".into())
                 })?;
@@ -674,6 +704,9 @@ impl UndoStore for FallbackUndo {
         }
         if is_journal_action(&plan.action) {
             return journal_snapshot(plan, outcome);
+        }
+        if plan.action == crate::business::tool::STARTER_KIT {
+            return created_files_snapshot(plan, outcome);
         }
         if !matches!(plan.action.as_str(), "docs.create" | "docs.export") {
             return None;
@@ -778,8 +811,12 @@ impl UndoStore for FallbackUndo {
                 } else if key.starts_with("audio.") {
                     let muted = previous.ends_with(" muted");
                     let percent: u32 = previous.trim_end_matches(" muted").parse().unwrap_or(0);
-                    run(self.platform.volume_set(percent)).await?;
-                    run(self.platform.mute_set(muted)).await?;
+                    run(self.platform.volume_set(percent))
+                        .await
+                        .map_err(|e| self.explain_missing(e))?;
+                    run(self.platform.mute_set(muted))
+                        .await
+                        .map_err(|e| self.explain_missing(e))?;
                 }
                 Ok(())
             }
@@ -1121,7 +1158,11 @@ fn stage_files(
             Ok(Some(pair)) => {
                 staged.push(pair);
                 // Keep the manifest current so a crash can be recovered by hand.
-                write_manifest(&dir, &Manifest::new(summary, &staged))?;
+                // If it can't be written (a full disk), the item is already moved:
+                // put everything back, or Undo could never find it.
+                if let Err(cause) = write_manifest(&dir, &Manifest::new(summary, &staged)) {
+                    return Err(roll_back(&dir, staged, cause));
+                }
             }
             Ok(None) => {}
             Err(cause) => return Err(roll_back(&dir, staged, cause)),
@@ -2174,4 +2215,34 @@ pub fn detect_undo_store(
         RoutedUndo::staging(Box::new(fallback))
     };
     Box::new(routed.with_app_undo(app_undo))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_manifest_that_cannot_be_written_puts_the_files_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let file = root.join("old.deb");
+        fs::write(&file, b"bytes").unwrap();
+        // A folder where the restore list belongs, so writing it fails, as it
+        // does on a full disk.
+        let dir = root.join("staging/batch");
+        fs::create_dir_all(dir.join("manifest.json")).unwrap();
+
+        let err = stage_files(
+            dir.clone(),
+            vec![file.display().to_string()],
+            None,
+            "Free up space",
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, UndoError::Failed(_)), "{err:?}");
+        assert!(err.to_string().contains("nothing was changed"), "{err}");
+        assert_eq!(fs::read(&file).unwrap(), b"bytes");
+        assert!(!dir.join("0").exists());
+    }
 }

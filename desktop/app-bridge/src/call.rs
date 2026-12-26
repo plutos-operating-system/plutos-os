@@ -16,7 +16,6 @@ use crate::ai::{AiEvent, AiPapSwitches, AiPrefChoice, AiTierChoice};
 use crate::apps::{DefaultKind, PermTable};
 use crate::bluetooth::BtPromptView;
 use crate::browser::TabOp;
-use crate::clock::ClockPress;
 use crate::displays::DisplayHeadView;
 use crate::files::SmartFolder;
 use crate::language::LangSource;
@@ -61,9 +60,6 @@ pub enum AppId {
     /// spreadsheet or presentation (`pikko-app office`). `pikko-app docs`,
     /// `sheets` and `slides` are aliases that run this app.
     Office,
-    /// Alarms, timers, a stopwatch and the time in other cities. What rings
-    /// is kept by `pikko-ringer`, not here.
-    Clock,
     /// Plutos Browser's chrome (its own buttons). Decoded only by the separate
     /// `pikko-browser` binary, never by `pikko-app`.
     Browser,
@@ -89,7 +85,6 @@ impl AppId {
             AppId::Camera => "org.pikkoos.Camera",
             AppId::Settings => "org.pikkoos.Settings",
             AppId::Office => "org.pikkoos.Office",
-            AppId::Clock => "org.pikkoos.Clock",
             AppId::Browser => "org.pikkoos.Browser",
         }
     }
@@ -126,7 +121,7 @@ pub const SETTINGS_PAGES: [&str; 21] = [
 /// aliases (`docs`, `sheets`, `slides`) included. The host's command line
 /// knows no other old words, and apps-gen refuses an app in its own folder
 /// whose command or alias is one of these.
-pub const LEGACY_COMMANDS: [&str; 16] = [
+pub const LEGACY_COMMANDS: [&str; 15] = [
     "calculator",
     "notes",
     "files",
@@ -142,7 +137,6 @@ pub const LEGACY_COMMANDS: [&str; 16] = [
     "music",
     "made",
     "settings",
-    "clock",
 ];
 
 /// One request from an app page: `{"id": 1, "body": {"call": "...", "args": {...}}}`.
@@ -470,12 +464,78 @@ pub enum AppCall {
         source: Source,
         id: String,
     },
+    /// Store: what to show first: the app of the day, the picks of the week and
+    /// the Snap Store's featured apps. Sources that can't be reached are said.
+    StoreToday,
+    /// Store: the most installed apps of one of Flathub's main categories
+    /// (`game`, `office`, …), or `popular` for every category. Any other word
+    /// is refused.
+    StoreCategory {
+        category: String,
+    },
+    /// Store: one app's own page: its description, release notes, version,
+    /// publisher and licence, as plain text, and how many pictures it has.
+    StorePage {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: that page's pictures, once they are on this computer
+    /// (`pikko://app/store/picture/…`).
+    StorePictures {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: popular apps of the kinds already installed, chosen on this
+    /// computer (what is installed is never sent anywhere).
+    StorePicked,
+    /// Store: the most installed apps over the last month and the highest
+    /// rated among them, of games or of every other kind. Any other word is
+    /// refused.
+    StoreCharts {
+        #[ts(type = "\"games\" | \"apps\"")]
+        kind: String,
+    },
+    /// Store: one app's star average and how many rated it, or null. The
+    /// service is asked for every app's at once, never for this one's.
+    StoreRating {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: new versions of popular apps, with their makers' own notes, and
+    /// our own collections.
+    StoreEvents,
     /// Store: ask to install. The question is shown on the shell's dock, never
     /// in this window; the outcome comes back as a store event.
     StoreInstall {
         #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
         source: Source,
         id: String,
+    },
+    /// Store: ask to update an installed app (a dock question, which says what
+    /// the new version may do that this one may not).
+    StoreUpdate {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: the installed apps with a newer version.
+    StoreUpdates,
+    /// Store: open an installed app. The shell starts it, as the dock does.
+    StoreOpen {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: keep an app in "Saved for later" (`on`), or take it out. The
+    /// list is a file on this computer; the reply is the list.
+    StoreSave {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+        on: bool,
     },
     /// Store: ask to remove an installed app (the same dock question).
     StoreRemove {
@@ -746,6 +806,30 @@ pub enum AppCall {
         values: String,
         labels: Option<String>,
     },
+    /// Sheets: move or resize a chart: the cells it covers now (`chart` is its
+    /// `id` in the reply of `SheetsCharts`, `book` as in `SheetsApply`).
+    SheetsChartPlace {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+        row: u32,
+        col: u32,
+        rows: u32,
+        cols: u32,
+    },
+    /// Sheets: take a chart off its sheet.
+    SheetsChartRemove {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+    },
+    /// Sheets: put back a chart that was taken off since the workbook was
+    /// opened, for undo and redo.
+    SheetsChartRestore {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+    },
     /// Slides: open the deck a host token names (launch argument, the open
     /// dialog or the Files hand-off, never a path). The body comes back at
     /// `pikko://app/slides/body/<token>` (at most 5 MiB), with the deck's
@@ -837,6 +921,13 @@ pub enum AppCall {
     /// `{ token, name, kind }` (`kind` is `doc`, `sheet`, `slides` or null for
     /// a file Office doesn't open), or `{ cancelled: true }`.
     OfficePickOpen,
+    /// Office Home: the small picture of a recent file (a token `OfficeRecent`
+    /// gave), as shapes and never as text. The reply is
+    /// `{ state: "shown", picture }`, or `{ state: "none", why }` with `why`
+    /// `big`, `gone`, `locked` or `broken` (see `pikko_office::preview`).
+    OfficePreview {
+        token: String,
+    },
     /// Office: how many tabs have unsaved changes. While it is above 0 the
     /// host asks the page before it closes the window (the `close_requested`
     /// event) instead of closing it.
@@ -945,75 +1036,6 @@ pub enum AppCall {
     },
     /// Music: look through the Music folder again.
     MusicRescan,
-    /// Clock: the page begins. The reply is everything it shows (a
-    /// [`crate::ClockView`]), and from now on it gets the event `clock` after
-    /// every change and at each full minute.
-    ClockState,
-    /// Clock: "Try again": ask the ringer once more, which also starts it.
-    ClockTryAgain,
-    /// Clock: do what this sentence asks for (a [`crate::ClockSaidReply`]).
-    /// One that isn't clear is refused in words, and nothing is set. An hour
-    /// that could be in either half of the day is asked about in the reply;
-    /// the same sentence with `half` is the answer.
-    ClockSay {
-        text: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        half: Option<crate::ClockHalf>,
-    },
-    /// Clock: a new alarm, or with `id` a changed one (a
-    /// [`crate::ClockMadeReply`]). `days`: bit 0 is Monday; 0 is once.
-    ClockSetAlarm {
-        id: Option<u32>,
-        hour: u8,
-        minute: u8,
-        days: u8,
-        name: String,
-        on: bool,
-    },
-    ClockSwitchAlarm {
-        id: u32,
-        on: bool,
-    },
-    ClockDeleteAlarm {
-        id: u32,
-    },
-    /// Clock: a timer starts (a [`crate::ClockMadeReply`]).
-    ClockStartTimer {
-        seconds: u32,
-        name: String,
-    },
-    ClockPauseTimer {
-        id: u32,
-    },
-    ClockResumeTimer {
-        id: u32,
-    },
-    ClockStopTimer {
-        id: u32,
-    },
-    /// Clock: Undo, for the alarm or timer that was deleted or stopped last.
-    ClockPutBack {
-        id: u32,
-    },
-    /// Clock: "Hear it": the chime, once.
-    ClockHear,
-    ClockStopwatch {
-        press: ClockPress,
-    },
-    /// Clock: the cities this may be the beginning of (a
-    /// [`crate::ClockFoundReply`]).
-    ClockFindCity {
-        text: String,
-    },
-    /// Clock: a city joins the list, at the end or, for Undo, at this place.
-    ClockAddCity {
-        id: u32,
-        at: Option<u8>,
-    },
-    ClockRemoveCity {
-        id: u32,
-    },
     /// Camera: open the camera and show the preview. The camera is held only
     /// while the window is visible and the mode needs it.
     CameraStart,
@@ -1069,6 +1091,9 @@ pub enum AppCall {
     BrowserSuggest {
         text: String,
     },
+    /// Browser: what the new tab page shows (`BrowserStart`, from this
+    /// computer's history and bookmarks only).
+    BrowserStart,
     /// Browser: the search engine chosen at first run (an id of the list the
     /// `browser_first_run` event gave).
     BrowserFirstRun {
@@ -2190,7 +2215,6 @@ pub enum AppNs {
     Office,
     Photos,
     Music,
-    Clock,
     MadeApp,
     Camera,
     /// Settings' own calls, and the namespaces each of its pages uses (every
@@ -2316,7 +2340,19 @@ impl AppCall {
             AppCall::StoreRefresh
             | AppCall::StoreSearch { .. }
             | AppCall::StoreDetail { .. }
+            | AppCall::StoreToday
+            | AppCall::StoreCategory { .. }
+            | AppCall::StorePage { .. }
+            | AppCall::StorePictures { .. }
+            | AppCall::StorePicked
+            | AppCall::StoreCharts { .. }
+            | AppCall::StoreRating { .. }
+            | AppCall::StoreEvents
             | AppCall::StoreInstall { .. }
+            | AppCall::StoreUpdate { .. }
+            | AppCall::StoreUpdates
+            | AppCall::StoreOpen { .. }
+            | AppCall::StoreSave { .. }
             | AppCall::StoreRemove { .. }
             | AppCall::StoreInstalled
             | AppCall::StoreWebAppAdd { .. }
@@ -2367,7 +2403,10 @@ impl AppCall {
             | AppCall::SheetsAsk { .. }
             | AppCall::SheetsApply { .. }
             | AppCall::SheetsCharts { .. }
-            | AppCall::SheetsChartAdd { .. } => AppNs::Sheets,
+            | AppCall::SheetsChartAdd { .. }
+            | AppCall::SheetsChartPlace { .. }
+            | AppCall::SheetsChartRemove { .. }
+            | AppCall::SheetsChartRestore { .. } => AppNs::Sheets,
             AppCall::SlidesOpen { .. }
             | AppCall::SlidesNew
             | AppCall::SlidesNewFromTemplate { .. }
@@ -2385,6 +2424,7 @@ impl AppCall {
             | AppCall::SlidesEndPresent => AppNs::Slides,
             AppCall::OfficeRecent
             | AppCall::OfficePickOpen
+            | AppCall::OfficePreview { .. }
             | AppCall::OfficeDirty { .. }
             | AppCall::OfficeTabClosed { .. } => AppNs::Office,
             AppCall::PhotosGroups { .. }
@@ -2409,22 +2449,7 @@ impl AppCall {
             | AppCall::MusicShuffle { .. }
             | AppCall::MusicRepeat { .. }
             | AppCall::MusicRescan => AppNs::Music,
-            AppCall::ClockState
-            | AppCall::ClockTryAgain
-            | AppCall::ClockSay { .. }
-            | AppCall::ClockSetAlarm { .. }
-            | AppCall::ClockSwitchAlarm { .. }
-            | AppCall::ClockDeleteAlarm { .. }
-            | AppCall::ClockStartTimer { .. }
-            | AppCall::ClockPauseTimer { .. }
-            | AppCall::ClockResumeTimer { .. }
-            | AppCall::ClockStopTimer { .. }
-            | AppCall::ClockPutBack { .. }
-            | AppCall::ClockHear
-            | AppCall::ClockStopwatch { .. }
-            | AppCall::ClockFindCity { .. }
-            | AppCall::ClockAddCity { .. }
-            | AppCall::ClockRemoveCity { .. } => AppNs::Clock,
+
             AppCall::CameraStart
             | AppCall::CameraStop
             | AppCall::CameraMode { .. }
@@ -2442,6 +2467,7 @@ impl AppCall {
             | AppCall::BrowserOpenFirefox
             | AppCall::BrowserTab { .. }
             | AppCall::BrowserSuggest { .. }
+            | AppCall::BrowserStart
             | AppCall::BrowserFirstRun { .. }
             | AppCall::BrowserRestart
             | AppCall::BrowserResend { .. }
@@ -2620,7 +2646,6 @@ pub fn allowed(a: AppId, ns: AppNs) -> bool {
         ),
         AppId::Photos => matches!(ns, AppNs::App | AppNs::Photos),
         AppId::Music => matches!(ns, AppNs::App | AppNs::Music),
-        AppId::Clock => matches!(ns, AppNs::App | AppNs::Clock),
         AppId::MadeApp => matches!(ns, AppNs::App | AppNs::MadeApp),
         AppId::Camera => matches!(ns, AppNs::App | AppNs::Camera),
         // The browser's chrome: its own calls and the app's. No `Agent`: the

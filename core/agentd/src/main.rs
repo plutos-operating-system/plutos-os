@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
+use pikko_agent::business::BusinessSetup;
+use pikko_agent::business::site::HttpFetcher;
 use pikko_agent::clock::Clock;
 use pikko_agent::computer::consent::GsettingsAccess;
 use pikko_agent::computer::service::{
@@ -43,7 +45,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::net::{UnixListener, UnixStream};
 
 #[derive(Parser)]
-#[command(name = "agentd", about = "The Pikko assistant")]
+#[command(name = "agentd", version, about = "The Pikko assistant")]
 struct Args {
     /// Socket to listen on. Defaults to $XDG_RUNTIME_DIR/pikko/agentd.sock.
     #[arg(long)]
@@ -114,6 +116,43 @@ fn env_or(name: &str, default: &str) -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default.to_string())
+}
+
+/// A number from the environment. Unset or empty means `default`. A value
+/// `parse` refuses is not used: `default` is, and a plain note says so.
+fn number_from_env(
+    name: &str,
+    raw: Option<&str>,
+    parse: fn(&str) -> Option<f64>,
+    default: f64,
+    wanted: &str,
+) -> f64 {
+    let (value, note) = checked_number(name, raw, parse, default, wanted);
+    if let Some(note) = note {
+        eprintln!("{note}");
+    }
+    value
+}
+
+fn checked_number(
+    name: &str,
+    raw: Option<&str>,
+    parse: fn(&str) -> Option<f64>,
+    default: f64,
+    wanted: &str,
+) -> (f64, Option<String>) {
+    match raw.filter(|v| !v.is_empty()) {
+        None => (default, None),
+        Some(text) => match parse(text) {
+            Some(v) => (v, None),
+            None => (
+                default,
+                Some(format!(
+                    "{name} must be {wanted}, so I'm using the usual {default} instead."
+                )),
+            ),
+        },
+    }
 }
 
 fn base_dir(var: &str, fallback: &str) -> PathBuf {
@@ -288,18 +327,44 @@ fn open_journal(dir: PathBuf, home: &Path) -> Option<Arc<Journal>> {
     }
 }
 
+/// How the business setup reads sites with --fake-system. Debug test builds
+/// only: PIKKO_TEST_SITE_ORIGIN (`http://127.0.0.1:PORT`) sends every read to
+/// a practice site on this computer.
+fn site_fetcher() -> Arc<dyn pikko_agent::business::site::Fetcher> {
+    #[cfg(all(feature = "test-hooks", debug_assertions))]
+    if let Some(origin) = std::env::var("PIKKO_TEST_SITE_ORIGIN")
+        .ok()
+        .and_then(|o| pikko_agent::business::site::Url::parse(&o).ok())
+    {
+        return Arc::new(HttpFetcher::with_test_origin(origin));
+    }
+    Arc::new(HttpFetcher::new())
+}
+
 /// The service, and the staging folder to tidy (if any).
 fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option<PathBuf>)> {
-    let cap: f64 = env_or("PIKKO_MONTHLY_CAP_USD", "5").parse().unwrap_or(5.0);
+    let cap = number_from_env(
+        "PIKKO_MONTHLY_CAP_USD",
+        std::env::var("PIKKO_MONTHLY_CAP_USD").ok().as_deref(),
+        pikko_agent::prefs::parse_cap,
+        5.0,
+        "a number from 0 to 1000 (dollars)",
+    );
     let local = Arc::new(OpenAiCompatClient::local(
         env_or("PIKKO_LOCAL_URL", DEFAULT_LOCAL_URL),
         &env_or("PIKKO_LOCAL_MODEL", "llama3.2:3b"),
     ));
     let cloud_url = debug_env_or("PIKKO_CLOUD_URL", DEFAULT_CLOUD_URL);
     let cloud_model = env_or("PIKKO_CLOUD_MODEL", pikko_agent::model::DEFAULT_CLOUD_MODEL);
-    let fallback_price: f64 = env_or("PIKKO_FALLBACK_USD_PER_TOKEN", "0.00001")
-        .parse()
-        .unwrap_or(pikko_agent::model::DEFAULT_FALLBACK_USD_PER_TOKEN);
+    let fallback_price = number_from_env(
+        "PIKKO_FALLBACK_USD_PER_TOKEN",
+        std::env::var("PIKKO_FALLBACK_USD_PER_TOKEN")
+            .ok()
+            .as_deref(),
+        pikko_agent::prefs::parse_fallback_price,
+        pikko_agent::model::DEFAULT_FALLBACK_USD_PER_TOKEN,
+        "a number of 0 or more (dollars)",
+    );
 
     if args.fake_system {
         let base = socket
@@ -331,6 +396,7 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
                 files_write::Grant::for_home(&home, j.dir()),
             );
         }
+        pikko_agent::business::tool::register(&mut registry, home.clone());
         pikko_agent::tools::docs::register(
             &mut registry,
             Arc::new(ModelGenerator::new(late.clone())),
@@ -398,6 +464,7 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
             .with_prefs_file(prefs_path)
             .with_cloud_log(CloudLog::load(&base.join("cloud-log.json")));
         service.files_home = Some(home_for_files);
+        service = service.with_business(Arc::new(BusinessSetup::new(site_fetcher())));
         service.clock = clock;
         service = service.with_connectors(Arc::new(Connectors::open(
             &base,
@@ -476,6 +543,7 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
         Arc::new(pikko_agent::appsrc_runner::HelperRunner::new());
     pikko_agent::tools::apps_install::register(&mut registry, app_sources.clone());
     if let Some(home) = home_dir.clone() {
+        pikko_agent::business::tool::register(&mut registry, home.clone());
         pikko_agent::tools::docs::register(
             &mut registry,
             Arc::new(ModelGenerator::new(late.clone())),
@@ -555,7 +623,8 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
     .with_prefs(prefs, Some(prefs_path))
     .with_never_show_file(config.join("never-show.toml"))
     .with_cloud_log(CloudLog::load(&data.join("cloud-log.json")))
-    .with_connectors(connectors);
+    .with_connectors(connectors)
+    .with_business(Arc::new(BusinessSetup::new(Arc::new(HttpFetcher::new()))));
     let service = match journal {
         Some(j) => service.with_journal(j),
         None => service,
@@ -1074,11 +1143,18 @@ mod tests {
         assert_eq!(got, vec![0u8; 64]);
     }
 
-    /// The process umask, read without changing it (Linux 4.7 and later).
+    /// The process umask, read without changing it: the bits a new folder,
+    /// asked for with every bit set, comes out without. (Not from /proc: macOS
+    /// has none.)
     fn process_umask() -> u32 {
-        let status = std::fs::read_to_string("/proc/self/status").unwrap();
-        let line = status.lines().find(|l| l.starts_with("Umask:")).unwrap();
-        u32::from_str_radix(line["Umask:".len()..].trim(), 8).unwrap()
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = tempfile::tempdir().unwrap();
+        let probe = dir.path().join("probe");
+        std::fs::DirBuilder::new()
+            .mode(0o777)
+            .create(&probe)
+            .unwrap();
+        0o777 & !std::fs::metadata(&probe).unwrap().permissions().mode()
     }
 
     /// The umask is the whole process's, so a bind that changes
@@ -1199,5 +1275,32 @@ mod tests {
             "{stdout}{}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn a_number_from_the_environment_is_checked_before_it_is_used() {
+        let cap = pikko_agent::prefs::parse_cap;
+        for (raw, want) in [
+            (None, 5.0),
+            (Some(""), 5.0),
+            (Some("20"), 20.0),
+            (Some("0"), 0.0),
+            (Some("abc"), 5.0),
+            (Some("nan"), 5.0),
+            (Some("inf"), 5.0),
+            (Some("-1"), 5.0),
+            (Some("1001"), 5.0),
+            (Some("1e9"), 5.0),
+        ] {
+            let (got, note) =
+                super::checked_number("PIKKO_MONTHLY_CAP_USD", raw, cap, 5.0, "a number");
+            assert_eq!(got, want, "{raw:?}");
+            let refused = matches!(raw, Some(t) if !t.is_empty() && cap(t).is_none());
+            assert_eq!(note.is_some(), refused, "{raw:?}");
+        }
+        let price = pikko_agent::prefs::parse_fallback_price;
+        let (got, note) = super::checked_number("P", Some("-1"), price, 0.5, "x");
+        assert_eq!(got, 0.5);
+        assert!(note.unwrap().starts_with("P must be x"));
     }
 }

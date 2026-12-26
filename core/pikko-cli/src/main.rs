@@ -17,11 +17,26 @@ use uuid::Uuid;
 mod models_cli;
 mod updates_cmd;
 
+/// Printed at the end of `pikko --help` and in the man page.
+/// Added to the help of `pikko look` and `pikko do`.
+const EXIT_THREE: &str = "\
+Exit status 3 means it is waiting for your OK. Run the `pikko approve` line it
+prints to go ahead.";
+
+const EXIT_STATUS: &str = "\
+Exit status:
+  0  It worked.
+  1  Something went wrong, such as the assistant not running.
+  2  The assistant said no to the request, or the command was typed wrong.
+  3  `pikko look` or `pikko do` is waiting for your OK. Run the
+     `pikko approve` line it prints to go ahead.";
+
 #[derive(Parser)]
 #[command(
     name = "pikko",
     version,
-    about = "Ask your computer to do things in plain words"
+    about = "Ask your computer to do things in plain words",
+    after_long_help = EXIT_STATUS
 )]
 struct Cli {
     /// Where the assistant is listening (normally found automatically).
@@ -40,13 +55,17 @@ enum Cmd {
     },
     /// Say yes to something that is waiting for your OK.
     Approve {
+        #[arg(value_parser = approval_id)]
         id: Uuid,
         /// Keep the yes (an app's first-use question: "Always").
         #[arg(long)]
         always: bool,
     },
     /// Say no to something that is waiting for your OK.
-    Decline { id: Uuid },
+    Decline {
+        #[arg(value_parser = approval_id)]
+        id: Uuid,
+    },
     /// Put back the last change.
     Undo,
     /// Show what has been done.
@@ -66,12 +85,14 @@ enum Cmd {
         action: Option<UpdatesCmd>,
     },
     /// Look at the screen and say what is there.
+    #[command(after_long_help = EXIT_THREE)]
     Look {
         /// Only this window.
         #[arg(long)]
         window: Option<String>,
     },
     /// Ask Pikko to do something on the screen, for example: pikko do "open the calculator"
+    #[command(after_long_help = EXIT_THREE)]
     Do {
         /// Allow this even while the screen is shared or a call is on.
         #[arg(long)]
@@ -218,6 +239,12 @@ enum TierCmd {
     },
 }
 
+/// An approval id typed by hand, with a plain message when it is wrong.
+fn approval_id(s: &str) -> Result<Uuid, String> {
+    Uuid::parse_str(s.trim())
+        .map_err(|_| "That isn't an approval id. Run pikko pending to see them.".to_string())
+}
+
 fn parse_tier(s: &str) -> Option<Tier> {
     let words = s.replace(['-', '_'], " ");
     [Tier::JustDoesIt, Tier::AsksFirst, Tier::Off]
@@ -295,6 +322,27 @@ fn dump_reply(resp: Response) -> Response {
     }
 }
 
+/// How many detail lines of an approval are printed before the rest are counted.
+const DETAIL_LINES: usize = 8;
+
+/// Prints an approval's detail lines, and says how many it left out, so a
+/// person never approves something part of which is hidden.
+fn print_details(details: &[String]) {
+    for d in details.iter().take(DETAIL_LINES) {
+        println!("  {}", strip_control(d, false));
+    }
+    if details.len() > DETAIL_LINES {
+        println!("  ...and {} more", details.len() - DETAIL_LINES);
+    }
+}
+
+/// Prints what has not been run yet, if anything.
+fn print_not_run(not_run: &[String]) {
+    if !not_run.is_empty() {
+        println!("Not run yet: {}", strip_control(&not_run.join(", "), false));
+    }
+}
+
 /// Prints a response and returns the exit code: 0 fine, 1 error, 2 refused.
 fn show(resp: Response) -> u8 {
     let line = |s: &str| strip_control(s, false);
@@ -312,15 +360,8 @@ fn show(resp: Response) -> u8 {
             ..
         } => {
             println!("{}", line(&summary));
-            for d in details.iter().take(8) {
-                println!("  {}", line(d));
-            }
-            if details.len() > 8 {
-                println!("  ...and {} more", details.len() - 8);
-            }
-            if !not_run.is_empty() {
-                println!("Not run yet: {}", line(&not_run.join(", ")));
-            }
+            print_details(&details);
+            print_not_run(&not_run);
             println!("Approval id: {id}");
             println!("To go ahead, run: pikko approve {id}");
             0
@@ -359,9 +400,7 @@ fn show(resp: Response) -> u8 {
             }
             for q in items {
                 println!("{}", line(&q.summary));
-                for d in q.details.iter().take(8) {
-                    println!("  {}", line(d));
-                }
+                print_details(&q.details);
                 println!("To go ahead, run: pikko approve {}", q.id);
             }
             0
@@ -465,12 +504,12 @@ fn show_look(resp: Response) -> u8 {
             id,
             summary,
             details,
+            not_run,
             ..
         } => {
             println!("{}", strip_control(&summary, false));
-            for d in details.iter().take(8) {
-                println!("  {}", strip_control(d, false));
-            }
+            print_details(&details);
+            print_not_run(&not_run);
             println!("Run: pikko approve {id}");
             3
         }
@@ -494,9 +533,7 @@ fn show_pending(resp: Response, ids_only: bool) -> u8 {
                     continue;
                 }
                 println!("{}  {}", q.id, strip_control(&q.summary, false));
-                for d in q.details.iter().take(8) {
-                    println!("  {}", strip_control(d, false));
-                }
+                print_details(&q.details);
             }
             0
         }
@@ -721,6 +758,22 @@ mod tests {
     }
 
     #[test]
+    fn long_help_lists_the_exit_codes() {
+        use clap::CommandFactory;
+        let help = super::Cli::command().render_long_help().to_string();
+        let tail = help
+            .split("Exit status:")
+            .nth(1)
+            .expect("an Exit status list");
+        for code in ["0", "1", "2", "3"] {
+            assert!(
+                tail.lines().any(|l| l.trim_start().starts_with(code)),
+                "no line for exit code {code}: {tail}"
+            );
+        }
+    }
+
+    #[test]
     fn history_age_formats_at_unit_boundaries() {
         let now = 1_000_000;
         for (seconds, expected) in [
@@ -745,6 +798,39 @@ mod tests {
     #[test]
     fn future_history_time_is_just_now() {
         assert_eq!(ago_at(1_000_001, 1_000_000), "just now");
+    }
+
+    /// The tab-completion files in `core/packaging/completions` are what
+    /// `pikko completions bash|zsh|fish` prints, and the package installs
+    /// them. If a command changes, this test rewrites them: commit them.
+    #[test]
+    fn completions_are_current() {
+        use clap::CommandFactory;
+        use clap_complete::Shell;
+        use std::path::Path;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/completions");
+        let files = [
+            (Shell::Bash, "pikko.bash"),
+            (Shell::Zsh, "_pikko"),
+            (Shell::Fish, "pikko.fish"),
+        ];
+        let mut stale = false;
+        for (shell, name) in files {
+            let mut want = Vec::new();
+            clap_complete::generate(shell, &mut super::Cli::command(), "pikko", &mut want);
+            let path = dir.join(name);
+            if std::fs::read(&path).ok().as_deref() != Some(&want[..]) {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&path, &want).unwrap();
+                stale = true;
+            }
+        }
+        assert!(
+            !stale,
+            "{} was out of date and has been rewritten: commit it",
+            dir.display()
+        );
     }
 
     /// The man pages in `core/packaging/man` are made from the help text
