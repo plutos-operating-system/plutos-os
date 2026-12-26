@@ -21,6 +21,7 @@ mod apps;
 mod bluetooth;
 mod browser;
 mod call;
+mod contacts;
 mod decode;
 mod displays;
 mod files;
@@ -69,6 +70,10 @@ pub use call::{
     PrefValue, Recovered, Repeat, SETTINGS_PAGES, ScanEnhance, SettingsEvent, SheetChartKind,
     SheetEdit, SheetExportFormat, SheetFormat, SlideExportFormat, UnitGroup, UnitView, ViewerChunk,
     ViewerInfoReply, ViewerPdfInfoReply, allowed,
+};
+pub use contacts::{
+    ContactAddress, ContactBirthday, ContactEntry, ContactForm, ContactKind, ContactRow,
+    ContactView, ContactsDone, ContactsEvent, ContactsSame, ContactsView, MAX_CONTACTS_QUERY,
 };
 pub use decode::{
     AppError, MAX_CALC_EXPR_CHARS, MAX_CALC_HISTORY, MAX_COMPRESS_ITEMS, MAX_MADE_MESSAGE_BYTES,

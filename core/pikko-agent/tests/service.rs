@@ -1436,3 +1436,41 @@ async fn letting_an_always_ask_action_just_do_it_is_not_called_saved() {
     );
     assert_eq!(m, "Saved.");
 }
+
+#[tokio::test]
+async fn declining_an_id_that_is_not_waiting_says_so() {
+    let ran = Arc::new(AtomicUsize::new(0));
+    // An approval is waiting after the page read.
+    let svc = service(vec![call("page.read"), call("audio.set_volume")], &ran);
+    let resp = svc
+        .handle(Request::Ask {
+            text: "why is my laptop slow".into(),
+            stream: false,
+            accept: vec![],
+        })
+        .await;
+    let Response::NeedsApproval { id, .. } = resp else {
+        panic!("expected an approval: {resp:?}");
+    };
+    // An id nobody was ever asked about.
+    let resp = svc
+        .handle(Request::Decline {
+            id: uuid::Uuid::new_v4(),
+        })
+        .await;
+    match resp {
+        Response::Error { message } => {
+            assert!(message.contains("nothing to decline"), "{message}")
+        }
+        other => panic!("{other:?}"),
+    }
+    // The real one is still waiting, and declining it works exactly once.
+    assert!(matches!(
+        svc.handle(Request::Decline { id }).await,
+        Response::Done { .. }
+    ));
+    assert!(matches!(
+        svc.handle(Request::Decline { id }).await,
+        Response::Error { .. }
+    ));
+}
