@@ -11,6 +11,7 @@ use gstreamer as gst;
 use gtk4::prelude::ApplicationExtManual as _;
 use gtk4::{gdk, gio, glib};
 use pikko_apps_core::video::{Format, Part, Stream, Trouble, format_of, is_list};
+use pikko_music_core::offline::keep_sources;
 
 use super::player::{Engine, Heard};
 
@@ -74,32 +75,10 @@ fn part(name: &str) -> Result<gst::Element, Trouble> {
     })
 }
 
-/// Whether GStreamer would use this to get something from outside the film's own file.
-fn fetches(f: &gst::ElementFactory) -> bool {
-    let klass = f.metadata(gst::ELEMENT_METADATA_KLASS).unwrap_or_default();
-    let takes_list = || {
-        f.static_pad_templates().iter().any(|t| {
-            t.direction() == gst::PadDirection::Sink && t.caps().iter().any(|s| is_list(s.name()))
-        })
-    };
-    (f.uri_type() == gst::URIType::Src && f.name().as_str() != "filesrc")
-        || klass
-            .split('/')
-            .any(|k| matches!(k, "Network" | "Adaptive"))
-        || (klass.contains("Demuxer") && takes_list())
-}
-
 /// A file can hold web addresses: with nothing here that fetches, opening one tells nobody.
+/// The film's own file still opens.
 fn stay_offline() {
-    let registry = gst::Registry::get();
-    for feature in registry.features(gst::ElementFactory::static_type()).iter() {
-        if feature
-            .downcast_ref::<gst::ElementFactory>()
-            .is_some_and(fetches)
-        {
-            registry.remove_feature(feature);
-        }
-    }
+    keep_sources(&["filesrc"]);
 }
 
 const UNKNOWN: Trouble = Trouble::Format(Format {
