@@ -91,8 +91,25 @@ impl Shared {
             return false;
         }
         *self.current.lock().unwrap() = None;
-        let _ = pipeline.set_state(gst::State::Null);
+        let_go(pipeline.clone());
         true
+    }
+}
+
+/// Stops a pipeline that is no longer the current one, muted at once and
+/// on a thread of its own: taking a pipeline down waits for its streaming
+/// threads, and the deck must hear right away that the song is over, so the
+/// next one starts whatever the old one still does.
+fn let_go(pipeline: gst::Element) {
+    pipeline.set_property("mute", true);
+    let stop = pipeline.clone();
+    let spawned = std::thread::Builder::new()
+        .name("music-stop".into())
+        .spawn(move || {
+            let _ = stop.set_state(gst::State::Null);
+        });
+    if spawned.is_err() {
+        let _ = pipeline.set_state(gst::State::Null);
     }
 }
 
@@ -126,7 +143,7 @@ impl Engine {
     fn halt(&self) {
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(p) = self.shared.current.lock().unwrap().take() {
-            let _ = p.set_state(gst::State::Null);
+            let_go(p);
         }
     }
 
@@ -553,7 +570,10 @@ mod tests {
         assert_eq!(opening(true, true, true, NOW), Opening::Plays);
         // Playing with nothing for the speakers: whatever the file did, skip it.
         assert_eq!(opening(true, false, true, NOW), Opening::CantPlay);
-        assert_eq!(opening(true, false, true, OPEN_DEADLINE * 2), Opening::CantPlay);
+        assert_eq!(
+            opening(true, false, true, OPEN_DEADLINE * 2),
+            Opening::CantPlay
+        );
     }
 
     #[test]
@@ -561,8 +581,14 @@ mod tests {
         assert_eq!(opening(false, false, false, NOW), Opening::Waiting);
         let almost = OPEN_DEADLINE - Duration::from_millis(1);
         assert_eq!(opening(false, false, false, almost), Opening::Waiting);
-        assert_eq!(opening(false, false, false, OPEN_DEADLINE), Opening::CantPlay);
+        assert_eq!(
+            opening(false, false, false, OPEN_DEADLINE),
+            Opening::CantPlay
+        );
         // Ready but held paused (the person paused it): no deadline.
-        assert_eq!(opening(false, false, true, OPEN_DEADLINE * 10), Opening::Waiting);
+        assert_eq!(
+            opening(false, false, true, OPEN_DEADLINE * 10),
+            Opening::Waiting
+        );
     }
 }
