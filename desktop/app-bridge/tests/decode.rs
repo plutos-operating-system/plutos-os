@@ -590,7 +590,8 @@ fn no_call_takes_a_path_or_command() {
         // ratings: 2; events: 1. Office's `office_preview`. Suggestions for
         // repeated jobs: 3.
         // Contacts: 11.
-        341,
+        // Slides' drafts: 5 (draft end and clear, recover find, take, drop).
+        346,
         "{call_inline}"
     );
 
