@@ -475,6 +475,8 @@ fn show(resp: Response) -> u8 {
         | Response::PapGrant { .. }
         | Response::PapAsk { .. }
         | Response::PapReading { .. }
+        | Response::Offer(_)
+        | Response::Repeats(_)
         | Response::Snapshot { .. }
         | Response::Suggestion { .. }
         | Response::FileResults { .. }

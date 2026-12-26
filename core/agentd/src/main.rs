@@ -111,6 +111,9 @@ fn debug_env_or(name: &str, default: &str) -> String {
     }
 }
 
+/// How long to wait after a failed accept (the open-file limit) before trying again.
+const ACCEPT_RETRY_AFTER: Duration = Duration::from_millis(100);
+
 fn env_or(name: &str, default: &str) -> String {
     std::env::var(name)
         .ok()
@@ -455,11 +458,20 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
         executor.load_history(load_file_snapshots(&staging_for_history));
         // The pretend lock screen: locked while this file exists.
         let lock = Arc::new(FileLock::new(base.join("fake-locked")));
+        // A test may move the date (PIKKO_TEST_NOW_FILE, debug builds only).
+        let job_clock: Arc<dyn pikko_agent::standing::Clock> = match fake::FileClock::from_env() {
+            Some(c) => Arc::new(c),
+            None => Arc::new(pikko_agent::standing::SystemClock),
+        };
         let mut service = Service::new(executor, chooser, lock)
             .with_made_apps(made)
             .with_jobs(pikko_agent::standing::JobManager::open(
                 base.join("jobs.json"),
-                Arc::new(pikko_agent::standing::SystemClock),
+                job_clock.clone(),
+            ))
+            .with_repeats(pikko_agent::repeats::Repeats::open(
+                base.join("repeats.json"),
+                job_clock,
             ))
             .with_prefs_file(prefs_path)
             .with_cloud_log(CloudLog::load(&base.join("cloud-log.json")));
@@ -620,6 +632,12 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
         ),
         ..Service::new(executor, chooser, system_lock()).with_made_apps(made)
     }
+    // ~/.local/share/pikko/repeats.json: suggestions for repeated jobs, kept
+    // on this computer only.
+    .with_repeats(pikko_agent::repeats::Repeats::open(
+        data.join("repeats.json"),
+        Arc::new(pikko_agent::standing::SystemClock),
+    ))
     .with_prefs(prefs, Some(prefs_path))
     .with_never_show_file(config.join("never-show.toml"))
     .with_cloud_log(CloudLog::load(&data.join("cloud-log.json")))
@@ -637,7 +655,51 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
 }
 
 /// The bytes one request line may take.
-const LINE_LIMIT: usize = 64 * 1024;
+const LINE_LIMIT: usize = pikko_agent::ipc::MAX_REQUEST_LINE_BYTES;
+
+/// What reading one request line gave.
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    /// A whole line is in the buffer.
+    Got,
+    /// The line was longer than [`LINE_LIMIT`]: it has been read to its end
+    /// and thrown away, so the next line starts clean.
+    TooLong,
+    /// The client went away, or sent what isn't text.
+    Gone,
+}
+
+const TOO_LONG: &str = "That request is too long.";
+
+/// Reads one request line into `line`. A line that fills the byte budget
+/// without ending is skipped up to its new line, so what is left of it is
+/// never read as a second request.
+async fn read_request_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<Wipeable<tokio::io::Take<R>>>,
+    line: &mut String,
+) -> Line {
+    let read = reader.read_line(line).await;
+    let full = reader.get_ref().inner.limit() == 0 && !line.ends_with('\n');
+    match read {
+        Ok(0) => return Line::Gone,
+        Err(_) if !full => return Line::Gone,
+        _ => {}
+    }
+    if !full {
+        return Line::Got;
+    }
+    wipe(std::mem::take(line));
+    let mut skipped = Vec::new();
+    loop {
+        reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+        skipped.clear();
+        match reader.read_until(b'\n', &mut skipped).await {
+            Ok(0) | Err(_) => return Line::Gone,
+            Ok(_) if skipped.last() == Some(&b'\n') => return Line::TooLong,
+            Ok(_) => {}
+        }
+    }
+}
 
 /// The connection's reader under its `BufReader`: the socket, with each
 /// request's byte budget. Asked to ([`wipe_buffered`]), it gives zeros
@@ -699,9 +761,19 @@ async fn serve_connection(service: Arc<Service>, in_flight: Arc<AtomicUsize>, st
         // Room for the longest line up front, so the line is never moved
         // (a move would leave a copy of a cloud key behind, unwiped).
         let mut line = String::with_capacity(LINE_LIMIT);
-        match reader.read_line(&mut line).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
+        match read_request_line(&mut reader, &mut line).await {
+            Line::Got => {}
+            Line::Gone => return,
+            Line::TooLong => {
+                let said = Response::Error {
+                    message: TOO_LONG.into(),
+                };
+                if write_line(&mut write, &said).await.is_err() {
+                    return;
+                }
+                reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+                continue;
+            }
         }
         let request = serde_json::from_str::<Request>(line.trim());
         // The line a cloud key arrived in is wiped at once, and so is the
@@ -717,7 +789,9 @@ async fn serve_connection(service: Arc<Service>, in_flight: Arc<AtomicUsize>, st
             // From here on the connection only carries events. It never
             // counts as in flight: an open subscriber must not hold back a
             // restart, and the client reconnects after one.
-            reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+            // Whatever it sends is only read to notice it hang up, so it has
+            // no byte budget: running out of one would end the subscription.
+            reader.get_mut().inner.set_limit(u64::MAX);
             serve_subscriber(&service, &mut reader, &mut write).await;
             return;
         }
@@ -1020,8 +1094,14 @@ async fn main() -> std::process::ExitCode {
                 }
             }
             accepted = listener.accept() => {
-                if let Ok((stream, _)) = accepted {
-                    tokio::spawn(serve_connection(service.clone(), in_flight.clone(), stream));
+                match accepted {
+                    Ok((stream, _)) => {
+                        tokio::spawn(serve_connection(service.clone(), in_flight.clone(), stream));
+                    }
+                    // Out of open files or memory: the connection stays queued
+                    // and the next accept fails at once, so wait a moment
+                    // instead of using a whole CPU core until some close.
+                    Err(_) => tokio::time::sleep(ACCEPT_RETRY_AFTER).await,
                 }
             }
             _ = restart_check.tick() => {
@@ -1121,6 +1201,53 @@ mod tests {
         let mut last = String::new();
         reader.read_line(&mut last).await.unwrap();
         assert_eq!(last, "{\"type\":\"history\"}\n");
+    }
+
+    fn limited(
+        a: tokio::io::DuplexStream,
+    ) -> BufReader<Wipeable<tokio::io::Take<tokio::io::DuplexStream>>> {
+        BufReader::new(Wipeable {
+            inner: a.take(LINE_LIMIT as u64),
+            zeros: false,
+            replay: Vec::new(),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_line_over_the_limit_is_one_error_and_the_next_line_is_clean() {
+        let (a, mut b) = tokio::io::duplex(1 << 20);
+        let mut reader = limited(a);
+        let mut long = vec![b'x'; 3 * LINE_LIMIT / 2];
+        long.push(b'\n');
+        b.write_all(&long).await.unwrap();
+        b.write_all(b"{\"type\":\"status\"}\n").await.unwrap();
+        let mut line = String::new();
+        assert_eq!(
+            read_request_line(&mut reader, &mut line).await,
+            Line::TooLong
+        );
+        assert!(line.is_empty());
+        reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+        assert_eq!(read_request_line(&mut reader, &mut line).await, Line::Got);
+        assert_eq!(line, "{\"type\":\"status\"}\n");
+        // A line of exactly the limit, new line included, is still fine.
+        reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+        let mut exact = vec![b'y'; LINE_LIMIT - 1];
+        exact.push(b'\n');
+        b.write_all(&exact).await.unwrap();
+        let mut line = String::new();
+        assert_eq!(read_request_line(&mut reader, &mut line).await, Line::Got);
+        assert_eq!(line.len(), LINE_LIMIT);
+        // A cut inside a Tamil letter is still just "too long".
+        reader.get_mut().inner.set_limit(LINE_LIMIT as u64);
+        let mut tamil = "அ".repeat(LINE_LIMIT / 3 + 5).into_bytes();
+        tamil.push(b'\n');
+        b.write_all(&tamil).await.unwrap();
+        let mut line = String::new();
+        assert_eq!(
+            read_request_line(&mut reader, &mut line).await,
+            Line::TooLong
+        );
     }
 
     #[tokio::test]

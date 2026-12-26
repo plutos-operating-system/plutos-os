@@ -16,6 +16,7 @@ use crate::ai::{AiEvent, AiPapSwitches, AiPrefChoice, AiTierChoice};
 use crate::apps::{DefaultKind, PermTable};
 use crate::bluetooth::BtPromptView;
 use crate::browser::TabOp;
+use crate::contacts::ContactForm;
 use crate::displays::DisplayHeadView;
 use crate::files::SmartFolder;
 use crate::language::LangSource;
@@ -34,6 +35,8 @@ use uuid::Uuid;
 #[ts(export, export_to = "../../ui/src/gen/apps/")]
 pub enum AppId {
     Calculator,
+    /// People, their numbers and addresses.
+    Contacts,
     Notes,
     Files,
     Viewer,
@@ -70,6 +73,7 @@ impl AppId {
     pub fn app_id(&self) -> &'static str {
         match self {
             AppId::Calculator => "org.pikkoos.Calculator",
+            AppId::Contacts => "org.pikkoos.Contacts",
             AppId::Notes => "org.pikkoos.Notes",
             AppId::Files => "org.pikkoos.Files",
             AppId::Viewer => "org.pikkoos.Viewer",
@@ -120,8 +124,9 @@ pub const SETTINGS_PAGES: [&str; 20] = [
 /// aliases (`docs`, `sheets`, `slides`) included. The host's command line
 /// knows no other old words, and apps-gen refuses an app in its own folder
 /// whose command or alias is one of these.
-pub const LEGACY_COMMANDS: [&str; 15] = [
+pub const LEGACY_COMMANDS: [&str; 16] = [
     "calculator",
+    "contacts",
     "notes",
     "files",
     "viewer",
@@ -251,6 +256,42 @@ pub enum AppCall {
     },
     /// Calculator: how numbers are grouped here (a [`CalcGroupingReply`]).
     CalcGrouping,
+    /// Contacts: who matches `query`, or everyone (a [`ContactsView`]).
+    ContactsList {
+        query: String,
+    },
+    /// Contacts: one person (a [`ContactView`]).
+    ContactsGet {
+        id: Uuid,
+    },
+    /// Contacts: adds or changes a person. This and the calls below that change something
+    /// reply with a [`ContactsDone`].
+    ContactsSave {
+        person: Box<ContactForm>,
+    },
+    /// Contacts: what is typed so far, kept until it is saved, or nothing to forget it.
+    ContactsDraft {
+        person: Option<Box<ContactForm>>,
+    },
+    ContactsDelete {
+        id: Uuid,
+    },
+    /// Contacts: asks for a `.vcf` file and adds who is in it. Null when nothing was chosen.
+    ContactsImport,
+    /// Contacts: adds who is in the files Contacts was opened with. Null when there are none.
+    ContactsOpened,
+    /// Contacts: asks where to save everyone, or one person, as a `.vcf` file. Null when
+    /// nothing was chosen.
+    ContactsExport {
+        id: Option<Uuid>,
+    },
+    /// Contacts: people who may be the same (a list of [`ContactsSame`]).
+    ContactsDuplicates,
+    ContactsMerge {
+        ids: Vec<Uuid>,
+    },
+    /// Contacts: takes back the last change that isn't taken back yet.
+    ContactsUndo,
     /// "Make Pikko your desktop" (the Convert app only): one of the fixed
     /// [`ConvertCall`]s. None carries a path, a command or a package name.
     Convert {
@@ -1375,6 +1416,17 @@ pub enum AppCall {
     AiNeverShowSet {
         apps: Vec<String>,
     },
+    /// "Suggest small apps for jobs I repeat": the switch, what was noticed
+    /// and which jobs fill an app (an
+    /// [`AiRepeatsReply`](crate::ai::AiRepeatsReply)).
+    AiRepeats,
+    /// The switch (off until the person turns it on). Replies like `AiRepeats`.
+    AiRepeatsSet {
+        on: bool,
+    },
+    /// Forgets what was noticed, every "don't suggest" and every job that
+    /// fills an app. Replies like `AiRepeats`.
+    AiRepeatsClear,
     /// The cloud log and what is using the camera and microphone now (an
     /// [`AiPrivacyReply`](crate::ai::AiPrivacyReply)).
     AiPrivacyDashboard,
@@ -2173,6 +2225,8 @@ pub struct CalcGroupingReply {
 pub enum AppNs {
     App,
     Calc,
+    /// Only Contacts'.
+    Contacts,
     Notes,
     Files,
     Viewer,
@@ -2266,6 +2320,17 @@ impl AppCall {
             | AppCall::CalcLoadState
             | AppCall::CalcSaveState { .. }
             | AppCall::CalcGrouping => AppNs::Calc,
+            AppCall::ContactsList { .. }
+            | AppCall::ContactsGet { .. }
+            | AppCall::ContactsSave { .. }
+            | AppCall::ContactsDraft { .. }
+            | AppCall::ContactsDelete { .. }
+            | AppCall::ContactsImport
+            | AppCall::ContactsOpened
+            | AppCall::ContactsExport { .. }
+            | AppCall::ContactsDuplicates
+            | AppCall::ContactsMerge { .. }
+            | AppCall::ContactsUndo => AppNs::Contacts,
             AppCall::Convert { .. } => AppNs::Convert,
             AppCall::HwCheck { .. } => AppNs::HwCheck,
             AppCall::NotesList
@@ -2517,6 +2582,9 @@ impl AppCall {
             | AppCall::AiNeverShowList
             | AppCall::AiNeverShowSet { .. }
             | AppCall::AiPrivacyDashboard
+            | AppCall::AiRepeats
+            | AppCall::AiRepeatsSet { .. }
+            | AppCall::AiRepeatsClear
             | AppCall::AiPapRights
             | AppCall::AiPapSet { .. }
             | AppCall::PhoneInfo
@@ -2590,6 +2658,7 @@ pub fn allowed(a: AppId, ns: AppNs) -> bool {
     }
     match a {
         AppId::Calculator => matches!(ns, AppNs::App | AppNs::Calc),
+        AppId::Contacts => matches!(ns, AppNs::App | AppNs::Contacts),
         AppId::Notes => matches!(ns, AppNs::App | AppNs::Notes),
         AppId::Files => matches!(ns, AppNs::App | AppNs::Files | AppNs::Agent),
         AppId::Viewer => matches!(ns, AppNs::App | AppNs::Viewer),
