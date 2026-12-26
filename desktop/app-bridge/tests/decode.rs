@@ -525,8 +525,8 @@ fn no_call_takes_a_path_or_command() {
         // main's 305, Plutos Browser's: 45b 8, 45c 5, 45d 6, 45i 2, the
         // new tab page 1. (The System monitor's 2 and Clock's 16 went with
         // them to their own folders.) The App store's front page, categories
-        // and app pages: 4.
-        315,
+        // and app pages: 4. Office's `office_preview`.
+        316,
         "{call_inline}"
     );
 
@@ -776,6 +776,10 @@ fn office_calls_decode_and_are_bounded() {
     assert!(decode(AppId::Office, &call("office_dirty", r#"{"count":3}"#)).is_ok());
     assert!(decode(AppId::Office, &call("office_dirty", r#"{"count":200}"#)).is_err());
     assert!(decode(AppId::Docs, &call("office_dirty", r#"{"count":1}"#)).is_err());
+    let preview = |token: &str| call("office_preview", &format!(r#"{{"token":"{token}"}}"#));
+    assert!(decode(AppId::Office, &preview(&"a".repeat(32))).is_ok());
+    assert!(decode(AppId::Office, &preview(&"a".repeat(65))).is_err());
+    assert!(decode(AppId::Docs, &preview(&"a".repeat(32))).is_err());
     let closed = |tab: u32| {
         let args = format!(r#"{{"tab":{tab},"keep_draft":false}}"#);
         call("office_tab_closed", &args)

@@ -747,6 +747,10 @@ function answerDoc(body: AppCall): unknown {
 }
 
 function answer(body: AppCall): unknown {
+  // Office: each recent file's picture, by its token.
+  if (body.call === "office_preview") {
+    return (mock.replies.office_preview as Record<string, unknown> | undefined)?.[body.args.token] ?? { state: "none", why: "gone" };
+  }
   if (Object.prototype.hasOwnProperty.call(mock.replies, body.call)) {
     const r = mock.replies[body.call] as { err?: unknown } | null;
     if (r && typeof r === "object" && typeof r.err === "string" && Object.keys(r).length === 1) {

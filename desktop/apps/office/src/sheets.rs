@@ -164,7 +164,7 @@ struct Origin {
     baseline: Workbook,
 }
 
-fn today_days() -> i32 {
+pub(crate) fn today_days() -> i32 {
     (now_unix().div_euclid(86_400)) as i32
 }
 
@@ -411,12 +411,12 @@ fn calc_words(e: CalcError) -> Value {
 }
 
 /// A cell range of one sheet: sheet index and inclusive 0-based corners.
-struct Area {
-    sheet: usize,
-    r0: u32,
-    c0: u32,
-    r1: u32,
-    c1: u32,
+pub(crate) struct Area {
+    pub sheet: usize,
+    pub r0: u32,
+    pub c0: u32,
+    pub r1: u32,
+    pub c1: u32,
 }
 
 /// `A1` as (row, col), 0-based.
@@ -438,7 +438,7 @@ fn parse_ref(s: &str) -> Option<(u32, u32)> {
 }
 
 /// `A1:B9`, `B2` or `Sheet2!A1:A9` (a quoted sheet name too).
-fn parse_area(range: &str, names: &[&str], here: usize) -> Option<Area> {
+pub(crate) fn parse_area(range: &str, names: &[&str], here: usize) -> Option<Area> {
     let (sheet, area) = match range.rsplit_once('!') {
         Some((s, a)) => {
             let s = s.trim_matches('\'');
@@ -466,7 +466,7 @@ fn kind_of(k: SheetChartKind) -> ChartKind {
     }
 }
 
-fn kind_word(k: ChartKind) -> &'static str {
+pub(crate) fn kind_word(k: ChartKind) -> &'static str {
     match k {
         ChartKind::Bar => "bar",
         ChartKind::Line => "line",
