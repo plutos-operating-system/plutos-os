@@ -136,7 +136,6 @@ assets = [
   ["../apps/data/org.pikkoos.Camera.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Calculator.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Contacts.desktop", "usr/share/applications/", "644"],
-  ["../apps/data/org.pikkoos.Clock.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Files.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Notes.desktop", "usr/share/applications/", "644"],
   ["../apps/data/org.pikkoos.Settings.desktop", "usr/share/applications/", "644"],
@@ -179,7 +178,6 @@ assets = [
   ["../ui/src/lib/appicons/org.pikkoos.Calculator.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Contacts.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Camera.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
-  ["../ui/src/lib/appicons/org.pikkoos.Clock.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Files.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Music.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../ui/src/lib/appicons/org.pikkoos.Notes.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
@@ -197,6 +195,8 @@ assets = [
   ["../ui/src/lib/appicons/org.pikkoos.WebApp.YouTube.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   # The framework apps' entries and icons, from their folders (desktop/apps/<name>).
   # apps-gen: begin (generated from desktop/apps/*/app.toml; don't edit)
+  ["../apps/data/org.pikkoos.Clock.desktop", "usr/share/applications/", "644"],
+  ["../apps/clock/icon.svg", "usr/share/icons/hicolor/scalable/apps/org.pikkoos.Clock.svg", "644"],
   ["../apps/data/org.pikkoos.Monitor.desktop", "usr/share/applications/", "644"],
   ["../apps/monitor/icon.svg", "usr/share/icons/hicolor/scalable/apps/org.pikkoos.Monitor.svg", "644"],
   ["../apps/data/org.pikkoos.Podcasts.desktop", "usr/share/applications/", "644"],
