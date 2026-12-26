@@ -2,7 +2,7 @@
 // they show, the notes under the slide, and all of it is one line of undo. The
 // host is src/lib/mock-appbridge.ts. What the show draws is SlideView's.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Locator, test, type Page } from "@playwright/test";
 import { appCalls, emitApp, fileCommand, mountApp } from "./harness";
 
 const TOKEN = "c".repeat(32);
@@ -400,14 +400,27 @@ test("text that doesn't fit stays in sight, with a line where the slide ends", a
   await expect(show).toHaveCSS("overflow", "hidden");
 });
 
-test("a subtitle of more lines is all there, and says what the show leaves out", async ({ page }) => {
-  await open(page, [slide("Title", [run("Opening day")], [[run("Saturday")], [run("9:00")]])]);
-  await expect(box(page, "Subtitle").locator("p")).toHaveText(["Saturday", "9:00"]);
-  await expect(deck(page).getByText("Only the first line of the subtitle shows")).toBeVisible();
-  await box(page, "Subtitle").click();
-  await page.keyboard.press("Control+End");
-  for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
-  await expect(deck(page).getByText("Only the first line of the subtitle shows")).toHaveCount(0);
+test("the show has every line of a subtitle, an empty one too, as on the slide being written", async ({ page }) => {
+  await open(page, [slide("Title", [run("Opening day")], [[run("Saturday")], [], [run("From "), run("9:00", { bold: true })]])]);
+  await expect(box(page, "Subtitle").locator("p")).toHaveText(["Saturday", "", "From 9:00"]);
+  await expect(deck(page).getByText("Only the first line")).toHaveCount(0);
+  await expect(thumb(page, 1).locator(".slide-sub")).toContainText("From 9:00");
+  // Where each line starts and how high the subtitle is, in hundredths of the slide's width.
+  const shape = (root: Locator) =>
+    root.evaluate((sub) => {
+      const w = sub.closest(".slide")!.getBoundingClientRect().width;
+      const part = (n: number) => (n / w) * 100;
+      const top = sub.getBoundingClientRect().top;
+      return [part(sub.getBoundingClientRect().height), ...[...sub.querySelectorAll("p")].map((p) => part(p.getBoundingClientRect().top - top))];
+    });
+  const written = await shape(deck(page).locator(".slide-edit .slide-sub"));
+  await inBar(page, "Present").click();
+  await showing(page);
+  const sub = deck(page).getByTestId("slideshow").locator(".slide-sub");
+  await expect(sub.locator("p")).toHaveText(["Saturday", "", "From 9:00"]);
+  const shown = await shape(sub);
+  expect(shown.length).toBe(written.length);
+  shown.forEach((v, i) => expect(Math.abs(v - written[i]!), `${shown} and ${written}`).toBeLessThan(0.5));
 });
 
 test("the slide has the show's line breaks, in every layout", async ({ page }) => {

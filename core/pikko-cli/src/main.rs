@@ -40,13 +40,17 @@ enum Cmd {
     },
     /// Say yes to something that is waiting for your OK.
     Approve {
+        #[arg(value_parser = approval_id)]
         id: Uuid,
         /// Keep the yes (an app's first-use question: "Always").
         #[arg(long)]
         always: bool,
     },
     /// Say no to something that is waiting for your OK.
-    Decline { id: Uuid },
+    Decline {
+        #[arg(value_parser = approval_id)]
+        id: Uuid,
+    },
     /// Put back the last change.
     Undo,
     /// Show what has been done.
@@ -189,6 +193,12 @@ enum TierCmd {
         #[arg(required = true, num_args = 1..)]
         tier: Vec<String>,
     },
+}
+
+/// An approval id typed by hand, with a plain message when it is wrong.
+fn approval_id(s: &str) -> Result<Uuid, String> {
+    Uuid::parse_str(s.trim())
+        .map_err(|_| "That isn't an approval id. Run pikko pending to see them.".to_string())
 }
 
 fn parse_tier(s: &str) -> Option<Tier> {
@@ -663,6 +673,39 @@ mod tests {
     #[test]
     fn future_history_time_is_just_now() {
         assert_eq!(ago_at(1_000_001, 1_000_000), "just now");
+    }
+
+    /// The tab-completion files in `core/packaging/completions` are what
+    /// `pikko completions bash|zsh|fish` prints, and the package installs
+    /// them. If a command changes, this test rewrites them: commit them.
+    #[test]
+    fn completions_are_current() {
+        use clap::CommandFactory;
+        use clap_complete::Shell;
+        use std::path::Path;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/completions");
+        let files = [
+            (Shell::Bash, "pikko.bash"),
+            (Shell::Zsh, "_pikko"),
+            (Shell::Fish, "pikko.fish"),
+        ];
+        let mut stale = false;
+        for (shell, name) in files {
+            let mut want = Vec::new();
+            clap_complete::generate(shell, &mut super::Cli::command(), "pikko", &mut want);
+            let path = dir.join(name);
+            if std::fs::read(&path).ok().as_deref() != Some(&want[..]) {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&path, &want).unwrap();
+                stale = true;
+            }
+        }
+        assert!(
+            !stale,
+            "{} was out of date and has been rewritten: commit it",
+            dir.display()
+        );
     }
 
     /// The man pages in `core/packaging/man` are made from the help text
