@@ -11,6 +11,14 @@ const deck = (title: string) => ({ format_version: 1, title: "", theme: "Pikko",
 
 const count = async (page: Page, call: string) => (await appCalls(page)).filter((c) => c.call === call).length;
 const frame = (page: Page) => page.frameLocator('iframe[title^="Presentation"]');
+/** The slide's title, written on the slide (#702). */
+const title = (page: Page) => frame(page).getByRole("textbox", { name: "Title", exact: true });
+/** Writes `text` over the title, as a person would. */
+async function write(page: Page, text: string) {
+  await title(page).click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(text);
+}
 
 async function open(page: Page, replies: Record<string, unknown> = {}) {
   for (const [url, title] of [[DECK_URL, "Hello"], [KEPT_URL, "Kept deck"]] as const) {
@@ -21,13 +29,13 @@ async function open(page: Page, replies: Record<string, unknown> = {}) {
   });
   await expect.poll(() => count(page, "office_dirty")).toBeGreaterThan(0);
   await page.getByRole("button", { name: "New presentation", exact: true }).click();
-  await expect(frame(page).getByLabel("Title", { exact: true })).toHaveValue("Hello");
+  await expect(title(page)).toHaveText("Hello");
 }
 
 test("Slides: a deck that was changed is kept in a few seconds, and says when", async ({ page }) => {
   await open(page);
   expect(await count(page, "slides_draft_end")).toBe(0);
-  await frame(page).getByLabel("Title", { exact: true }).fill("Changed");
+  await write(page, "Changed");
   await expect.poll(() => count(page, "slides_draft_end"), { timeout: 9000 }).toBe(1);
   // The text went up as a draft, not as a save.
   expect(await count(page, "slides_save_end")).toBe(0);
@@ -42,13 +50,13 @@ test("Slides: a deck nobody changed is not kept", async ({ page }) => {
 
 test("Slides: a deck too big for the draft journal says autosave is off", async ({ page }) => {
   await open(page, { slides_draft_end: { err: "Autosave is off for this large deck." } });
-  await frame(page).getByLabel("Title", { exact: true }).fill("Changed");
+  await write(page, "Changed");
   await expect(frame(page).getByText("Autosave is off for this large deck.")).toBeVisible({ timeout: 9000 });
 });
 
 test("Slides: text the person said not to save is thrown away, and kept again if they stay", async ({ page }) => {
   await open(page, { slides_pick_open: { cancelled: true } });
-  await frame(page).getByLabel("Title", { exact: true }).fill("Changed");
+  await write(page, "Changed");
   await fileCommand(frame(page), "Open");
   await frame(page).getByRole("button", { name: "Don't save" }).click();
   await expect.poll(() => count(page, "slides_pick_open")).toBe(1);
@@ -65,7 +73,7 @@ test("Slides: a deck kept from an earlier run is offered and opens as an unsaved
   const banner = frame(page).getByRole("status").filter({ hasText: "I kept your unsaved deck." });
   await expect(banner).toBeVisible();
   await banner.getByRole("button", { name: "Open it" }).click();
-  await expect(frame(page).getByLabel("Title", { exact: true })).toHaveValue("Kept deck");
+  await expect(title(page)).toHaveText("Kept deck");
   await expect(banner).toHaveCount(0);
   expect(await count(page, "slides_recover_take")).toBe(1);
   // Opened as a new deck that still has to be saved, and kept again from now on.

@@ -573,7 +573,7 @@ function Slides({ app }: { app: AppApi }) {
         let back = false;
         let said: string | null = null;
         try {
-          const own = ((await appCall({ call: "slides_recover_find" })) as { own?: boolean }).own === true;
+          const own = ((await appCall({ call: "slides_recover_find" })) as { own?: boolean } | null)?.own === true;
           if (own) back = await openKept();
         } catch (e) {
           report("slides_resume", e);
@@ -592,8 +592,8 @@ function Slides({ app }: { app: AppApi }) {
         setNotice({ text: words(e), bad: true });
       }
       try {
-        const r = (await appCall({ call: "slides_recover_find" })) as { found?: boolean; message?: string };
-        if (r.found) setRecover(r.message ?? "I kept your unsaved deck.");
+        const r = (await appCall({ call: "slides_recover_find" })) as { found?: boolean; message?: string } | null;
+        if (r?.found) setRecover(r.message ?? "I kept your unsaved deck.");
       } catch (e) {
         report("slides_recover_find", e);
       }
