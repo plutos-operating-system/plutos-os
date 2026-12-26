@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use super::storage::human_size;
 use crate::ipc::FileHit;
@@ -18,6 +19,9 @@ use crate::tool::{ActionPlan, Outcome, Tool, ToolCall, ToolError};
 pub const MAX_HITS: usize = 200;
 /// The most folder entries one search looks at, so a huge home can't hang it.
 const MAX_VISITED: usize = 200_000;
+/// The longest file name to search for, counted in characters (a Tamil or
+/// Hindi letter is three bytes).
+const MAX_NAME_CHARS: usize = 100;
 const ACTION: &str = "files.find";
 
 /// What to look for. Every filter that is set must match.
@@ -55,8 +59,10 @@ impl FindArgs {
                 .as_str()
                 .ok_or_else(|| bad("name must be text"))?
                 .trim()
-                .to_lowercase();
-            if n.len() > 100 || n.chars().any(|c| c.is_control() || c == '/') {
+                .to_lowercase()
+                .nfc()
+                .collect::<String>();
+            if n.chars().count() > MAX_NAME_CHARS || n.chars().any(|c| c.is_control() || c == '/') {
                 return Err(bad("That isn't a file name I can look for."));
             }
             if !n.is_empty() {
@@ -118,7 +124,8 @@ pub fn find(home: &Path, args: &FindArgs) -> Vec<FileHit> {
             if !ft.is_file() || !path.starts_with(home) {
                 continue;
             }
-            let lower = name.to_lowercase();
+            // Same Unicode form as the search text, however the name was saved.
+            let lower: String = name.to_lowercase().nfc().collect();
             if !args.ext.is_empty() {
                 let ext = Path::new(&lower)
                     .extension()
