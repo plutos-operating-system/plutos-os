@@ -431,6 +431,19 @@ for (const width of [1000, 360]) {
     const [all, on] = [await x(".stars"), await x(".stars-on")];
     expect(on.x + on.width).toBeCloseTo(all.x + all.width, 0);
     expect(on.width).toBeCloseTo(all.width * 0.68, 0);
+    // "357 ratings", not "ratings 357": the number is drawn before its word.
+    // Measured, as the picture's allowance is wider than this.
+    const count = await row.locator(".star-line").getByText("357 ratings").evaluate((el) => {
+      const text = el.firstChild!;
+      const left = (from: number, to: number) => {
+        const part = document.createRange();
+        part.setStart(text, from);
+        part.setEnd(text, to);
+        return part.getBoundingClientRect().left;
+      };
+      return { number: left(0, 3), word: left(4, 11) };
+    });
+    expect(count.number).toBeLessThan(count.word);
     for (const part of [".body", ".top"]) {
       expect(await page.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth), part).toBe(true);
     }
