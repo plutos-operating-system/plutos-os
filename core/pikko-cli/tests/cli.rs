@@ -669,3 +669,21 @@ fn pending_says_how_many_details_it_left_out() {
     assert!(!out.contains("Detail 9"), "{out}");
     assert!(out.contains("  ...and 2 more\n"), "{out}");
 }
+
+#[test]
+fn a_mistyped_approval_id_gets_plain_words() {
+    for cmd in ["approve", "decline"] {
+        let out = assert_cmd::Command::new(env!("CARGO_BIN_EXE_pikko"))
+            .args([cmd, "not-an-id"])
+            .output()
+            .unwrap();
+        assert_ne!(out.status.code(), Some(0), "{cmd}");
+        assert!(out.stdout.is_empty(), "{cmd}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("That isn't an approval id. Run pikko pending to see them."),
+            "{cmd}: {err}"
+        );
+        assert!(!err.contains("urn:uuid"), "{cmd}: {err}");
+    }
+}
