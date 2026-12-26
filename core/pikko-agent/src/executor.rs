@@ -500,7 +500,9 @@ impl Executor {
                 None => crate::grant::Place::Outside,
             };
             let facts = crate::grant::CallFacts {
-                action: tool.action(),
+                // A call that raised itself (to `files.startup`, `online.send`)
+                // is judged as the stricter action, inside a grant too.
+                action: raised_action,
                 tier: policy_tier,
                 read_only: tool.read_only(),
                 irreversible: tool.irreversible(),
@@ -1175,6 +1177,11 @@ impl Executor {
         snapshot: Option<Snapshot>,
         run: &Option<RunCtx>,
     ) -> Option<Uuid> {
+        // A text size step that found the text already at its limit changed
+        // nothing; keeping it would make the next Undo "put back" nothing.
+        if plan.action == crate::tools::display::TEXT_ACTION && plan.details.is_empty() {
+            return None;
+        }
         let from_snapshot = match &snapshot {
             Some(Snapshot {
                 kind: SnapshotKind::Journal { run, .. },
