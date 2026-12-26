@@ -92,7 +92,8 @@ impl Clock for SystemClock {
 /// "08:00" as seconds into the day.
 pub fn parse_at(at: &str) -> Option<i64> {
     let (h, m) = at.split_once(':')?;
-    if h.len() != 2 || m.len() != 2 {
+    let two_digits = |t: &str| t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit());
+    if !two_digits(h) || !two_digits(m) {
         return None;
     }
     let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
@@ -148,6 +149,72 @@ pub fn next_occurrence(sched: &JobSchedule, now: i64, offset: i64) -> Option<i64
         _ => 86400,
     };
     Some(latest + period)
+}
+
+/// The first moment the local clock reads `wall` (a local time, as seconds counted on the clock),
+/// in a zone whose offset changes (summer time). A time in an hour that happens twice (clocks going
+/// back) is its first pass; a time the clocks skip (going forward) is the moment they jump.
+fn first_moment_clock_reads(wall: i64, offset_at: &impl Fn(i64) -> i64) -> i64 {
+    // The local clock is never more than a day away from UTC, so the moment is in this window,
+    // which holds at most one change.
+    let (a, b) = (wall - 86400, wall + 86400);
+    let (before, after) = (offset_at(a), offset_at(b));
+    if before == after {
+        return wall - before;
+    }
+    // The first moment of the new offset.
+    let (mut lo, mut hi) = (a, b);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if offset_at(mid) == before {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let change = hi;
+    let on_old_clock = wall - before;
+    if on_old_clock < change {
+        return on_old_clock;
+    }
+    let on_new_clock = wall - after;
+    if on_new_clock >= change {
+        on_new_clock
+    } else {
+        // Skipped: the clock jumps over it.
+        change
+    }
+}
+
+/// Like [`next_occurrence`], but for a zone whose offset changes (summer
+/// time). It is the first moment after `now` that a job at that wall-clock
+/// time would run: 08:00 stays 08:00 on the wall clock; a time in the hour
+/// the clocks repeat counts at its first pass only (so once that has gone,
+/// the next run is the next day's); a time the clocks skip is the moment
+/// they jump. This is the rule `latest_occurrence_across_changes` gives
+/// `take_due`, written as a search forward from `now`; the two are meant
+/// to be one function when both are in.
+pub fn next_occurrence_across_changes(
+    sched: &JobSchedule,
+    now: i64,
+    offset_at: impl Fn(i64) -> i64,
+) -> Option<i64> {
+    let off = offset_at(now);
+    // The latest time the clock has read, as a wall-clock time.
+    let mut wall = latest_occurrence(sched, now, off)? + off;
+    let period = match sched {
+        JobSchedule::Weekly { .. } => 7 * 86400,
+        _ => 86400,
+    };
+    // The first one whose first moment is still to come.
+    for _ in 0..3 {
+        wall += period;
+        let first = first_moment_clock_reads(wall, &offset_at);
+        if first > now {
+            return Some(first);
+        }
+    }
+    next_occurrence(sched, now, off)
 }
 
 /// What a job's scopes allow, as tool-name prefixes.
@@ -429,7 +496,6 @@ impl JobManager {
     }
 
     fn view(&self, e: &Entry, now: i64) -> JobView {
-        let off = self.clock.utc_offset(now);
         let s = &e.stored;
         let (state, step, of, status) =
             if e.rt.running.as_ref().is_some_and(|r| r.stop.is_stopped()) {
@@ -465,7 +531,11 @@ impl JobManager {
             status,
             last_run_unix: s.last_run_unix.map(|t| t.max(0) as u64),
             next_run_unix: (!s.paused)
-                .then(|| next_occurrence(&s.spec.schedule, now, off))
+                .then(|| {
+                    next_occurrence_across_changes(&s.spec.schedule, now, |t| {
+                        self.clock.utc_offset(t)
+                    })
+                })
                 .flatten()
                 .map(|t| t.max(0) as u64),
             runs_today,
