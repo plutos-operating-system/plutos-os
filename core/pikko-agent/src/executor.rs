@@ -200,6 +200,8 @@ struct Pending {
     /// The stricter action this call raised itself to, if any.
     raised: Option<&'static str>,
     plan: ActionPlan,
+    /// What exactly the yes is for, when the plan's words can't name it.
+    pin: Option<String>,
     created: Instant,
     /// The run this call was proposed for, so the change lands in its review
     /// whenever the person answers.
@@ -455,7 +457,8 @@ impl Executor {
     }
 
     pub fn set_tier(&self, action: &str, tier: Tier) -> Result<String, PolicyError> {
-        let actions = self.registry.actions();
+        let names = self.registry.actions();
+        let actions: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut p = self.policy.lock().unwrap();
         p.set_known(action, tier, &actions)?;
         Ok(p.to_toml())
@@ -498,7 +501,9 @@ impl Executor {
                 None => crate::grant::Place::Outside,
             };
             let facts = crate::grant::CallFacts {
-                action: tool.action(),
+                // A call that raised itself (to `files.startup`, `online.send`)
+                // is judged as the stricter action, inside a grant too.
+                action: raised_action,
                 tier: policy_tier,
                 read_only: tool.read_only(),
                 irreversible: tool.irreversible(),
@@ -528,13 +533,13 @@ impl Executor {
             _ => {}
         }
         let run = current_run();
-        let plan = match tool.plan(&call.args).await {
+        let (plan, pin) = match tool.plan_pinned(&call.args).await {
             Ok(p) => p,
             Err(e) => return Submit::Refused(e.to_string()),
         };
         // A read-only tool changes nothing: no yes, no snapshot, no change record.
         if tool.read_only() {
-            return match in_run(&run, tool.apply(&plan, &call.args)).await {
+            return match in_run(&run, tool.apply_pinned(&plan, &call.args, pin.as_deref())).await {
                 Ok(outcome) => Submit::Done {
                     outcome,
                     change_id: None,
@@ -550,6 +555,7 @@ impl Executor {
                 call,
                 raised,
                 plan,
+                pin,
                 created: self.now(),
                 run,
                 asked_by: crate::asker::current(),
@@ -577,7 +583,7 @@ impl Executor {
             } else {
                 None
             };
-            return match in_run(&run, tool.apply(&plan, &call.args)).await {
+            return match in_run(&run, tool.apply_pinned(&plan, &call.args, pin.as_deref())).await {
                 Ok(Outcome::Refused { message }) => Submit::Done {
                     outcome: Outcome::Refused { message },
                     change_id: None,
@@ -603,6 +609,7 @@ impl Executor {
                 call,
                 raised,
                 plan: plan.clone(),
+                pin,
                 created: self.now(),
                 run,
                 asked_by: crate::asker::current(),
@@ -679,9 +686,16 @@ impl Executor {
         if tool.irreversible() || tool.own_undo() {
             // No undo exists for this one; its summary already said so. Or it
             // has one of its own.
-            let outcome = in_run(&pending.run, tool.apply(&pending.plan, &pending.call.args))
-                .await
-                .map_err(|e| ExecError::Tool(e.to_string()))?;
+            let outcome = in_run(
+                &pending.run,
+                tool.apply_pinned(&pending.plan, &pending.call.args, pending.pin.as_deref()),
+            )
+            .await
+            .map_err(|e| ExecError::Tool(e.to_string()))?;
+            // Nothing was changed, so there is no change to list.
+            if matches!(outcome, Outcome::Refused { .. }) {
+                return Ok((outcome, None));
+            }
             let change_id = self.record(&pending.plan, None, &pending.run);
             self.mark_gone_snapshots();
             return Ok((outcome, change_id));
@@ -690,7 +704,12 @@ impl Executor {
             crate::undo::UndoError::PartiallyChanged(m) => ExecError::Tool(m),
             other => ExecError::UndoUnavailable(other.to_string()),
         })?;
-        match in_run(&pending.run, tool.apply(&pending.plan, &pending.call.args)).await {
+        match in_run(
+            &pending.run,
+            tool.apply_pinned(&pending.plan, &pending.call.args, pending.pin.as_deref()),
+        )
+        .await
+        {
             Ok(Outcome::Refused { message }) if matches!(snapshot.kind, SnapshotKind::System) => {
                 // A system snapshot rolls back everything since it was taken, so it
                 // is never applied on its own. Keep it for the user to decide.
@@ -765,7 +784,9 @@ impl Executor {
         ids.len()
     }
 
-    pub async fn decline(&self, id: Uuid) {
+    /// Says no to a waiting request. False when nothing was waiting under
+    /// `id` (never was, or already answered).
+    pub async fn decline(&self, id: Uuid) -> bool {
         let was_waiting = self.pending.lock().unwrap().remove(&id).is_some();
         if was_waiting {
             self.settled(
@@ -776,6 +797,7 @@ impl Executor {
                 None,
             );
         }
+        was_waiting
     }
 
     pub async fn undo_last(&self) -> Result<String, ExecError> {
@@ -1159,6 +1181,11 @@ impl Executor {
         snapshot: Option<Snapshot>,
         run: &Option<RunCtx>,
     ) -> Option<Uuid> {
+        // A text size step that found the text already at its limit changed
+        // nothing; keeping it would make the next Undo "put back" nothing.
+        if plan.action == crate::tools::display::TEXT_ACTION && plan.details.is_empty() {
+            return None;
+        }
         let from_snapshot = match &snapshot {
             Some(Snapshot {
                 kind: SnapshotKind::Journal { run, .. },
