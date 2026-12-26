@@ -39,6 +39,7 @@ const BUILTIN_NAMES: Readonly<Record<string, string>> = {
   "Plutos Browser": "org.pikkoos.Browser",
   Settings: "org.pikkoos.Settings",
   Terminal: "org.pikkoos.Terminal",
+  "Text editor": "org.pikkoos.Editor",
   Viewer: "org.pikkoos.Viewer",
 };
 

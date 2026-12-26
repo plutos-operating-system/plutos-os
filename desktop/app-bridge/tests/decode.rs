@@ -589,8 +589,8 @@ fn no_call_takes_a_path_or_command() {
         // and app pages: 4; its picks, updates, Open and Save: 5; charts and
         // ratings: 2; events: 1. Office's `office_preview`. Suggestions for
         // repeated jobs: 3.
-        // Contacts: 11.
-        341,
+        // Contacts: 11. The text editor's 12 (one is Viewer's).
+        353,
         "{call_inline}"
     );
 
@@ -688,6 +688,13 @@ fn bindings_are_current() {
     pikko_app_bridge::NotesEvent::export_all(&cfg).unwrap();
     pikko_app_bridge::ViewerInfoReply::export_all(&cfg).unwrap();
     pikko_app_bridge::ViewerChunk::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorView::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorChanged::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorSaved::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorFound::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorReplaced::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorDisk::export_all(&cfg).unwrap();
+    pikko_app_bridge::EditorEvent::export_all(&cfg).unwrap();
     pikko_app_bridge::PapHostEvent::export_all(&cfg).unwrap();
     pikko_app_bridge::OpenReply::export_all(&cfg).unwrap();
     pikko_app_bridge::Preview::export_all(&cfg).unwrap();
@@ -1177,6 +1184,135 @@ fn an_app_in_its_own_folder_gets_the_hosts_calls_only() {
         &format!(r#"{{"title":"{}"}}"#, "x".repeat(MAX_MESSAGE_BYTES)),
     );
     assert_eq!(decode_shared(&huge, true), Err(AppError::TooLarge));
+}
+
+#[test]
+fn the_editors_calls_belong_to_the_editor_alone() {
+    assert_eq!(AppId::Editor.app_id(), "org.pikkoos.Editor");
+    let find = r#""needle":"tea","match_case":false,"whole_word":true"#;
+    let every_answer = r#"["keep_encoding","utf8","lose_bytes","replace"]"#;
+    for (name, args) in [
+        ("editor_open", String::new()),
+        ("editor_change", r#"{"at":3,"del":1,"text":"א\n"}"#.into()),
+        (
+            "editor_save",
+            format!(r#"{{"copy":false,"answers":{every_answer}}}"#),
+        ),
+        ("editor_find", format!("{{{find}}}")),
+        ("editor_replace_all", format!(r#"{{{find},"with":""}}"#)),
+        ("editor_pick", String::new()),
+        ("editor_new", String::new()),
+        ("editor_check", String::new()),
+        ("editor_settle", r#"{"mine":true}"#.into()),
+        ("editor_take", String::new()),
+        ("editor_discard", String::new()),
+    ] {
+        let raw = call(name, &args).replace(r#","args":}"#, "}");
+        let env = decode(AppId::Editor, &raw).unwrap_or_else(|e| panic!("{raw}: {e:?}"));
+        assert_eq!(env.body.namespace(), AppNs::Editor, "{raw}");
+        for other in [AppId::Viewer, AppId::Notes, AppId::Files, AppId::Docs] {
+            assert!(decode(other, &raw).is_err(), "{other:?} {raw}");
+        }
+    }
+    let edit = r#"{"id":7,"body":{"call":"viewer_edit"}}"#;
+    assert!(decode(AppId::Viewer, edit).is_ok());
+    for other in [AppId::Editor, AppId::Notes, AppId::Files] {
+        assert!(decode(other, edit).is_err(), "{other:?}");
+    }
+    for ns in ALL_NS {
+        assert_eq!(allowed(AppId::Editor, ns), ns == AppNs::App, "{ns:?}");
+    }
+}
+
+#[test]
+fn the_editors_calls_are_bounded_and_name_no_file() {
+    let change = |n: usize| {
+        let text = "ழ".repeat(n);
+        call(
+            "editor_change",
+            &format!(r#"{{"at":0,"del":0,"text":"{text}"}}"#),
+        )
+    };
+    let find = |call_name: &str, n: usize, with: &str| {
+        let needle = "ழ".repeat(n);
+        call(
+            call_name,
+            &format!(r#"{{"needle":"{needle}","match_case":true,"whole_word":true{with}}}"#),
+        )
+    };
+    let with = |n: usize| format!(r#","with":"{}""#, "ழ".repeat(n));
+    for raw in [
+        change(16 * 1024),
+        find("editor_find", 1_000, ""),
+        find("editor_replace_all", 1_000, &with(1_000)),
+    ] {
+        assert!(decode(AppId::Editor, &raw).is_ok(), "{raw}");
+    }
+    for raw in [
+        change(16 * 1024 + 1),
+        find("editor_find", 1_001, ""),
+        find("editor_replace_all", 1_001, &with(1)),
+        find("editor_replace_all", 1, &with(1_001)),
+        call("editor_change", r#"{"at":-1,"del":0,"text":"x"}"#),
+        call("editor_open", r#"{"path":"/etc/passwd"}"#),
+        call(
+            "editor_save",
+            r#"{"copy":true,"answers":[],"path":"/etc/passwd"}"#,
+        ),
+        call("editor_save", r#"{"copy":true,"answers":["yes"]}"#),
+        call(
+            "editor_save",
+            r#"{"copy":true,"answers":["utf8","utf8","utf8","utf8","utf8"]}"#,
+        ),
+    ] {
+        assert!(
+            matches!(decode(AppId::Editor, &raw), Err(AppError::Malformed(_))),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
+fn the_clock_calls_are_bounded() {
+    let text = |n: usize| format!(r#"{{"text":"{}"}}"#, "ழ".repeat(n));
+    let timer = |seconds: u32, name: usize| {
+        let name = "ழ".repeat(name);
+        call(
+            "clock_start_timer",
+            &format!(r#"{{"seconds":{seconds},"name":"{name}"}}"#),
+        )
+    };
+    let named = |n: usize| alarm(&[("name", "ழ".repeat(n).into())]);
+    for raw in [
+        call("clock_say", &text(200)),
+        call("clock_find_city", &text(200)),
+        alarm(&[("hour", 23.into()), ("minute", 59.into())]),
+        alarm(&[("days", 127.into())]),
+        named(60),
+        timer(1, 60),
+        timer(86_400, 0),
+    ] {
+        assert!(decode(AppId::Clock, &raw).is_ok(), "{raw}");
+    }
+    for raw in [
+        call("clock_say", &text(201)),
+        call("clock_say", r#"{"text":"at 7","half":"evening"}"#),
+        call("clock_find_city", &text(201)),
+        alarm(&[("hour", 24.into())]),
+        alarm(&[("minute", 60.into())]),
+        alarm(&[("days", 128.into())]),
+        alarm(&[("hour", (-1).into())]),
+        alarm(&[("hour", "7".into())]),
+        alarm(&[("date", "2026-12-24".into())]),
+        named(61),
+        timer(0, 0),
+        timer(86_401, 0),
+        timer(600, 61),
+        call("clock_stopwatch", r#"{"press":"again"}"#),
+        call("clock_add_city", r#"{"id":1275339,"zone":"Asia/Kolkata"}"#),
+    ] {
+        assert!(decode(AppId::Clock, &raw).is_err(), "{raw}");
+    }
 }
 
 #[test]
