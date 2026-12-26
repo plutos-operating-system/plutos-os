@@ -687,6 +687,10 @@ impl Executor {
                     outcome: Outcome::Refused { message },
                     change_id: None,
                 },
+                Ok(outcome) if tool.changes_nothing(&plan) => Submit::Done {
+                    outcome,
+                    change_id: None,
+                },
                 Ok(outcome) => {
                     let snapshot = self.snapshot_after(&plan, &outcome, snapshot).await;
                     let change_id = self.record(&plan, snapshot, &run);
@@ -831,6 +835,7 @@ impl Executor {
                     ))),
                 }
             }
+            Ok(outcome) if tool.changes_nothing(&pending.plan) => Ok((outcome, None)),
             Ok(outcome) => {
                 let snapshot = self
                     .snapshot_after(&pending.plan, &outcome, Some(snapshot))
