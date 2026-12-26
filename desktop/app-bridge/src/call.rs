@@ -469,12 +469,61 @@ pub enum AppCall {
         source: Source,
         id: String,
     },
+    /// Store: what to show first: the app of the day, the picks of the week and
+    /// the Snap Store's featured apps. Sources that can't be reached are said.
+    StoreToday,
+    /// Store: the most installed apps of one of Flathub's main categories
+    /// (`game`, `office`, …), or `popular` for every category. Any other word
+    /// is refused.
+    StoreCategory {
+        category: String,
+    },
+    /// Store: one app's own page: its description, release notes, version,
+    /// publisher and licence, as plain text, and how many pictures it has.
+    StorePage {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: that page's pictures, once they are on this computer
+    /// (`pikko://app/store/picture/…`).
+    StorePictures {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: popular apps of the kinds already installed, chosen on this
+    /// computer (what is installed is never sent anywhere).
+    StorePicked,
     /// Store: ask to install. The question is shown on the shell's dock, never
     /// in this window; the outcome comes back as a store event.
     StoreInstall {
         #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
         source: Source,
         id: String,
+    },
+    /// Store: ask to update an installed app (a dock question, which says what
+    /// the new version may do that this one may not).
+    StoreUpdate {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: the installed apps with a newer version.
+    StoreUpdates,
+    /// Store: open an installed app. The shell starts it, as the dock does.
+    StoreOpen {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: keep an app in "Saved for later" (`on`), or take it out. The
+    /// list is a file on this computer; the reply is the list.
+    StoreSave {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+        on: bool,
     },
     /// Store: ask to remove an installed app (the same dock question).
     StoreRemove {
@@ -745,6 +794,30 @@ pub enum AppCall {
         values: String,
         labels: Option<String>,
     },
+    /// Sheets: move or resize a chart: the cells it covers now (`chart` is its
+    /// `id` in the reply of `SheetsCharts`, `book` as in `SheetsApply`).
+    SheetsChartPlace {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+        row: u32,
+        col: u32,
+        rows: u32,
+        cols: u32,
+    },
+    /// Sheets: take a chart off its sheet.
+    SheetsChartRemove {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+    },
+    /// Sheets: put back a chart that was taken off since the workbook was
+    /// opened, for undo and redo.
+    SheetsChartRestore {
+        book: u32,
+        sheet: u32,
+        chart: u32,
+    },
     /// Slides: open the deck a host token names (launch argument, the open
     /// dialog or the Files hand-off, never a path). The body comes back at
     /// `pikko://app/slides/body/<token>` (at most 5 MiB), with the deck's
@@ -836,6 +909,13 @@ pub enum AppCall {
     /// `{ token, name, kind }` (`kind` is `doc`, `sheet`, `slides` or null for
     /// a file Office doesn't open), or `{ cancelled: true }`.
     OfficePickOpen,
+    /// Office Home: the small picture of a recent file (a token `OfficeRecent`
+    /// gave), as shapes and never as text. The reply is
+    /// `{ state: "shown", picture }`, or `{ state: "none", why }` with `why`
+    /// `big`, `gone`, `locked` or `broken` (see `pikko_office::preview`).
+    OfficePreview {
+        token: String,
+    },
     /// Office: how many tabs have unsaved changes. While it is above 0 the
     /// host asks the page before it closes the window (the `close_requested`
     /// event) instead of closing it.
@@ -1068,6 +1148,9 @@ pub enum AppCall {
     BrowserSuggest {
         text: String,
     },
+    /// Browser: what the new tab page shows (`BrowserStart`, from this
+    /// computer's history and bookmarks only).
+    BrowserStart,
     /// Browser: the search engine chosen at first run (an id of the list the
     /// `browser_first_run` event gave).
     BrowserFirstRun {
@@ -2291,7 +2374,16 @@ impl AppCall {
             AppCall::StoreRefresh
             | AppCall::StoreSearch { .. }
             | AppCall::StoreDetail { .. }
+            | AppCall::StoreToday
+            | AppCall::StoreCategory { .. }
+            | AppCall::StorePage { .. }
+            | AppCall::StorePictures { .. }
+            | AppCall::StorePicked
             | AppCall::StoreInstall { .. }
+            | AppCall::StoreUpdate { .. }
+            | AppCall::StoreUpdates
+            | AppCall::StoreOpen { .. }
+            | AppCall::StoreSave { .. }
             | AppCall::StoreRemove { .. }
             | AppCall::StoreInstalled
             | AppCall::StoreWebAppAdd { .. }
@@ -2342,7 +2434,10 @@ impl AppCall {
             | AppCall::SheetsAsk { .. }
             | AppCall::SheetsApply { .. }
             | AppCall::SheetsCharts { .. }
-            | AppCall::SheetsChartAdd { .. } => AppNs::Sheets,
+            | AppCall::SheetsChartAdd { .. }
+            | AppCall::SheetsChartPlace { .. }
+            | AppCall::SheetsChartRemove { .. }
+            | AppCall::SheetsChartRestore { .. } => AppNs::Sheets,
             AppCall::SlidesOpen { .. }
             | AppCall::SlidesNew
             | AppCall::SlidesNewFromTemplate { .. }
@@ -2360,6 +2455,7 @@ impl AppCall {
             | AppCall::SlidesEndPresent => AppNs::Slides,
             AppCall::OfficeRecent
             | AppCall::OfficePickOpen
+            | AppCall::OfficePreview { .. }
             | AppCall::OfficeDirty { .. }
             | AppCall::OfficeTabClosed { .. } => AppNs::Office,
             AppCall::PhotosGroups { .. }
@@ -2417,6 +2513,7 @@ impl AppCall {
             | AppCall::BrowserOpenFirefox
             | AppCall::BrowserTab { .. }
             | AppCall::BrowserSuggest { .. }
+            | AppCall::BrowserStart
             | AppCall::BrowserFirstRun { .. }
             | AppCall::BrowserRestart
             | AppCall::BrowserResend { .. }

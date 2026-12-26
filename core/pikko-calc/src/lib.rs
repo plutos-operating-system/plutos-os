@@ -361,7 +361,14 @@ fn format_number(n: f64, fmt: NumFmt) -> String {
     if !n.is_finite() {
         return "#NUM!".into();
     }
-    let sign = if n < 0.0 && (n.abs() * 100.0).round() > 0.0 {
+    // The sign is kept when the shown digits are not all zero. Percent shows
+    // the number times 100, so the test has to use that value.
+    let shown = if fmt == NumFmt::Percent {
+        n.abs() * 100.0
+    } else {
+        n.abs()
+    };
+    let sign = if n < 0.0 && (shown * 100.0).round() > 0.0 {
         "-"
     } else {
         ""
@@ -369,7 +376,7 @@ fn format_number(n: f64, fmt: NumFmt) -> String {
     match fmt {
         NumFmt::General => general(n),
         NumFmt::Number2 => format!("{sign}{}", fixed2(n.abs())),
-        NumFmt::Percent => format!("{sign}{}%", fixed2(n.abs() * 100.0)),
+        NumFmt::Percent => format!("{sign}{}%", fixed2(shown)),
         NumFmt::Rupee | NumFmt::RupeeLakh => {
             let s = fixed2(n.abs());
             let (int_part, frac) = s.split_once('.').unwrap_or((&s, "00"));
