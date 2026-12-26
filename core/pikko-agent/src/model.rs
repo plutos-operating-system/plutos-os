@@ -129,6 +129,8 @@ pub enum ModelError {
     CapReached,
     #[error("The model's answer didn't make sense to me.")]
     BadReply,
+    #[error("I couldn't read your cloud spending record, so cloud AI is paused until next month.")]
+    SpendRecordUnreadable,
     #[error("I couldn't reach the assistant on this device. Is it running?")]
     LocalUnavailable,
 }
@@ -151,9 +153,42 @@ pub struct SpendTracker {
     cap_usd_per_month: Mutex<f64>,
     state: Mutex<(i64, f64)>, // (month number, spent)
     file: Option<PathBuf>,
+    /// True when a damaged record couldn't be kept aside, so the file must
+    /// not be written over.
     corrupt: bool,
     /// Estimated cost of requests that are in flight.
     reserved: Mutex<f64>,
+}
+
+/// What a damaged record is replaced with: this much "spent" holds the cloud
+/// off for the rest of the month under any cap, and the next month starts clean.
+const FULLY_SPENT: f64 = 1.0e12;
+
+/// Keeps a copy of a damaged record as `<name>.bad`, `.bad.1`, and so on,
+/// never over an earlier copy. The record itself stays where it is (a link,
+/// else a copy), so a failure later leaves it in place. The kept copy's path,
+/// or None if it couldn't be kept.
+fn keep_record_aside(file: &std::path::Path) -> Option<PathBuf> {
+    let name = file
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    for n in 0..100 {
+        let bad = if n == 0 {
+            format!("{name}.bad")
+        } else {
+            format!("{name}.bad.{n}")
+        };
+        let target = file.with_file_name(bad);
+        if target.exists() {
+            continue;
+        }
+        let kept =
+            std::fs::hard_link(file, &target).is_ok() || std::fs::copy(file, &target).is_ok();
+        return kept.then_some(target);
+    }
+    None
 }
 
 /// Months since year 0 for a point in time, using the civil calendar.
@@ -192,13 +227,38 @@ impl SpendTracker {
 
     /// Keeps the month's total in a file so a restart doesn't reset the cap.
     pub fn with_file(cap_usd_per_month: f64, file: PathBuf) -> Self {
-        let (saved, corrupt) = match std::fs::read_to_string(&file) {
+        let damaged = match std::fs::read_to_string(&file) {
             Ok(text) => match serde_json::from_str::<(i64, f64)>(&text) {
-                Ok(v) => (v, false),
-                Err(_) => ((0, 0.0), true),
+                Ok(v) => Ok(v),
+                Err(_) => Err(()),
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ((0, 0.0), false),
-            Err(_) => ((0, 0.0), true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((0, 0.0)),
+            Err(_) => Err(()),
+        };
+        let (saved, corrupt) = match damaged {
+            Ok(v) => (v, false),
+            Err(()) => {
+                // Keep the damaged file, then treat this month as spent and
+                // save that, so a restart can't loosen the cap either.
+                let held = (month_number(SystemTime::now()), FULLY_SPENT);
+                let saved_ok = match keep_record_aside(&file) {
+                    Some(copy) => {
+                        let ok = crate::text::write_atomic(
+                            &file,
+                            serde_json::to_string(&held).unwrap_or_default().as_bytes(),
+                        )
+                        .is_ok();
+                        // Not saved: the damaged file stays in place, so a restart
+                        // is paused again; its copy would only pile up.
+                        if !ok {
+                            let _ = std::fs::remove_file(copy);
+                        }
+                        ok
+                    }
+                    None => false,
+                };
+                (held, !saved_ok)
+            }
         };
         SpendTracker {
             cap_usd_per_month: Mutex::new(cap_usd_per_month),
@@ -229,10 +289,11 @@ impl SpendTracker {
         }
     }
 
-    /// True when the saved spending record couldn't be read. The cloud stays
-    /// paused (nothing remains) rather than quietly starting from zero.
+    /// True while the cloud is paused because the saved spending record
+    /// couldn't be read. It lifts when the month rolls over.
     pub fn is_corrupt(&self) -> bool {
-        self.corrupt
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.0 == month_number(SystemTime::now()) && st.1 >= FULLY_SPENT
     }
 
     /// Holds back an estimated cost for a request that is about to be sent, so
@@ -269,14 +330,14 @@ impl SpendTracker {
             if let Some(dir) = f.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(f, serde_json::to_string(&*st).unwrap_or_default());
+            let _ = crate::text::write_atomic(
+                f,
+                serde_json::to_string(&*st).unwrap_or_default().as_bytes(),
+            );
         }
     }
 
     pub fn remaining_at(&self, now: SystemTime) -> f64 {
-        if self.corrupt {
-            return 0.0;
-        }
         let st = self.state.lock().unwrap();
         let spent = if st.0 == month_number(now) { st.1 } else { 0.0 };
         (self.cap() - spent).max(0.0)
@@ -287,7 +348,7 @@ impl SpendTracker {
         let cap = self.cap();
         let st = self.state.lock().unwrap();
         let spent = if st.0 == month_number(SystemTime::now()) {
-            st.1
+            st.1.min(cap)
         } else {
             0.0
         };
@@ -685,7 +746,10 @@ impl ChatClient for JobClient {
         let Some(key) = key else {
             return Err(ModelError::Unreachable);
         };
-        if self.spend.is_corrupt() || self.spend.remaining() <= 0.0 {
+        if self.spend.is_corrupt() {
+            return Err(ModelError::SpendRecordUnreadable);
+        }
+        if self.spend.remaining() <= 0.0 {
             return Err(ModelError::CapReached);
         }
         OpenAiCompatClient::cloud(
@@ -828,6 +892,11 @@ impl VisionHandle {
                     .into(),
             ));
         };
+        if self.spend.is_corrupt() {
+            return Err(VisionSetupError(
+                ModelError::SpendRecordUnreadable.to_string(),
+            ));
+        }
         let client =
             OpenAiCompatClient::cloud(self.cloud_base_url.clone(), &model, key, self.spend.clone())
                 .with_fallback_price(self.fallback_usd_per_token);
@@ -1156,7 +1225,7 @@ impl ModelChooser {
         };
         if self.spend.is_corrupt() {
             return local(Some(
-                "I couldn't read your cloud spending record, so I've paused cloud AI to be safe and used this device instead."
+                "I couldn't read your cloud spending record, so cloud AI is paused until next month. I used this device instead."
                     .into(),
             ))
             .await;
