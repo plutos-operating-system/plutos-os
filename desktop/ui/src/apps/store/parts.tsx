@@ -232,7 +232,8 @@ export const StarLine = ({ rating }: { rating: Rating }) => (
     <Stars average={rating.average} />
     <span>{averageText(rating)}</span>
     <span class="sr-only"> out of 5, </span>
-    <span>{ratingsText(rating)}</span>
+    {/* The number stays before its word on a right-to-left page. */}
+    <span dir="auto">{ratingsText(rating)}</span>
   </span>
 );
 
