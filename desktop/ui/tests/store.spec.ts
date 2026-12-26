@@ -1,4 +1,4 @@
-// The App store, a white window: Today, Games, Apps and Library, an app's
+// The App store, a white window: Today, Games, Apps, Events, Charts and Library, an app's
 // page, and one search. Every answer comes from the host, here
 // src/lib/mock-appbridge.ts with canned replies (the real one is Rust,
 // desktop/apps/store). Every app, number and picture below is made up for
@@ -43,6 +43,16 @@ const LONG = "An app with a very long name that goes on and on, far past the end
 
 const card = (e: ReturnType<typeof entry>, art: string | null) => ({ ...e, picture: art ? picture(art) : null });
 const have = (e: ReturnType<typeof entry>, can_open = true) => ({ source: e.source, source_label: e.source_label, id: e.id, name: e.name, icon: e.icon, can_open });
+/** A version of an app, `days` before Christmas Day 2026. */
+const CHRISTMAS = Date.UTC(2026, 11, 25) / 1000;
+const version = (e: ReturnType<typeof entry>, number: string, days: number, line: string, art: string | null = null, more: string[] = []) => ({
+  ...card(e, art),
+  version: number,
+  date_unix: CHRISTMAS - days * 86_400,
+  week: days <= 7,
+  line,
+  notes: [{ kind: "text", text: "Changes:" }, ...[line, ...more].map((text) => ({ kind: "item", text }))],
+});
 const INSTALLED = { apps: [have(STARS), have(COOK), have(SNAP, false)], failed: [], saved: [], web_apps: [], ready_apps: [] };
 const UPDATE = { source: "flatpak", source_label: "Flathub", id: COOK.id, name: COOK.name, icon: COOK.icon, version: "3.2", notes: [{ kind: "text", text: "Scales a recipe with one press." }] };
 const TODAY = {
@@ -51,6 +61,7 @@ const TODAY = {
   old_line: null,
   app_of_the_day: card(HARBOUR, "harbour"),
   picks: [card(STARS, "stars"), card(COOK, "kitchen"), card(DRIFT, "drift"), card(CHESS, "chess"), card(TOWN, null)],
+  news: [version(TOWN, "4.0", 0, "Trams, and people who take them"), version(DRIFT, "2.6", 1, "Six new roads, all after dark"), version(CHESS, "v1.9.2", 3, "Puzzles of three moves")],
   featured: [SNAP],
 };
 const PAGE = {
@@ -100,7 +111,28 @@ const POPULAR = {
   category: "popular",
   old_line: null,
   cards: [card(PAINT, "paint"), card(COOK, "kitchen"), card(STARS, "stars")],
+  news: [version(PHOTO, "3.4", 1, "Straighten a photo with one press"), version(COOK, "3.2", 6, "Scales a recipe with one press"), version(TYPING, "5.1", 12, "Lessons for eight more keyboards")],
   apps: [PAINT, COOK, STARS, PHOTO, TYPING],
+};
+const charted = (e: ReturnType<typeof entry>, installs: number) => ({ ...e, installs });
+const rated = (e: ReturnType<typeof entry>, average: number, count: number) => ({ ...e, rating: { average, count } });
+const CHARTS = {
+  old_line: null,
+  installed: [charted(HARBOUR, 1430), charted(DRIFT, 980), charted(TOWN, 760), charted(CHESS, 615)],
+  rated: [rated(HARBOUR, 4.8, 357), rated(CHESS, 4.68, 153), rated(TOWN, 4.5, 1190), rated(DRIFT, 3.4, 45)],
+};
+const EVENTS = {
+  old_line: null,
+  events: [
+    version(TOWN, "4.0", 0, "Trams, and people who take them", "town"),
+    version(DRIFT, "2.6", 1, "Six new roads, all after dark", "drift", ["The radio remembers its station", "Rain is louder under trees"]),
+    version(PHOTO, "3.4", 1, "Straighten a photo with one press", "photo"),
+    version(CHESS, "v1.9.2", 3, "Puzzles of three moves"),
+    version(HARBOUR, "3.2", 7, "Starts faster, and keeps your place when you come back", "harbour"),
+    version(STARS, "4.1", 9, "Follow comets, and see the sky from the Moon", "stars"),
+    version(TYPING, "5.1", 12, "Lessons for eight more keyboards"),
+  ],
+  collections: [],
 };
 const REPLIES: Record<string, unknown> = {
   store_refresh: REACH,
@@ -114,8 +146,12 @@ const REPLIES: Record<string, unknown> = {
     category: "game",
     old_line: null,
     cards: [card(HARBOUR, "harbour"), card(DRIFT, "drift"), card(CHESS, "chess")],
+    news: [version(TOWN, "4.0", 0, "Trams, and people who take them"), version(DRIFT, "2.6", 1, "Six new roads, all after dark"), version(CHESS, "v1.9.2", 3, "Puzzles of three moves")],
     apps: [HARBOUR, DRIFT, CHESS, TOWN, STARS],
   },
+  store_charts: CHARTS,
+  store_events: EVENTS,
+  store_rating: { rating: { average: 4.8, count: 1430 } },
   store_search: { ...REACH, rows: [{ default: HARBOUR, others: [HARBOUR_APT] }, { default: SNAP, others: [] }] },
   store_page: PAGE,
   store_pictures: { pictures: [picture("harbour"), { ...picture("stars"), caption: "The harbour at night" }, picture("town")] },
@@ -176,20 +212,20 @@ async function harbour(page: Page, over: Record<string, unknown> = {}, size?: { 
 }
 
 test("Today: the app of the day, the week's picks, picks for you and the Snap Store's", async ({ page }) => {
-  await store(page, {}, { width: 1000, height: 1420 });
+  await store(page, {}, { width: 1000, height: 1300 });
   await expect(heading(page, /^Friday,? 25 December$/)).toBeVisible();
   const first = page.getByRole("button", { name: /^App of the day/ });
   await expect(first).toContainText("Little Harbour");
   await expect(page.getByRole("button", { name: /^This week's pick/ })).toHaveCount(2);
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "Picked for you", "From the Snap Store"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "New versions", "Picked for you", "From the Snap Store"]);
   await expect(page.getByText("The list is never sent anywhere.")).toBeVisible();
   // Not the ones already shown above.
   const mine = page.getByRole("list", { name: "Picked for you" });
   await expect(mine.locator(".row-name")).toHaveText(["Colour Room", "Photo editor", "Typing tutor"]);
   await expect(mine.getByRole("button", { name: "Install Colour Room" })).toBeVisible();
   // Nothing that isn't built, or that nobody measured, is promised.
-  await expect(page.getByRole("tab")).toHaveText(["Today", "Games", "Apps", "Library"]);
-  await expect(page.getByRole("main")).not.toContainText(/rating|review|event|chart|installs this week|\$|£|€/i);
+  await expect(page.getByRole("tab")).toHaveText(["Today", "Games", "Apps", "Events", "Charts", "Library"]);
+  await expect(page.locator(".body")).not.toContainText(/rating|review|remind|chart|installs this week|\$|£|€/i);
   expect(await serious(page)).toEqual([]);
   await drawn(page);
   await expect(page).toHaveScreenshot("store-today.png");
@@ -261,7 +297,7 @@ test("Games opens with three pictures, then the rest of Flathub's list in its or
   await tab(page, "Games").click();
   await expect(page.locator(".hero .card-name")).toHaveText(["Little Harbour", "Sunset Drift", "Quiet Chess"]);
   await expect(page.locator(".card.big")).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More popular games"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["New versions", "More popular games"]);
   await expect(page.getByRole("list", { name: "Popular games" }).locator(".row-name")).toHaveText(["Block Town", "Star map"]);
   // One that is here opens; the others install.
   await expect(page.getByRole("button", { name: "Open Star map" })).toBeVisible();
@@ -279,7 +315,7 @@ test("a list without pictures is only the list, and one with two fills the space
   const games = REPLIES["store_category"] as typeof POPULAR;
   await store(page, { store_category: { ...games, cards: [] } });
   await tab(page, "Games").click();
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Popular on Flathub"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["New versions", "Popular on Flathub"]);
   await expect(page.getByRole("list", { name: "Popular games" }).locator(":scope > li")).toHaveCount(5);
   await expect(page.locator(".card")).toHaveCount(0);
 
@@ -292,7 +328,7 @@ test("a list without pictures is only the list, and one with two fills the space
 
 test("Picked for you needs three apps that aren't on the page yet", async ({ page }) => {
   await store(page, { store_picked: { apps: [PAINT, DRIFT, PHOTO, CHESS, HARBOUR] } });
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "From the Snap Store"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["More picks this week", "New versions", "From the Snap Store"]);
 });
 
 test("no row of tiles has a colour twice, and none touches its own", async ({ page }) => {
@@ -345,6 +381,262 @@ test("Apps: kinds as tiles, each with its list, and Back returns to the tile", a
   await expect(tile).toBeFocused();
 });
 
+test("Charts: last month's installs and the highest rated, for games or for apps", async ({ page }) => {
+  await store(page, {}, { width: 1000, height: 680 });
+  // Nothing is asked for before the page is opened.
+  expect(await calls(page, "store_charts")).toEqual([]);
+  await tab(page, "Charts").click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Most installed last month", "Highest rated"]);
+  const most = page.getByRole("list", { name: "Most installed last month" }).getByRole("listitem");
+  await expect(most.locator(".row-main")).toHaveText(["1Little Harbour1,430 installs", "2Sunset Drift980 installs", "3Block Town760 installs", "4Quiet Chess615 installs"]);
+  const best = page.getByRole("list", { name: "Highest rated" }).getByRole("listitem");
+  await expect(best.getByRole("button", { name: "1 Little Harbour 4.8 out of 5, 357 ratings" })).toBeVisible();
+  await expect(best.locator(".row-name")).toHaveText(["Little Harbour", "Quiet Chess", "Block Town", "Sunset Drift"]);
+  // The stars are filled as far as the number says.
+  const filled = await best.locator(".stars").evaluateAll((all) => all.map((el) => el.querySelector(".stars-on")!.getBoundingClientRect().width / el.getBoundingClientRect().width));
+  [4.8, 4.68, 4.5, 3.4].forEach((n, i) => expect(filled[i]).toBeCloseTo(n / 5, 1));
+  await expect(page.getByText("Open Desktop Ratings Service")).toBeVisible();
+  // Not a week, and no word or sign of how an app moved.
+  await expect(page.locator(".body")).not.toContainText(/week|[▲▼↑↓]/);
+  expect(await serious(page)).toEqual([]);
+  await drawn(page);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("store-charts.png");
+
+  await setReply(page, "store_charts", { old_line: OLD, installed: [charted(PAINT, 1)], rated: [] });
+  const kinds = page.getByRole("group", { name: "Charts of" });
+  await kinds.getByRole("button", { name: "Apps" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(kinds.getByRole("button", { name: "Apps" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("listitem").locator(".row-main")).toHaveText(["1Colour Room1 install"]);
+  await expect(page.getByText(OLD)).toBeVisible();
+  // None rated often enough: no empty part.
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Most installed last month"]);
+  await kinds.getByRole("button", { name: "Games" }).click();
+  await expect(most).toHaveCount(4);
+  expect(await calls(page, "store_charts")).toEqual(["games", "apps"].map((kind) => ({ call: "store_charts", args: { kind } })));
+});
+
+test("Charts: Back returns to the same row of the same chart, and one install says so once", async ({ page }) => {
+  await store(page);
+  await tab(page, "Charts").click();
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
+  const row = page.getByRole("list", { name: "Highest rated" }).getByRole("button", { name: /Quiet Chess/ }).first();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Little Harbour")).toBeFocused();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(row).toBeFocused();
+  await expect(page.getByRole("button", { name: "Apps", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Install Quiet Chess" }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for your OK in the dock" })).toHaveCount(1);
+});
+
+test("Charts: no ratings leaves the installs, and no answer says why", async ({ page }) => {
+  await store(page, { store_charts: { ...CHARTS, rated: null } });
+  await tab(page, "Charts").click();
+  await expect(page.getByText("Ratings can't be reached right now.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Most installed last month" }).getByRole("listitem")).toHaveCount(4);
+  await setReply(page, "store_charts", { err: "You're offline." });
+  await page.getByRole("button", { name: "Apps", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("You're offline.");
+  await setReply(page, "store_charts", CHARTS);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("list", { name: "Highest rated" })).toBeVisible();
+});
+
+for (const width of [1000, 360]) {
+  test(`Charts, right to left and with long names, ${width} wide`, async ({ page }) => {
+    const long = { ...DRIFT, name: LONG };
+    await store(page, { store_charts: { ...CHARTS, installed: [charted(HARBOUR, 1430), charted(long, 123_456_789)], rated: [rated(HARBOUR, 3.4, 357), rated(long, 3, 123_456_789)] } }, { width, height: 680 });
+    await page.evaluate(() => (document.documentElement.dir = "rtl"));
+    await tab(page, "Charts").click();
+    const row = page.getByRole("list", { name: "Highest rated" }).getByRole("listitem").first();
+    const x = async (part: string) => (await row.locator(part).boundingBox())!;
+    expect((await x(".rank")).x).toBeGreaterThan((await x(".app-icon")).x);
+    // Filled from the right.
+    const [all, on] = [await x(".stars"), await x(".stars-on")];
+    expect(on.x + on.width).toBeCloseTo(all.x + all.width, 0);
+    expect(on.width).toBeCloseTo(all.width * 0.68, 0);
+    // "357 ratings", not "ratings 357": the number is drawn before its word.
+    // Measured, as the picture's allowance is wider than this.
+    const count = await row.locator(".star-line").getByText("357 ratings").evaluate((el) => {
+      const text = el.firstChild!;
+      const left = (from: number, to: number) => {
+        const part = document.createRange();
+        part.setStart(text, from);
+        part.setEnd(text, to);
+        return part.getBoundingClientRect().left;
+      };
+      return { number: left(0, 3), word: left(4, 11) };
+    });
+    expect(count.number).toBeLessThan(count.word);
+    for (const part of [".body", ".top"]) {
+      expect(await page.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth), part).toBe(true);
+    }
+    await drawn(page);
+    await page.mouse.move(0, 0);
+    if (width === 1000) await expect(page).toHaveScreenshot("store-charts-rtl.png");
+  });
+}
+
+test("Events: new versions with their day, in their makers' words, and one opens on all its notes", async ({ page }) => {
+  await store(page, {}, { width: 1000, height: 1260 });
+  // Nothing is asked for before the page is opened.
+  expect(await calls(page, "store_events")).toEqual([]);
+  await tab(page, "Events").click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Last 7 days", "8 to 30 days ago"]);
+  await expect(page.locator(".card-day")).toHaveText(["25 December", "24 December", "24 December", "18 December", "16 December"]);
+  await expect(page.locator(".card-sum").first()).toHaveText("Trams, and people who take them");
+  // Without a picture it is a row, and "v1.9.2" reads as 1.9.2.
+  const rows = page.getByRole("list", { name: "Last 7 days", exact: true });
+  await expect(rows.locator(".row-main")).toHaveText(["Quiet Chess 1.9.2Puzzles of three moves22 December"]);
+  // Nothing that a new version doesn't have.
+  await expect(page.locator(".body")).not.toContainText(/remind|until|starts in|coming up|on now|time left|Changes:/i);
+  expect(await serious(page)).toEqual([]);
+  await drawn(page);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("store-events.png");
+
+  const one = page.getByRole("button", { name: /^24 December New version Sunset Drift 2\.6/ });
+  await one.focus();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Sunset Drift 2.6")).toBeFocused();
+  await expect(page.locator(".card-day")).toHaveText("24 December 2026");
+  await expect(page.locator(".blocks li")).toHaveText(["Six new roads, all after dark", "The radio remembers its station", "Rain is louder under trees"]);
+  await expect(page.getByRole("button", { name: "Install Sunset Drift" })).toHaveCount(1);
+  expect(await serious(page)).toEqual([]);
+  await page.setViewportSize({ width: 1000, height: 680 });
+  await drawn(page);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("store-event.png");
+  await page.getByRole("button", { name: "Back" }).press("Enter");
+  await expect(one).toBeFocused();
+  // Opening one asks for nothing, and coming back doesn't ask again.
+  expect(await calls(page, "store_events")).toEqual([{ call: "store_events" }]);
+  expect(await calls(page, "store_pictures")).toEqual([]);
+  expect(await calls(page, "store_page")).toEqual([]);
+});
+
+test("New versions: a row opens the app, All events opens Events, and one question is told once", async ({ page }) => {
+  await store(page);
+  for (const name of ["Today", "Games"]) {
+    await tab(page, name).click();
+    const list = page.getByRole("list", { name: "New versions" });
+    await expect(list.locator(".row-main")).toHaveText([
+      "Block Town 4.0Trams, and people who take them25 December",
+      "Sunset Drift 2.6Six new roads, all after dark24 December",
+      "Quiet Chess 1.9.2Puzzles of three moves22 December",
+    ]);
+    const row = list.getByRole("button", { name: /^Sunset Drift/ });
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("h1")).toBeFocused();
+    await page.getByRole("button", { name: "Back" }).press("Enter");
+    await expect(row).toBeFocused();
+  }
+  // Block Town has a second row on this page.
+  await page.getByRole("button", { name: "Install Block Town" }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for your OK in the dock" })).toHaveCount(1);
+  await page.getByRole("button", { name: "All events" }).press("Enter");
+  await expect(heading(page, "Events")).toBeFocused();
+  await expect(tab(page, "Events")).toHaveAttribute("aria-selected", "true");
+  // None: no empty part.
+  await store(page, { store_today: { ...TODAY, news: [] } });
+  await expect(page.getByRole("heading", { name: "New versions" })).toHaveCount(0);
+});
+
+test("Events: offline, nothing new, and a collection of ours once there is one", async ({ page }) => {
+  await store(page, { store_events: { err: "You're offline." } });
+  await tab(page, "Events").click();
+  await expect(page.getByRole("alert")).toHaveText("You're offline.");
+  await setReply(page, "store_events", { ...EVENTS, old_line: OLD, events: EVENTS.events.slice(-1) });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(OLD)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["8 to 30 days ago"]);
+  await store(page, { store_events: { old_line: null, events: [], collections: [] } });
+  await tab(page, "Events").click();
+  await expect(page.getByText("No news from the last 30 days.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await store(page, { store_events: { ...EVENTS, collections: [{ title: "Quiet games", line: "Nothing in here rushes you", apps: [CHESS, HARBOUR] }] } });
+  await tab(page, "Events").click();
+  await expect(page.getByRole("list", { name: "Quiet games" }).locator(".row-name")).toHaveText(["Quiet Chess", "Little Harbour"]);
+});
+
+test("Events: notes are only text, however long, and the shade holds on white", async ({ page }) => {
+  const nasty = `<img src=x onerror="document.title='run'"> <a href="https://example.org">here</a> ${"on and on ".repeat(95)}`;
+  const word = "x".repeat(900);
+  const event = version({ ...DRIFT, name: LONG }, "2026.12.24.1-preview-of-the-long-term-support-release", 1, nasty, "white", [word, ...Array.from({ length: 18 }, () => nasty)]);
+  for (const width of [1000, 360]) {
+    await store(page, { store_events: { ...EVENTS, events: [event, version(TOWN, "4.0", 2, nasty)] } }, { width, height: 680 });
+    await tab(page, "Events").click();
+    const fits = async () => {
+      for (const part of [".body", ".top"]) expect(await page.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth), `${width} ${part}`).toBe(true);
+    };
+    await fits();
+    await page.locator(".pick .card").click();
+    await expect(page.locator(".blocks li")).toHaveCount(20);
+    await expect(page.locator(".blocks li").first()).toContainText("<img src=x");
+    await expect(page.locator(".blocks a, .blocks img")).toHaveCount(0);
+    await fits();
+  }
+  expect(await page.title()).not.toBe("run");
+});
+
+test("Events, right to left: the day is in the other corner, and the words keep their order", async ({ page }) => {
+  await store(page, {}, { width: 1000, height: 680 });
+  await page.evaluate(() => (document.documentElement.dir = "rtl"));
+  await tab(page, "Events").click();
+  const at = async (part: string) => (await page.locator(".pick").first().locator(part).boundingBox())!;
+  const [pic, day] = [await at(".card"), await at(".card-day")];
+  // 12 from the edge, and the card's own line.
+  expect(pic.x + pic.width - (day.x + day.width)).toBeCloseTo(13, 0);
+  // "25 December", not "December 25": measured, on a card and in a row.
+  for (const line of [page.locator(".card-day").first(), page.locator(".row-meta").first()]) {
+    const order = await line.evaluate((el) => {
+      const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const left = (from: number, to: number) => {
+        const r = document.createRange();
+        r.setStart(node, from);
+        r.setEnd(node, to);
+        return r.getBoundingClientRect().left;
+      };
+      return { day: left(0, 2), month: left(3, 11) };
+    });
+    expect(order.day).toBeLessThan(order.month);
+  }
+  expect(await page.locator(".body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await drawn(page);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("store-events-rtl.png");
+});
+
+test.describe("west of Greenwich", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("a version's day is the day its maker wrote", async ({ page }) => {
+    await store(page);
+    await tab(page, "Events").click();
+    await expect(page.locator(".card-day").first()).toHaveText("25 December");
+    await harbour(page);
+    await expect(page.locator(".release-head").first()).toHaveText("Version 3.2, 18 December 2025");
+  });
+});
+
+test("an app's rating: asked for only for Flathub's, and nothing is shown without one", async ({ page }) => {
+  await harbour(page);
+  await expect(page.getByText("Open Desktop Ratings Service")).toBeVisible();
+  await page.getByRole("radio", { name: /^Ubuntu/ }).click();
+  await expect(page.locator(".facts")).not.toContainText("ratings");
+  await expect(page.getByText("Open Desktop Ratings Service")).toHaveCount(0);
+  expect(await calls(page, "store_rating")).toEqual([{ call: "store_rating", args: { source: "flatpak", id: HARBOUR.id } }]);
+  for (const reply of [{ rating: null }, { err: "You're offline." }]) {
+    await harbour(page, { store_rating: reply });
+    await expect(page.locator(".facts")).toContainText("64 MB");
+    await expect(page.locator(".facts")).not.toContainText("ratings");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
+});
+
 test("a search lists apps as rows, with where they come from", async ({ page }) => {
   await store(page);
   await search(page);
@@ -370,7 +662,7 @@ test("an app's page: Install the one blue button, its facts, pictures and own wo
   const blue = await page.evaluate((b) => [...document.querySelectorAll("button")].filter((el) => getComputedStyle(el).backgroundColor === b).map((el) => el.textContent), BRAND);
   expect(blue).toEqual(["Install"]);
   await expect(page.getByRole("button", { name: "Install", exact: true })).toHaveCSS("color", WHITE);
-  await expect(page.locator(".facts > div")).toHaveText(["version3.2", "last update18 December 2025", "download64 MB", "uses the internetYes"]);
+  await expect(page.locator(".facts > div")).toHaveText(["out of 5, 1,430 ratings4.8", "version3.2", "last update18 December 2025", "download64 MB", "uses the internetYes"]);
   await expect(page.locator(".shots img")).toHaveCount(3);
   await expect(page.getByRole("img", { name: "The harbour at night" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Picture 1 of Little Harbour" })).toBeVisible();
@@ -418,6 +710,7 @@ test("an app with no pictures, notes or words of its own shows no empty parts", 
   await harbour(page, {
     store_page: { ...PAGE, name: LONG, verified: false, publisher: null, version: "", updated_unix: null, license: null, size_text: "", description: [], releases: [], picture_count: 0, category: null },
     store_detail: { ...DETAIL, answers: [], download_text: "", installed_text: "" },
+    store_rating: { rating: null },
   });
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["About", "What it can do", "Where to get it"]);
   await expect(page.getByText("Its makers haven't written about it.")).toBeVisible();
@@ -603,7 +896,7 @@ test("right to left: the page mirrors, and the left arrow goes on", async ({ pag
 test("larger text: nothing runs off the side", async ({ page }) => {
   await harbour(page);
   await page.evaluate(() => document.documentElement.style.setProperty("--text-scale", "1.5"));
-  for (const name of [null, "Today", "Apps", "Library"]) {
+  for (const name of [null, "Today", "Apps", "Events", "Charts", "Library"]) {
     if (name) await tab(page, name).click();
     for (const part of [".body", ".top"]) {
       expect(await page.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth), `${name} ${part}`).toBe(true);
@@ -620,6 +913,12 @@ test("high contrast: the chosen source keeps an ink ring, lines turn ink, cards 
   expect(await serious(page)).toEqual([]);
   await tab(page, "Today").click();
   await expect(page.locator(".card").first()).toHaveCSS("border-top-color", INK);
+  expect(await serious(page)).toEqual([]);
+  await tab(page, "Events").click();
+  await expect(page.locator(".pick .card").first()).toHaveCSS("border-top-color", INK);
+  expect(await serious(page)).toEqual([]);
+  await tab(page, "Charts").click();
+  await expect(page.locator(".stars").first()).toHaveCSS("color", INK);
   expect(await serious(page)).toEqual([]);
 });
 

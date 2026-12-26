@@ -1,7 +1,13 @@
 //! The helper's fixed command line and JSON-lines output, against fake backends.
+#[path = "../src/events.rs"]
+#[allow(dead_code)]
+mod events;
 #[path = "../src/protocol.rs"]
 #[allow(dead_code)]
 mod protocol;
+#[path = "../src/ratings.rs"]
+#[allow(dead_code)]
+mod ratings;
 #[path = "../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
@@ -140,6 +146,11 @@ fn unknown_subcommand_exits_2_with_no_output() {
         vec!["category"],
         vec!["category", "games"],
         vec!["category", "../game"],
+        vec!["charts"],
+        vec!["charts", "game"],
+        vec!["events", "games"],
+        vec!["rating", "flatpak"],
+        vec!["rating", "flatpak", "../x"],
         vec!["details", "flatpak"],
         vec!["pictures", "flatpak", "../x"],
     ] {

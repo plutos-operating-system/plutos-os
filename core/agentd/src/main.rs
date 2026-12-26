@@ -17,6 +17,7 @@ use pikko_agent::computer::service::{
     ChooserVision, ComputerService, DEFAULT_IDLE_CLOSE, RemoteHelperFactory, VisionSource,
 };
 use pikko_agent::computer::{ChildLauncher, SystemClock};
+use pikko_agent::connectors::Connectors;
 use pikko_agent::genapp::Store;
 use pikko_agent::generate::{LateChooser, ModelAppGenerator, ModelGenerator};
 use pikko_agent::ipc::{Request, Response, wipe};
@@ -44,7 +45,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::net::{UnixListener, UnixStream};
 
 #[derive(Parser)]
-#[command(name = "agentd", about = "The Pikko assistant")]
+#[command(name = "agentd", version, about = "The Pikko assistant")]
 struct Args {
     /// Socket to listen on. Defaults to $XDG_RUNTIME_DIR/pikko/agentd.sock.
     #[arg(long)]
@@ -110,11 +111,51 @@ fn debug_env_or(name: &str, default: &str) -> String {
     }
 }
 
+/// How long to wait after a failed accept (the open-file limit) before trying again.
+const ACCEPT_RETRY_AFTER: Duration = Duration::from_millis(100);
+
 fn env_or(name: &str, default: &str) -> String {
     std::env::var(name)
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default.to_string())
+}
+
+/// A number from the environment. Unset or empty means `default`. A value
+/// `parse` refuses is not used: `default` is, and a plain note says so.
+fn number_from_env(
+    name: &str,
+    raw: Option<&str>,
+    parse: fn(&str) -> Option<f64>,
+    default: f64,
+    wanted: &str,
+) -> f64 {
+    let (value, note) = checked_number(name, raw, parse, default, wanted);
+    if let Some(note) = note {
+        eprintln!("{note}");
+    }
+    value
+}
+
+fn checked_number(
+    name: &str,
+    raw: Option<&str>,
+    parse: fn(&str) -> Option<f64>,
+    default: f64,
+    wanted: &str,
+) -> (f64, Option<String>) {
+    match raw.filter(|v| !v.is_empty()) {
+        None => (default, None),
+        Some(text) => match parse(text) {
+            Some(v) => (v, None),
+            None => (
+                default,
+                Some(format!(
+                    "{name} must be {wanted}, so I'm using the usual {default} instead."
+                )),
+            ),
+        },
+    }
 }
 
 fn base_dir(var: &str, fallback: &str) -> PathBuf {
@@ -305,16 +346,28 @@ fn site_fetcher() -> Arc<dyn pikko_agent::business::site::Fetcher> {
 
 /// The service, and the staging folder to tidy (if any).
 fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option<PathBuf>)> {
-    let cap: f64 = env_or("PIKKO_MONTHLY_CAP_USD", "5").parse().unwrap_or(5.0);
+    let cap = number_from_env(
+        "PIKKO_MONTHLY_CAP_USD",
+        std::env::var("PIKKO_MONTHLY_CAP_USD").ok().as_deref(),
+        pikko_agent::prefs::parse_cap,
+        5.0,
+        "a number from 0 to 1000 (dollars)",
+    );
     let local = Arc::new(OpenAiCompatClient::local(
         env_or("PIKKO_LOCAL_URL", DEFAULT_LOCAL_URL),
         &env_or("PIKKO_LOCAL_MODEL", "llama3.2:3b"),
     ));
     let cloud_url = debug_env_or("PIKKO_CLOUD_URL", DEFAULT_CLOUD_URL);
     let cloud_model = env_or("PIKKO_CLOUD_MODEL", pikko_agent::model::DEFAULT_CLOUD_MODEL);
-    let fallback_price: f64 = env_or("PIKKO_FALLBACK_USD_PER_TOKEN", "0.00001")
-        .parse()
-        .unwrap_or(pikko_agent::model::DEFAULT_FALLBACK_USD_PER_TOKEN);
+    let fallback_price = number_from_env(
+        "PIKKO_FALLBACK_USD_PER_TOKEN",
+        std::env::var("PIKKO_FALLBACK_USD_PER_TOKEN")
+            .ok()
+            .as_deref(),
+        pikko_agent::prefs::parse_fallback_price,
+        pikko_agent::model::DEFAULT_FALLBACK_USD_PER_TOKEN,
+        "a number of 0 or more (dollars)",
+    );
 
     if args.fake_system {
         let base = socket
@@ -399,22 +452,37 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
         let app_undo = Arc::new(pikko_agent::undo::AppUndoSlot::default());
         let undo =
             pikko_agent::undo::RoutedUndo::staging(Box::new(undo)).with_app_undo(app_undo.clone());
+        let connector_tools = registry.connector_tools();
         let executor =
             Executor::new(Policy::defaults(), registry, Box::new(undo)).with_app_undo(app_undo);
         executor.load_history(load_file_snapshots(&staging_for_history));
         // The pretend lock screen: locked while this file exists.
         let lock = Arc::new(FileLock::new(base.join("fake-locked")));
+        // A test may move the date (PIKKO_TEST_NOW_FILE, debug builds only).
+        let job_clock: Arc<dyn pikko_agent::standing::Clock> = match fake::FileClock::from_env() {
+            Some(c) => Arc::new(c),
+            None => Arc::new(pikko_agent::standing::SystemClock),
+        };
         let mut service = Service::new(executor, chooser, lock)
             .with_made_apps(made)
             .with_jobs(pikko_agent::standing::JobManager::open(
                 base.join("jobs.json"),
-                Arc::new(pikko_agent::standing::SystemClock),
+                job_clock.clone(),
+            ))
+            .with_repeats(pikko_agent::repeats::Repeats::open(
+                base.join("repeats.json"),
+                job_clock,
             ))
             .with_prefs_file(prefs_path)
             .with_cloud_log(CloudLog::load(&base.join("cloud-log.json")));
         service.files_home = Some(home_for_files);
         service = service.with_business(Arc::new(BusinessSetup::new(site_fetcher())));
         service.clock = clock;
+        service = service.with_connectors(Arc::new(Connectors::open(
+            &base,
+            Arc::new(MemoryStore::default()),
+            connector_tools,
+        )));
         if let Some(j) = journal {
             service = service.with_journal(j);
         }
@@ -543,6 +611,11 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
     }
     let device_only_path = data.join("device_only");
     chooser.set_device_only(args.device_only || load_device_only(&device_only_path));
+    let connectors = Arc::new(Connectors::open(
+        &data,
+        secret_store(),
+        registry.connector_tools(),
+    ));
     let executor = Executor::new(policy, registry, undo).with_app_undo(app_undo);
     executor.load_history(load_file_snapshots(&staging));
     let service = Service {
@@ -559,9 +632,16 @@ fn build_service(args: &Args, socket: &Path) -> std::io::Result<(Service, Option
         ),
         ..Service::new(executor, chooser, system_lock()).with_made_apps(made)
     }
+    // ~/.local/share/pikko/repeats.json: suggestions for repeated jobs, kept
+    // on this computer only.
+    .with_repeats(pikko_agent::repeats::Repeats::open(
+        data.join("repeats.json"),
+        Arc::new(pikko_agent::standing::SystemClock),
+    ))
     .with_prefs(prefs, Some(prefs_path))
     .with_never_show_file(config.join("never-show.toml"))
     .with_cloud_log(CloudLog::load(&data.join("cloud-log.json")))
+    .with_connectors(connectors)
     .with_business(Arc::new(BusinessSetup::new(Arc::new(HttpFetcher::new()))));
     let service = match journal {
         Some(j) => service.with_journal(j),
@@ -645,7 +725,9 @@ async fn serve_connection(service: Arc<Service>, in_flight: Arc<AtomicUsize>, st
         // The line a cloud key arrived in is wiped at once, and so is the
         // reader's buffer it passed through; the key itself is wiped when
         // the request is done with it.
-        if let Ok(Request::SetCloudKey { .. }) = request {
+        if let Ok(Request::SetCloudKey { .. } | Request::ConnectorAdd { token: Some(_), .. }) =
+            request
+        {
             wipe(std::mem::take(&mut line));
             wipe_buffered(&mut reader).await;
         }
@@ -956,8 +1038,14 @@ async fn main() -> std::process::ExitCode {
                 }
             }
             accepted = listener.accept() => {
-                if let Ok((stream, _)) = accepted {
-                    tokio::spawn(serve_connection(service.clone(), in_flight.clone(), stream));
+                match accepted {
+                    Ok((stream, _)) => {
+                        tokio::spawn(serve_connection(service.clone(), in_flight.clone(), stream));
+                    }
+                    // Out of open files or memory: the connection stays queued
+                    // and the next accept fails at once, so wait a moment
+                    // instead of using a whole CPU core until some close.
+                    Err(_) => tokio::time::sleep(ACCEPT_RETRY_AFTER).await,
                 }
             }
             _ = restart_check.tick() => {
@@ -1211,5 +1299,32 @@ mod tests {
             "{stdout}{}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn a_number_from_the_environment_is_checked_before_it_is_used() {
+        let cap = pikko_agent::prefs::parse_cap;
+        for (raw, want) in [
+            (None, 5.0),
+            (Some(""), 5.0),
+            (Some("20"), 20.0),
+            (Some("0"), 0.0),
+            (Some("abc"), 5.0),
+            (Some("nan"), 5.0),
+            (Some("inf"), 5.0),
+            (Some("-1"), 5.0),
+            (Some("1001"), 5.0),
+            (Some("1e9"), 5.0),
+        ] {
+            let (got, note) =
+                super::checked_number("PIKKO_MONTHLY_CAP_USD", raw, cap, 5.0, "a number");
+            assert_eq!(got, want, "{raw:?}");
+            let refused = matches!(raw, Some(t) if !t.is_empty() && cap(t).is_none());
+            assert_eq!(note.is_some(), refused, "{raw:?}");
+        }
+        let price = pikko_agent::prefs::parse_fallback_price;
+        let (got, note) = super::checked_number("P", Some("-1"), price, 0.5, "x");
+        assert_eq!(got, 0.5);
+        assert!(note.unwrap().starts_with("P must be x"));
     }
 }

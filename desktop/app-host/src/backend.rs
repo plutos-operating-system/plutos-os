@@ -15,7 +15,7 @@ use pikko_shell_core::agent::AgentClient;
 use pikko_web_host::scheme::{Dynamic, Ranged};
 
 use crate::apps::calculator::Calculator;
-use crate::apps::clock::ClockApp;
+use crate::apps::contacts::ContactsApp;
 use crate::apps::convert::Convert;
 use crate::apps::docs::DocsApp;
 use crate::apps::editor::TextEditor;
@@ -176,14 +176,6 @@ pub trait AppBackend {
         None
     }
 
-    /// The tabs in the top of the app's window, which then is the window's
-    /// own (`crate::top`; `Some(&[])`: one without tabs). `None`, as for most
-    /// apps: the compositor draws its bar. An app that answers here also needs
-    /// its icon in `top.rs` and a rule in `desktop/session/data/labwc/rc.xml`.
-    fn top_tabs(&self) -> Option<&'static [&'static str]> {
-        None
-    }
-
     /// The application runs now, for a backend that opens windows itself.
     fn started(&self, _app: &gtk4::Application, _env: &Rc<AppEnv>) {}
 
@@ -207,6 +199,12 @@ pub trait AppBackend {
     /// still under way brings nothing back. `keep_draft`: nobody was asked
     /// about its unsaved text, so that is kept for a later run.
     fn forget(&self, _session: u32, _keep_draft: bool) {}
+
+    /// The app was started again, with these files, while `window` is open: whether
+    /// that one takes them. Files without a taker open a window of their own.
+    fn takes(&self, _targets: &[TokenTarget], _window: &WindowHandle) -> bool {
+        false
+    }
 
     /// The window is closing (`closing_last`: it is the last one) or the app
     /// is being hidden (`false`): keep what the person has typed.
@@ -242,7 +240,10 @@ pub fn backend_for(app: AppId, made: Option<&str>) -> Rc<dyn AppBackend> {
             None => Rc::new(NoCalls(None)) as Rc<dyn AppBackend>,
         },
         AppId::Calculator => Rc::new(Calculator::new()),
-        AppId::Clock => Rc::new(ClockApp::new()),
+        AppId::Contacts => match ContactsApp::new() {
+            Ok(c) => Rc::new(c) as Rc<dyn AppBackend>,
+            Err(e) => Rc::new(NoCalls::because(e)) as Rc<dyn AppBackend>,
+        },
         AppId::Notes => match Notes::new() {
             Ok(n) => Rc::<Notes>::new(n) as Rc<dyn AppBackend>,
             Err(e) => Rc::<NoCalls>::new(NoCalls::because(e)) as Rc<dyn AppBackend>,

@@ -44,6 +44,16 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn write_atomic_as(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    write_unsynced_as(path, bytes, mode)?;
+    sync_dir(path.parent().unwrap_or(Path::new(".")))
+}
+
+/// [`write_atomic`] for many files in one folder, which the caller syncs after the last.
+pub(crate) fn write_unsynced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_unsynced_as(path, bytes, 0o666)
+}
+
+fn write_unsynced_as(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::other("no parent folder"))?;
@@ -66,9 +76,8 @@ fn write_atomic_as(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     })();
     if res.is_err() {
         let _ = fs::remove_file(&tmp);
-        return res;
     }
-    sync_dir(dir)
+    res
 }
 
 pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {

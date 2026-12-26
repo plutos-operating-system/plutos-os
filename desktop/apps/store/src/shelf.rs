@@ -17,6 +17,10 @@ const MAX_CARDS: usize = 12;
 /// The pictures at the top of a list.
 const LIST_CARDS: usize = 3;
 const MAX_LISTED: usize = 60;
+const MAX_CHART: usize = 10;
+const MAX_EVENTS: usize = 24;
+const MAX_NEWS: usize = 3;
+const MAX_COLLECTIONS: usize = 6;
 const MAX_UPDATES: usize = 200;
 
 pub const OLD_LINE: &str = "The store can't be reached right now. Showing the last list.";
@@ -39,6 +43,13 @@ fn entry(v: &Value) -> Option<AppEntry> {
     let e: AppEntry = serde_json::from_value(v.clone()).ok()?;
     AppRef::parse(e.app.source, &e.app.id).ok()?;
     Some(e)
+}
+
+/// Stars as the page shows them: from 1 to 5, and by somebody.
+fn stars(v: &Value) -> Option<Value> {
+    let average = v["average"].as_f64().filter(|a| (1.0..=5.0).contains(a))?;
+    let count = v["count"].as_u64().filter(|n| *n > 0)?;
+    Some(json!({"average": average, "count": count}))
 }
 
 fn blocks(list: &[Block], max: usize) -> Vec<Value> {
@@ -74,6 +85,45 @@ impl StoreModule {
             .collect()
     }
 
+    /// A new version, in its maker's own words, with a picture if there is one.
+    fn event(&self, v: &Value) -> Option<Value> {
+        let mut row = self.card(v)?;
+        let line = tidy(v["line"].as_str()?, 300);
+        if line.is_empty() {
+            return None;
+        }
+        let notes: Vec<Block> = serde_json::from_value(v["notes"].clone()).ok()?;
+        row["version"] = json!(tidy(v["version"].as_str()?, 60));
+        row["date_unix"] = json!(v["date_unix"].as_i64()?);
+        row["week"] = json!(v["week"] == true);
+        row["line"] = json!(line);
+        row["notes"] = json!(blocks(&notes, NOTE_BLOCKS_MAX));
+        Some(row)
+    }
+
+    fn event_list(&self, v: &Value, max: usize) -> Vec<Value> {
+        let list = v.as_array().into_iter().flatten();
+        list.filter_map(|e| self.event(e)).take(max).collect()
+    }
+
+    pub(crate) async fn events(&self) -> Result<Value, String> {
+        let out = self.helper.run(&["events"], SHELF_TIMEOUT).await?;
+        let v = answer(&out, NO_LIST)?;
+        let ours = v["collections"].as_array().into_iter().flatten();
+        let ours = ours.filter_map(|c| {
+            let title = tidy(c["title"].as_str()?, 100);
+            let apps = self.entries(&c["apps"], MAX_CARDS);
+            let line = tidy(c["line"].as_str().unwrap_or(""), 200);
+            let real = !title.is_empty() && !apps.is_empty();
+            real.then(|| json!({"title": title, "line": line, "apps": apps}))
+        });
+        Ok(json!({
+            "old_line": (v["old"] == true).then_some(OLD_LINE),
+            "events": self.event_list(&v["events"], MAX_EVENTS),
+            "collections": ours.take(MAX_COLLECTIONS).collect::<Vec<_>>(),
+        }))
+    }
+
     pub(crate) async fn today(&self) -> Result<Value, String> {
         let out = self.helper.run(&["today"], SHELF_TIMEOUT).await?;
         let v = answer(&out, NO_LIST)?;
@@ -85,6 +135,7 @@ impl StoreModule {
         reply["old_line"] = json!(old.then_some(OLD_LINE));
         reply["app_of_the_day"] = json!(self.card(&v["app_of_the_day"]));
         reply["picks"] = json!(picks);
+        reply["news"] = json!(self.event_list(&v["news"], MAX_NEWS));
         reply["featured"] = json!(self.entries(&v["featured"], MAX_CARDS));
         Ok(reply)
     }
@@ -106,6 +157,7 @@ impl StoreModule {
         Ok(json!({
             "category": word,
             "cards": cards,
+            "news": self.event_list(&v["news"], MAX_NEWS),
             "old_line": old.then_some(OLD_LINE),
             "apps": self.entries(&v["apps"], MAX_LISTED),
         }))
@@ -154,6 +206,47 @@ impl StoreModule {
         let out = self.helper.run(&["picked"], SHELF_TIMEOUT).await?;
         let v = answer(&out, NO_LIST)?;
         Ok(json!({ "apps": self.entries(&v, MAX_CARDS) }))
+    }
+
+    /// `rated` is null when no ratings could be had.
+    pub(crate) async fn charts(&self, kind: &str) -> Result<Value, String> {
+        if !["games", "apps"].contains(&kind) {
+            return Err(NO_CATEGORY.into());
+        }
+        let out = self.helper.run(&["charts", kind], SHELF_TIMEOUT).await?;
+        let v = answer(&out, NO_LIST)?;
+        let rows = |list: &Value, add: &dyn Fn(&Value, &mut Value) -> Option<()>| {
+            let list = list.as_array().into_iter().flatten();
+            list.filter_map(|r| {
+                let mut row = self.entry_json(&entry(&r["entry"])?);
+                add(r, &mut row)?;
+                Some(row)
+            })
+            .take(MAX_CHART)
+            .collect::<Vec<_>>()
+        };
+        let installed = rows(&v["installed"], &|r, row| {
+            row["installs"] = json!(r["installs"].as_u64()?);
+            Some(())
+        });
+        let rated = v["rated"].is_array().then(|| {
+            rows(&v["rated"], &|r, row| {
+                row["rating"] = stars(&r["rating"])?;
+                Some(())
+            })
+        });
+        Ok(json!({
+            "old_line": (v["old"] == true).then_some(OLD_LINE),
+            "installed": installed,
+            "rated": rated,
+        }))
+    }
+
+    pub(crate) async fn rating(&self, app: &AppRef) -> Result<Value, String> {
+        let args = ["rating", source_word(app.source), &app.id];
+        let out = self.helper.run(&args, SHELF_TIMEOUT).await?;
+        let v = answer(&out, NO_LIST)?;
+        Ok(json!({ "rating": stars(&v) }))
     }
 
     pub(crate) async fn updates(&self) -> Result<Value, String> {
@@ -364,6 +457,113 @@ mod tests {
         let src = cards[0]["picture"]["src"].as_str().unwrap();
         assert!(src.starts_with("pikko://app/store/picture/"));
         assert!(!v.to_string().contains(r.dir.to_str().unwrap()));
+    }
+
+    #[test]
+    fn charts_and_stars_are_numbers_that_can_be_true() {
+        let r = Rig::new();
+        let installed = |id: &str, n: Value| json!({"entry": app(id), "installs": n});
+        let rated = |id: &str, a: Value, n: Value| json!({"entry": app(id), "rating": {"average": a, "count": n}});
+        r.answers(
+            "charts",
+            &[json!({"ok": {
+                "old": true,
+                "installed": [
+                    installed("org.example.One", json!(950)),
+                    installed("org.example.Two", json!(-1)),
+                    installed("../../etc", json!(9)),
+                ],
+                "rated": [
+                    rated("org.example.One", json!(4.5), json!(61)),
+                    rated("org.example.Two", json!(5.1), json!(61)),
+                    rated("org.example.Three", json!(4.5), json!(0)),
+                ],
+            }})],
+        );
+        let v = wait(r.store.charts("games")).unwrap();
+        assert_eq!(v["old_line"], OLD_LINE);
+        assert_eq!(v["installed"].as_array().unwrap().len(), 1);
+        assert_eq!(v["installed"][0]["installs"], 950);
+        assert_eq!(v["rated"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            v["rated"][0]["rating"],
+            json!({"average": 4.5, "count": 61})
+        );
+        assert_eq!(wait(r.store.charts("--x")).unwrap_err(), NO_CATEGORY);
+        r.answers(
+            "charts",
+            &[json!({"ok": {"old": false, "installed": [], "rated": null}})],
+        );
+        let v = wait(r.store.charts("apps")).unwrap();
+        assert_eq!(v["rated"], Value::Null, "not had is not none");
+        assert_eq!(r.asked(), "charts games\ncharts apps\n");
+
+        let one = AppRef::parse(pikko_appsrc::Source::Flatpak, "org.example.One").unwrap();
+        for (said, shown) in [
+            (
+                json!({"average": 4.5, "count": 61}),
+                json!({"average": 4.5, "count": 61}),
+            ),
+            (Value::Null, Value::Null),
+            (json!({"average": "5", "count": 61}), Value::Null),
+        ] {
+            r.answers("rating", &[json!({ "ok": said })]);
+            assert_eq!(wait(r.store.rating(&one)).unwrap()["rating"], shown);
+        }
+    }
+
+    #[test]
+    fn events_are_plain_text_and_whole() {
+        let r = Rig::new();
+        let good = r.png("good", 800);
+        let long = vec![json!({"kind": "item", "text": "x".repeat(5000)}); 50];
+        let event = |id: &str| {
+            json!({
+                "entry": app(id), "version": "2.1", "date_unix": 1_766_016_000, "week": true,
+                "line": "<b>Faster</b>\u{202E} now", "notes": long,
+                "picture": {"file": good, "caption": "", "width": 800, "height": 800},
+            })
+        };
+        let without = |key: &str| {
+            let mut e = event("org.example.Bad");
+            e[key] = Value::Null;
+            e
+        };
+        let events = [
+            event("org.example.One"),
+            event("../../etc"),
+            without("date_unix"),
+            without("line"),
+            without("notes"),
+            without("picture"),
+        ];
+        let ours = json!([
+            {"title": "Quiet games", "line": "", "apps": [app("org.example.One")]},
+            {"title": "Nothing in it", "line": "", "apps": []},
+        ]);
+        r.answers(
+            "events",
+            &[json!({"ok": {"old": true, "events": events, "collections": ours}})],
+        );
+        let v = wait(r.store.events()).unwrap();
+        assert_eq!(v["old_line"], OLD_LINE);
+        let shown = v["events"].as_array().unwrap();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0]["line"], "<b>Faster</b> now");
+        let notes = shown[0]["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), NOTE_BLOCKS_MAX);
+        assert!(notes[0]["text"].as_str().unwrap().chars().count() <= 1000);
+        let src = shown[0]["picture"]["src"].as_str().unwrap();
+        assert!(src.starts_with("pikko://app/store/picture/"));
+        assert_eq!(shown[1]["picture"], Value::Null, "still an event");
+        assert_eq!(v["collections"].as_array().unwrap().len(), 1);
+        assert!(!v.to_string().contains(r.dir.to_str().unwrap()));
+        assert_eq!(r.asked(), "events\n", "nothing about what is installed");
+        r.answers(
+            "events",
+            &[json!({"error": {"kind": "offline", "message": "You're offline."}})],
+        );
+        assert_eq!(wait(r.store.events()).unwrap_err(), "You're offline.");
     }
 
     #[test]

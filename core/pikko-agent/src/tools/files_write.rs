@@ -133,6 +133,21 @@ impl Grant {
         self.sign_in.iter().any(|x| real.starts_with(x))
     }
 
+    /// True when a folder at `real` would hold one of those places, as
+    /// `~/.config/systemd` holds `~/.config/systemd/user`.
+    pub fn holds_sign_in(&self, real: &Path) -> bool {
+        self.sign_in
+            .iter()
+            .any(|x| x.starts_with(real) && x.as_path() != real)
+    }
+
+    /// True when a change to the file or folder at `real` changes what runs
+    /// at sign-in: it is in one of those places, or it is a folder that holds
+    /// one.
+    pub fn changes_sign_in(&self, real: &Path, is_folder: bool) -> bool {
+        self.runs_at_sign_in(real) || (is_folder && self.holds_sign_in(real))
+    }
+
     /// `real` as the person knows it: `~/` for the home folder.
     pub fn shown(&self, real: &Path) -> String {
         match real.strip_prefix(&self.home) {
@@ -302,6 +317,13 @@ fn names(paths: &[PathBuf]) -> Vec<String> {
         .filter_map(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .collect()
+}
+
+/// True for a real folder (not a link to one).
+fn is_folder(p: &Path) -> bool {
+    std::fs::symlink_metadata(p)
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
 }
 
 /// The first lines of a new file's text, for the question.
@@ -593,7 +615,9 @@ impl FilesMove {
 impl FilesMove {
     fn touches_sign_in(&self, i: &MoveItem) -> bool {
         let name = i.from.file_name().unwrap_or_default();
-        self.grant.runs_at_sign_in(&i.from) || self.grant.runs_at_sign_in(&i.to_folder.join(name))
+        let folder = is_folder(&i.from);
+        self.grant.changes_sign_in(&i.from, folder)
+            || self.grant.changes_sign_in(&i.to_folder.join(name), folder)
     }
 }
 
@@ -625,8 +649,13 @@ impl Tool for FilesMove {
     fn grant_paths(&self, args: &Value) -> Option<Vec<String>> {
         let mut v = Vec::new();
         for m in args.get("moves")?.as_array()? {
-            v.push(m.get("from")?.as_str()?.to_string());
-            v.push(m.get("to_folder")?.as_str()?.to_string());
+            let from = m.get("from")?.as_str()?;
+            let to = m.get("to_folder")?.as_str()?;
+            v.push(from.to_string());
+            v.push(to.to_string());
+            if let Some(name) = Path::new(from).file_name() {
+                v.push(Path::new(to).join(name).to_string_lossy().into_owned());
+            }
         }
         Some(v)
     }
@@ -811,8 +840,11 @@ impl FilesRename {
     }
 
     fn touches_sign_in(&self, file: &Path, new_name: &str) -> bool {
-        self.grant.runs_at_sign_in(file)
-            || self.grant.runs_at_sign_in(&file.with_file_name(new_name))
+        let folder = is_folder(file);
+        self.grant.changes_sign_in(file, folder)
+            || self
+                .grant
+                .changes_sign_in(&file.with_file_name(new_name), folder)
     }
 }
 
@@ -960,7 +992,10 @@ impl Tool for FilesTrash {
         if n > 10 {
             details.push(format!("and {} more", n - 10));
         }
-        if paths.iter().any(|p| self.grant.runs_at_sign_in(p)) {
+        if paths
+            .iter()
+            .any(|p| self.grant.changes_sign_in(p, is_folder(p)))
+        {
             details.insert(0, SIGN_IN_NOTE.to_string());
         }
         Ok(ActionPlan {

@@ -11,11 +11,15 @@
 //! picked                          popular apps like the ones installed
 //! today                           what to show first: picks and featured apps
 //! category <word>                 one of Flathub's main categories, or `popular`
+//! charts games|apps               the most installed and the highest rated
+//! events                          new versions of popular apps, with their notes
+//! rating <source> <id>            an app's stars, or null
 //! details | pictures <source> <id>
 //! ```
 //! Anything else is a usage error: exit 2 and nothing on stdout. An id is parsed by
 //! `AppRef::parse` before any backend is touched. Exit 0 ok, 1 error, 2 usage.
 
+use crate::events::collections;
 use crate::shelf::Shelf;
 use pikko_appsrc::details::is_list;
 use pikko_appsrc::{
@@ -46,6 +50,9 @@ enum Cmd {
     Picked,
     Today,
     Category(String),
+    Charts { games: bool },
+    Events,
+    Rating(AppRef),
     Details(AppRef),
     Pictures(AppRef),
 }
@@ -76,7 +83,8 @@ fn parse(args: &[String]) -> Option<Cmd> {
             search_cmd(q, n)
         }
         [
-            verb @ ("plan" | "install" | "uninstall" | "details" | "pictures" | "plan-update"),
+            verb @ ("plan" | "install" | "uninstall" | "details" | "pictures" | "rating"
+            | "plan-update"),
             s,
             id,
         ] => {
@@ -86,6 +94,7 @@ fn parse(args: &[String]) -> Option<Cmd> {
                 "install" => Cmd::Install(app),
                 "details" => Cmd::Details(app),
                 "pictures" => Cmd::Pictures(app),
+                "rating" => Cmd::Rating(app),
                 "plan-update" => Cmd::PlanUpdate(app),
                 _ => Cmd::Uninstall(app),
             })
@@ -98,6 +107,9 @@ fn parse(args: &[String]) -> Option<Cmd> {
         ["updates"] => Some(Cmd::Updates),
         ["picked"] => Some(Cmd::Picked),
         ["today"] => Some(Cmd::Today),
+        ["events"] => Some(Cmd::Events),
+        ["charts", "games"] => Some(Cmd::Charts { games: true }),
+        ["charts", "apps"] => Some(Cmd::Charts { games: false }),
         ["category", w] if is_list(w) => Some(Cmd::Category(w.to_string())),
         _ => None,
     }
@@ -300,6 +312,9 @@ pub fn run(
             emit_result(out, shown)
         }
         Cmd::Category(word) => emit_result(out, shelf.category(backends, &word)),
+        Cmd::Charts { games } => emit_result(out, shelf.charts(backends, games)),
+        Cmd::Events => emit_result(out, shelf.events(backends, &collections())),
+        Cmd::Rating(app) => emit_result(out, shelf.rating(&app)),
         Cmd::Details(app) => emit_result(out, shelf.details(backends, &app)),
         Cmd::Pictures(app) => emit_result(out, shelf.pictures(backends, &app)),
         Cmd::Installed => {
