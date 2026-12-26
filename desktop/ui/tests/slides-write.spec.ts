@@ -382,12 +382,18 @@ test("text that doesn't fit stays in sight, with a line where the slide ends", a
   }
   await expect(says).toBeVisible();
   expect(await ratio()).toBeGreaterThan(0.6);
+  // The line is on this slide alone, not on the small ones or in the show.
+  const lines = () =>
+    deck(page).locator(".slide-frame").evaluateAll((all) => all.filter((e) => getComputedStyle(e, "::after").content !== "none").map((e) => e.closest(".slide-edit") !== null));
+  expect(await lines()).toEqual([true]);
   // What is typed is on the slide, not cut off.
   const inside = await box(page, "Text").locator("li").last().evaluate((li) => li.getBoundingClientRect().bottom <= li.closest(".slide")!.getBoundingClientRect().bottom);
   expect(inside).toBe(true);
   await expect(box(page, "Text").locator("li").last()).toBeInViewport();
   // The show is as it was: 16 to 9, the rest cut off.
   await inBar(page, "Present").click();
+  await showing(page);
+  expect(await lines()).toEqual([]);
   const show = deck(page).getByTestId("slideshow").locator(".slide");
   expect(await show.evaluate((e) => (e as HTMLElement).offsetHeight / (e as HTMLElement).offsetWidth)).toBeCloseTo(9 / 16, 2);
   await expect(show).toHaveCSS("overflow", "hidden");

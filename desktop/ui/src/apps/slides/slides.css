@@ -235,7 +235,7 @@
   overflow: visible;
 }
 /* Where the slide ends: 9/16 of its width. */
-.slide-frame:not([data-fit="fits"])::after {
+.slide-edit .slide-frame:not([data-fit="fits"])::after {
   content: "";
   position: absolute;
   inset-inline: 0;
