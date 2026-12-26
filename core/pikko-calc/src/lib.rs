@@ -323,7 +323,12 @@ fn general(n: f64) -> String {
 }
 
 fn fixed2(abs: f64) -> String {
-    format!("{:.2}", (abs * 100.0).round() / 100.0)
+    // 1.005 * 100 is 100.49999999999999 in binary, so rounding it directly gives
+    // 1.00. Cut the float noise at 12 decimals first, so halves round up as ROUND does.
+    let cents: f64 = format!("{:.12}", abs * 100.0)
+        .parse()
+        .unwrap_or(abs * 100.0);
+    format!("{:.2}", cents.round() / 100.0)
 }
 
 fn group(int_part: &str, lakh: bool) -> String {
