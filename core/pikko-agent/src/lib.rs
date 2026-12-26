@@ -3,6 +3,7 @@ pub mod asker;
 pub mod business;
 pub mod clock;
 pub mod computer;
+pub mod connectors;
 pub mod editors;
 pub mod events;
 pub mod executor;

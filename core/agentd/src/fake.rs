@@ -82,10 +82,45 @@ pub struct FakeCloud;
 
 #[async_trait]
 impl ChatClient for FakeCloud {
-    async fn chat(&self, messages: &[Msg], _tools: &[Value]) -> Result<Reply, ModelError> {
+    async fn chat(&self, messages: &[Msg], tools: &[Value]) -> Result<Reply, ModelError> {
+        if let Some(calls) = scripted_ask_calls(messages, tools) {
+            return Ok(calls);
+        }
         Ok(canned_suggestion(messages)
             .unwrap_or_else(|| Reply::Text("(pretend cloud reply)".into())))
     }
+}
+
+/// Debug builds only: a request that starts with `#script` is answered (by the
+/// pretend model on this device and the pretend cloud alike) with
+/// the tool calls in the JSON file `PIKKO_TEST_ASK_SCRIPT` names (as for
+/// [`scripted_job_calls`]), but only those of the tools the request was
+/// offered; with none left it answers in words. So a test sees what a model
+/// could and couldn't make run.
+fn scripted_ask_calls(messages: &[Msg], tools: &[Value]) -> Option<Reply> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let path = std::env::var_os("PIKKO_TEST_ASK_SCRIPT")?;
+    let last = messages.last()?;
+    if last.role != "user" || !last.content.trim_start().starts_with("#script") {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    let calls: Vec<pikko_agent::tool::ToolCall> = serde_json::from_str(&text).ok()?;
+    let offered = |tool: &str| {
+        let wire = pikko_agent::tool::wire_name(tool);
+        tools
+            .iter()
+            .any(|t| t["function"]["name"].as_str() == Some(wire.as_str()))
+    };
+    let calls: Vec<_> = calls.into_iter().filter(|c| offered(&c.tool)).collect();
+    if calls.is_empty() {
+        return Some(Reply::Text(
+            "(pretend model: that tool wasn't offered)".into(),
+        ));
+    }
+    Some(Reply::ToolCalls(calls))
 }
 
 /// A pretend model on this device: it only knows the canned suggestion, and
@@ -94,8 +129,11 @@ pub struct FakeLocal;
 
 #[async_trait]
 impl ChatClient for FakeLocal {
-    async fn chat(&self, messages: &[Msg], _tools: &[Value]) -> Result<Reply, ModelError> {
+    async fn chat(&self, messages: &[Msg], tools: &[Value]) -> Result<Reply, ModelError> {
         if let Some(calls) = scripted_job_calls(messages) {
+            return Ok(calls);
+        }
+        if let Some(calls) = scripted_ask_calls(messages, tools) {
             return Ok(calls);
         }
         canned_suggestion(messages).ok_or(ModelError::Unreachable)

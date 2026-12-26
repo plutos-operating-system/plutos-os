@@ -294,6 +294,12 @@ pub fn is_phone_request(r: &Request) -> bool {
         | Request::OfferAnswer { .. }
         | Request::Repeats
         | Request::RepeatsSet { .. }
-        | Request::RepeatsClear => false,
+        | Request::RepeatsClear
+        // Connectors (and their tokens) are added and removed at the computer.
+        | Request::ConnectorList
+        | Request::ConnectorAdd { .. }
+        | Request::ConnectorRemove { .. }
+        | Request::ConnectorAllowChanges { .. }
+        | Request::ConnectorRefresh { .. } => false,
     }
 }
