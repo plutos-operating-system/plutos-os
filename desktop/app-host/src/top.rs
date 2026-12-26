@@ -33,19 +33,12 @@ use gtk4::accessible::{Property, State};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{cairo, gdk, gio, glib, gsk};
-use pikko_app_bridge::AppId;
 use serde_json::json;
 
 use crate::window::WindowHandle;
 
 /// What a page hears when it marks a tab its window hasn't got.
 const NO_SUCH_TAB: &str = "This window has no such tab.";
-
-/// The apps that draw their own top, each with its icon as the dock has it.
-const ICONS: &[(AppId, &[u8])] = &[(
-    AppId::Clock,
-    include_bytes!("../../ui/src/lib/appicons/org.pikkoos.Clock.svg"),
-)];
 
 // The design canvas, in px. Text is in points in the styles below, and grows
 // with the text size setting; the row and its tabs grow with it.
@@ -602,11 +595,12 @@ pub struct Top {
 }
 
 impl Top {
-    /// Gives `window`, not shown yet, a top with `app`'s icon, `name` and
-    /// `tabs`. `page` hears which tab is chosen.
+    /// Gives `window`, not shown yet, a top with the app's `icon` (its
+    /// `icon.svg`, as the dock has it), `name` and `tabs`. `page` hears which
+    /// tab is chosen.
     pub fn new(
         window: &gtk4::ApplicationWindow,
-        app: AppId,
+        icon: &'static [u8],
         name: &str,
         tabs: &'static [&'static str],
         page: WindowHandle,
@@ -620,14 +614,12 @@ impl Top {
         unseen.set_visible(false);
         window.set_titlebar(Some(&unseen));
 
+        let svg = gtk4::Svg::from_bytes(&glib::Bytes::from_static(icon));
         let icon = gtk4::Image::builder()
             .pixel_size(ICON)
             .accessible_role(gtk4::AccessibleRole::Presentation)
             .build();
-        if let Some((_, svg)) = ICONS.iter().find(|(a, _)| *a == app) {
-            let svg = gtk4::Svg::from_bytes(&glib::Bytes::from_static(svg));
-            icon.set_paintable(Some(&svg));
-        }
+        icon.set_paintable(Some(&svg));
 
         let on_tab = Rc::new(move |tab: u8| page.emit_tagged(&tab.to_string(), &tab_event(tab)));
         let strip = gtk4::Box::builder()
@@ -975,13 +967,19 @@ mod tests {
             ))
         };
         let every = rule("org.pikkoos.*", "yes").expect("the rule for every app");
-        for (app, _) in ICONS {
-            let own = rule(app.app_id(), "no");
-            assert!(own.is_some_and(|at| at > every), "{}", app.app_id());
+        // The apps that draw their own top: their manifests say top_tabs.
+        let own_tops: Vec<_> = pikko_apps_registry::APPS
+            .iter()
+            .filter(|e| e.top_icon.is_some())
+            .collect();
+        assert!(own_tops.iter().any(|e| e.id == "org.pikkoos.Clock"));
+        for entry in &own_tops {
+            let own = rule(entry.id, "no");
+            assert!(own.is_some_and(|at| at > every), "{}", entry.id);
         }
         assert_eq!(
             rc.matches(r#"serverDecoration="no""#).count(),
-            ICONS.len(),
+            own_tops.len(),
             "a window without any top"
         );
     }
