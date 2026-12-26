@@ -858,6 +858,13 @@ pub enum AppCall {
     /// `{ token, name, kind }` (`kind` is `doc`, `sheet`, `slides` or null for
     /// a file Office doesn't open), or `{ cancelled: true }`.
     OfficePickOpen,
+    /// Office Home: the small picture of a recent file (a token `OfficeRecent`
+    /// gave), as shapes and never as text. The reply is
+    /// `{ state: "shown", picture }`, or `{ state: "none", why }` with `why`
+    /// `big`, `gone`, `locked` or `broken` (see `pikko_office::preview`).
+    OfficePreview {
+        token: String,
+    },
     /// Office: how many tabs have unsaved changes. While it is above 0 the
     /// host asks the page before it closes the window (the `close_requested`
     /// event) instead of closing it.
@@ -2400,6 +2407,7 @@ impl AppCall {
             | AppCall::SlidesEndPresent => AppNs::Slides,
             AppCall::OfficeRecent
             | AppCall::OfficePickOpen
+            | AppCall::OfficePreview { .. }
             | AppCall::OfficeDirty { .. }
             | AppCall::OfficeTabClosed { .. } => AppNs::Office,
             AppCall::PhotosGroups { .. }
