@@ -302,6 +302,11 @@ fn wait_for(watch: &mut Watch, browser: &mut Fd, socket: &Path) -> io::Result<Wa
         // The watch first, then the look: nothing made in between is missed.
         watch.watch(&nearest_dir(socket))?;
         if is_socket(socket) {
+            // What the watch saw until now (the socket being made, its
+            // folder's mode set) is in this look: left queued, it would cut
+            // short the wait after a connection that comes to nothing, and
+            // the host would knock again at once.
+            watch.drain();
             return Ok(Waited::Ready);
         }
         let ready = wait_readable(&[watch.fd.as_raw_fd(), browser.raw()], -1)?;
