@@ -31,6 +31,7 @@ const BUILTIN_NAMES: Readonly<Record<string, string>> = {
   Calendar: "org.pikkoos.Calendar",
   Camera: "org.pikkoos.Camera",
   Clock: "org.pikkoos.Clock",
+  Contacts: "org.pikkoos.Contacts",
   Files: "org.pikkoos.Files",
   Music: "org.pikkoos.Music",
   Notes: "org.pikkoos.Notes",

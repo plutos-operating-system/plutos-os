@@ -599,3 +599,38 @@ async fn undo_says_one_item_not_one_items() {
     let err = exec.undo_last().await.unwrap_err().to_string();
     assert!(err.contains("put back 1 of 1 item:"), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn one_stuck_batch_does_not_keep_the_others_on_the_disk() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env();
+    write(&e.staging.join("cleanup/stuck/dir/file"), b"s");
+    write(&e.staging.join("cleanup/zz-old/0"), b"o");
+    write(&e.staging.join("cleanup/new/0"), b"n");
+    age_dir(&e.staging.join("cleanup/stuck"), 30);
+    age_dir(&e.staging.join("cleanup/zz-old"), 30);
+    age_dir(&e.staging.join("cleanup/new"), 2);
+    // A read-only folder inside the batch, so its file can't be unlinked.
+    let locked = e.staging.join("cleanup/stuck/dir");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let restore = || fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if fs::write(locked.join("probe"), b"x").is_ok() {
+        restore();
+        eprintln!("skipped: permissions don't apply here (running as root?)");
+        return;
+    }
+
+    let result = purge_staging(&e.staging, Duration::from_secs(7 * 86_400));
+    restore();
+
+    assert!(result.is_err(), "the failure is still reported");
+    assert!(
+        !e.staging.join("cleanup/zz-old").exists(),
+        "the other old batch is gone"
+    );
+    assert!(
+        e.staging.join("cleanup/new/0").exists(),
+        "a new batch stays"
+    );
+}

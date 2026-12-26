@@ -9,6 +9,7 @@ use crate::calendar::{
     MAX_CALENDAR_REMINDERS, MAX_CALENDAR_TITLE, MAX_CALENDAR_ZONE,
 };
 use crate::call::{AppCall, AppEnvelope, AppId, AppNs, allowed};
+use crate::contacts::MAX_CONTACTS_QUERY;
 use pap_page::{MAX_PAP_MESSAGE_BYTES, PageError, PapPageFrame, same_shape};
 use pikko_bridge::MAX_MESSAGE_BYTES;
 
@@ -168,6 +169,7 @@ fn decode_as(
         _ => {}
     }
     check_calc(&env.body)?;
+    check_contacts(&env.body)?;
     check_files(&env.body)?;
     check_store(&env.body)?;
     check_docs(&env.body)?;
@@ -626,6 +628,15 @@ fn check_files(call: &AppCall) -> Result<(), AppError> {
             if too_long(token) =>
         {
             bad("token too long")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_contacts(call: &AppCall) -> Result<(), AppError> {
+    match call {
+        AppCall::ContactsList { query } if query.chars().count() > MAX_CONTACTS_QUERY => {
+            Err(AppError::Malformed("search too long".into()))
         }
         _ => Ok(()),
     }
