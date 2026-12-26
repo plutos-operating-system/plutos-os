@@ -8,7 +8,6 @@ import { startApp } from "@plutos/app";
 import type { AppCall } from "../../gen/apps/AppCall";
 import type { VideoEvent } from "../../gen/apps/VideoEvent";
 import type { VideoView } from "../../gen/apps/VideoView";
-import { followContrast } from "../../lib/a11y";
 import { clock } from "../music/types";
 import "./video.css";
 
@@ -582,11 +581,5 @@ function Video() {
     </main>
   );
 }
-
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: string; data?: { high?: boolean } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 
 startApp(() => <Video />, { look: "light" });
