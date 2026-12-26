@@ -122,6 +122,24 @@ fn rupee_lakh_grouping() {
 }
 
 #[test]
+fn percent_keeps_sign_for_small_negatives() {
+    let e = Engine::new(
+        &wb(&[
+            (0, 0, "-0.004"),
+            (0, 1, "-0.001"),
+            (0, 2, "-0.00004"),
+            (0, 3, "0.004"),
+        ]),
+        TODAY,
+    );
+    assert_eq!(e.shown(0, 0, 0, NumFmt::Percent), "-0.40%");
+    assert_eq!(e.shown(0, 0, 1, NumFmt::Percent), "-0.10%");
+    // -0.004% is below the two decimals shown, so the sign goes with it.
+    assert_eq!(e.shown(0, 0, 2, NumFmt::Percent), "0.00%");
+    assert_eq!(e.shown(0, 0, 3, NumFmt::Percent), "0.40%");
+}
+
+#[test]
 fn division_by_zero_is_error_value() {
     let e = Engine::new(&wb(&[(0, 0, "=1/0"), (0, 1, "=A1+1")]), TODAY);
     assert_eq!(e.value(0, 0, 0), Value::Error("#DIV/0!"));
