@@ -628,6 +628,7 @@ fn fake_local_groups_answer_window_grouping_and_list_local_model() {
             "phone_events",
             "file_results",
             "standing_jobs",
+            "repeat_offers",
             "local_model",
             "show_me",
             "connectors"

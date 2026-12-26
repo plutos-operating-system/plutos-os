@@ -43,9 +43,10 @@ pub use access::AccessReply;
 pub use accounts::{AccountView, AccountsListReply, PasswordChangeReply};
 pub use ai::{
     AiAppChoice, AiCloudLogItem, AiConnector, AiConnectorKind, AiConnectorTool, AiConnectorsReply,
-    AiEvent, AiFormality, AiKeyReply, AiNeverShowReply, AiNotesCloud, AiOverviewReply, AiPapApp,
-    AiPapReply, AiPapSite, AiPapSwitches, AiPrefChoice, AiPrefsView, AiPrivacyReply, AiSpendView,
-    AiStatusView, AiTier, AiTierChoice, AiTierView, AiTone,
+    AiEvent, AiFeed, AiFormality, AiKeyReply, AiNeverShowReply, AiNotesCloud, AiNoticed,
+    AiOverviewReply, AiPapApp, AiPapReply, AiPapSite, AiPapSwitches, AiPrefChoice, AiPrefsView,
+    AiPrivacyReply, AiRepeatsReply, AiSpendView, AiStatusView, AiTier, AiTierChoice, AiTierView,
+    AiTone,
 };
 pub use apps::{
     AppChoice, AppsDefaultsReply, AppsPermissionsReply, AppsStartupReply, DefaultKind, DefaultRow,
