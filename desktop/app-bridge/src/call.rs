@@ -473,7 +473,8 @@ pub enum AppCall {
     /// the Snap Store's featured apps. Sources that can't be reached are said.
     StoreToday,
     /// Store: the most installed apps of one of Flathub's main categories
-    /// (`game`, `office`, …). Any other word is refused.
+    /// (`game`, `office`, …), or `popular` for every category. Any other word
+    /// is refused.
     StoreCategory {
         category: String,
     },
@@ -491,12 +492,52 @@ pub enum AppCall {
         source: Source,
         id: String,
     },
+    /// Store: popular apps of the kinds already installed, chosen on this
+    /// computer (what is installed is never sent anywhere).
+    StorePicked,
+    /// Store: the most installed apps over the last month and the highest
+    /// rated among them, of games or of every other kind. Any other word is
+    /// refused.
+    StoreCharts {
+        #[ts(type = "\"games\" | \"apps\"")]
+        kind: String,
+    },
+    /// Store: one app's star average and how many rated it, or null. The
+    /// service is asked for every app's at once, never for this one's.
+    StoreRating {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
     /// Store: ask to install. The question is shown on the shell's dock, never
     /// in this window; the outcome comes back as a store event.
     StoreInstall {
         #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
         source: Source,
         id: String,
+    },
+    /// Store: ask to update an installed app (a dock question, which says what
+    /// the new version may do that this one may not).
+    StoreUpdate {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: the installed apps with a newer version.
+    StoreUpdates,
+    /// Store: open an installed app. The shell starts it, as the dock does.
+    StoreOpen {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+    },
+    /// Store: keep an app in "Saved for later" (`on`), or take it out. The
+    /// list is a file on this computer; the reply is the list.
+    StoreSave {
+        #[ts(type = "\"apt\" | \"snap\" | \"flatpak\"")]
+        source: Source,
+        id: String,
+        on: bool,
     },
     /// Store: ask to remove an installed app (the same dock question).
     StoreRemove {
@@ -2370,7 +2411,14 @@ impl AppCall {
             | AppCall::StoreCategory { .. }
             | AppCall::StorePage { .. }
             | AppCall::StorePictures { .. }
+            | AppCall::StorePicked
+            | AppCall::StoreCharts { .. }
+            | AppCall::StoreRating { .. }
             | AppCall::StoreInstall { .. }
+            | AppCall::StoreUpdate { .. }
+            | AppCall::StoreUpdates
+            | AppCall::StoreOpen { .. }
+            | AppCall::StoreSave { .. }
             | AppCall::StoreRemove { .. }
             | AppCall::StoreInstalled
             | AppCall::StoreWebAppAdd { .. }

@@ -7,17 +7,29 @@
 //! (and has checked the signature of), so looking at a Flathub app asks nobody
 //! anything except for its pictures.
 
+use crate::ratings::{Rating, Ratings};
 use crate::snap::{STORE_FIELDS, STORE_FIND_URL, installable_from_store};
-use crate::web::{Answer, Ask, FetchError, Web};
-use pikko_appsrc::details::CATEGORIES;
+use crate::web::{Answer, Ask, FetchError, LIST, Web};
+use pikko_appsrc::details::{POPULAR, is_list, main_category};
 use pikko_appsrc::{AppRef, Details, Source, SourceBackend, SourceError};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 const FLATHUB: &str = "https://flathub.org/api/v2";
 const DAY: i64 = 86_400;
 const PICKS_MAX: usize = 5;
 const FEATURED_MAX: usize = 12;
 const CATEGORY_PAGE: usize = 60;
+/// More than the page shows: it leaves out those it has already shown.
+const PICKED_MAX: usize = 12;
+/// The lists that open with pictures, how many, and how many apps are tried
+/// for them: at most that many requests, however long the list is.
+const WITH_CARDS: [&str; 2] = [GAME, POPULAR];
+const CARDS_MAX: usize = 3;
+const CARD_TRIES: usize = 6;
+/// The rows of a chart.
+const CHART_MAX: usize = 10;
+const GAME: &str = "game";
 /// How wide the pictures at the top of the page are drawn, on a sharp screen.
 const WIDE: u32 = 1248;
 /// And the ones on an app's page.
@@ -111,13 +123,33 @@ impl Shelf {
         json!(e)
     }
 
-    /// One app with its first picture that can be had.
-    fn card(&self, d: &Details) -> Value {
-        let picture = d.pictures.iter().take(2).find_map(|p| {
+    /// The first of an app's pictures that can be had, trying `tries`.
+    fn picture_of(&self, d: &Details, tries: usize) -> Option<Value> {
+        d.pictures.iter().take(tries).find_map(|p| {
             let (file, i) = self.web.picture(&p.best(WIDE)?.url).ok()?;
             Some(picture_json(&file, &p.caption, i.width, i.height))
-        });
-        json!({"entry": self.entry(d), "picture": picture})
+        })
+    }
+
+    /// One app with its first picture that can be had.
+    fn card(&self, d: &Details) -> Value {
+        json!({"entry": self.entry(d), "picture": self.picture_of(d, 2)})
+    }
+
+    /// The first apps of a list that have a picture, for the top of its page.
+    fn cards(&self, apps: &[Details]) -> Vec<Value> {
+        let cards = apps
+            .iter()
+            .filter(|d| !d.pictures.is_empty())
+            .take(CARD_TRIES)
+            .filter_map(|d| {
+                let picture = self.picture_of(d, 1)?;
+                Some(json!({"entry": self.entry(d), "picture": picture}))
+            })
+            .take(CARDS_MAX)
+            .collect();
+        self.web.trim();
+        cards
     }
 
     pub fn today(&self, backends: &[Box<dyn SourceBackend>]) -> Result<Shown, SourceError> {
@@ -131,6 +163,7 @@ impl Shelf {
                 key: "app-of-the-day",
                 fresh: &|v, _| v["day"] == day.as_str(),
                 good: &|v| flathub_id(v).is_some() && v["day"].is_string(),
+                limits: LIST,
             }),
         );
         let week = lists.take(
@@ -141,6 +174,7 @@ impl Shelf {
                 key: "apps-of-the-week",
                 fresh: &|_, age| age < DAY / 2,
                 good: &|v| v["apps"].is_array(),
+                limits: LIST,
             }),
         );
         let snaps = lists.take(
@@ -151,6 +185,7 @@ impl Shelf {
                 key: "snap-featured",
                 fresh: &|_, age| age < DAY,
                 good: &|v| v["results"].is_array(),
+                limits: LIST,
             }),
         );
 
@@ -201,29 +236,153 @@ impl Shelf {
         })
     }
 
-    /// The most installed apps of one of Flathub's categories, in its order.
+    /// The most installed apps of one of Flathub's categories, or its popular
+    /// apps of every category, in its order. Games and the popular apps come
+    /// with pictures of the first few that have one.
     pub fn category(
         &self,
         backends: &[Box<dyn SourceBackend>],
         word: &str,
     ) -> Result<Value, SourceError> {
-        if !CATEGORIES.contains(&word) {
+        let (old, apps) = self.list(backends, word)?;
+        let cards = if WITH_CARDS.contains(&word) {
+            self.cards(&apps)
+        } else {
+            Vec::new()
+        };
+        Ok(json!({
+            "category": word,
+            "old": old,
+            "cards": cards,
+            "apps": apps.iter().map(|d| json!(d.entry)).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// The same request for everyone, whatever is installed.
+    fn list(
+        &self,
+        backends: &[Box<dyn SourceBackend>],
+        word: &str,
+    ) -> Result<(bool, Vec<Details>), SourceError> {
+        let a = self.hits(word)?;
+        let ids = ids_in(&a.value["hits"], CATEGORY_PAGE);
+        Ok((a.old, lookup(backends, Source::Flatpak, &ids)?))
+    }
+
+    fn hits(&self, word: &str) -> Result<Answer, SourceError> {
+        if !is_list(word) {
             return Err(SourceError::NotFound);
         }
-        let a = self.web.json(&Ask {
+        let place = if word == POPULAR {
+            POPULAR.to_owned()
+        } else {
+            format!("category/{word}")
+        };
+        self.web.json(&Ask {
             source: Source::Flatpak,
-            url: &format!("{FLATHUB}/collection/category/{word}?page=1&per_page={CATEGORY_PAGE}"),
+            url: &format!("{FLATHUB}/collection/{place}?page=1&per_page={CATEGORY_PAGE}"),
             key: &format!("category-{word}"),
             fresh: &|_, age| age < DAY,
             good: &|v| v["hits"].is_array(),
-        })?;
-        let ids = ids_in(&a.value["hits"], CATEGORY_PAGE);
+            limits: LIST,
+        })
+    }
+
+    /// The most installed games, or apps that aren't games, over the last
+    /// month, and the highest rated among them. The lists are those of the
+    /// Games and Apps pages. `rated` is null when there are no ratings to be
+    /// had; the installs are shown all the same.
+    pub fn charts(
+        &self,
+        backends: &[Box<dyn SourceBackend>],
+        games: bool,
+    ) -> Result<Value, SourceError> {
+        let a = self.hits(if games { GAME } else { POPULAR })?;
+        let mut ids: Vec<String> = Vec::new();
+        let mut installs: HashMap<String, u64> = HashMap::new();
+        for hit in a.value["hits"].as_array().into_iter().flatten() {
+            let (Some(id), Some(n)) = (flathub_id(hit), hit["installs_last_month"].as_u64()) else {
+                continue;
+            };
+            let is_game = hit["main_categories"] == GAME;
+            if ids.len() < CATEGORY_PAGE && (games || !is_game) && !installs.contains_key(&id) {
+                ids.push(id.clone());
+                installs.insert(id, n);
+            }
+        }
+        // The sort is stable: with as many installs Flathub's order stays.
+        ids.sort_by_key(|id| std::cmp::Reverse(installs[id]));
         let apps = lookup(backends, Source::Flatpak, &ids)?;
+        let ratings = Ratings::load(&self.web).ok();
+        let rated = ratings.as_ref().map(|r| {
+            let mut rated: Vec<(Rating, &Details)> = apps
+                .iter()
+                .filter_map(|d| Some((r.of(&d.entry.app.id)?, d)))
+                .collect();
+            rated.sort_by(|(a, _), (b, _)| {
+                let by_stars = b.average.total_cmp(&a.average);
+                by_stars.then(b.count.cmp(&a.count))
+            });
+            let rows = rated.iter().take(CHART_MAX);
+            rows.map(|(r, d)| json!({"entry": d.entry, "rating": r.json()}))
+                .collect::<Vec<_>>()
+        });
+        let most = apps.iter().take(CHART_MAX);
         Ok(json!({
-            "category": word,
-            "old": a.old,
-            "apps": apps.iter().map(|d| json!(d.entry)).collect::<Vec<_>>(),
+            "old": a.old || ratings.is_some_and(|r| r.old()),
+            "installed": most
+                .map(|d| json!({"entry": d.entry, "installs": installs[&d.entry.app.id]}))
+                .collect::<Vec<_>>(),
+            "rated": rated,
         }))
+    }
+
+    /// An app's stars, or null. Only Flathub's ids are the service's own: an
+    /// Ubuntu app's id has lost its ending here, and a snap is filed under a
+    /// number. For those nothing is asked.
+    pub fn rating(&self, app: &AppRef) -> Result<Value, SourceError> {
+        if app.source != Source::Flatpak {
+            return Ok(Value::Null);
+        }
+        Ok(json!(
+            Ratings::load(&self.web)?.of(&app.id).map(|r| r.json())
+        ))
+    }
+
+    /// Popular apps of the kinds the person already has, most shared kind
+    /// first. What is installed is only compared here, on this computer: the
+    /// one thing asked for is the popular list everyone gets. Snaps are left
+    /// out, as their kinds would have to be asked for one by one.
+    pub fn picked(&self, backends: &[Box<dyn SourceBackend>]) -> Result<Value, SourceError> {
+        let mut have: Vec<AppRef> = Vec::new();
+        let mut kinds: HashMap<&'static str, usize> = HashMap::new();
+        for b in backends.iter().filter(|b| b.source() != Source::Snap) {
+            let Ok(installed) = b.installed() else {
+                continue;
+            };
+            let ids: Vec<String> = installed.iter().map(|i| i.app.id.clone()).collect();
+            have.extend(installed.into_iter().map(|i| i.app));
+            for d in b.details(&ids).unwrap_or_default() {
+                if let Some(k) = main_category(&d.entry.categories) {
+                    *kinds.entry(k).or_default() += 1;
+                }
+            }
+        }
+        if kinds.is_empty() {
+            return Ok(json!([]));
+        }
+        let (_, popular) = self.list(backends, POPULAR)?;
+        let mut picks: Vec<(usize, &Details)> = popular
+            .iter()
+            .filter(|d| !have.contains(&d.entry.app))
+            .filter_map(|d| Some((*kinds.get(main_category(&d.entry.categories)?)?, d)))
+            .collect();
+        // The sort is stable: within a kind Flathub's order stays.
+        picks.sort_by_key(|(shared, _)| std::cmp::Reverse(*shared));
+        let picks = picks.iter().take(PICKED_MAX);
+        Ok(json!(
+            picks.map(|(_, d)| json!(d.entry)).collect::<Vec<_>>()
+        ))
     }
 
     /// Everything on an app's page but its pictures, which can be slow; it
