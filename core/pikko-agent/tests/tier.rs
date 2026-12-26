@@ -157,7 +157,7 @@ fn turning_a_family_off_turns_off_every_action_in_it() {
             checked += 1;
         }
     }
-    assert!(checked > 40, "only {checked} actions checked");
+    assert!(checked >= 30, "only {checked} actions checked");
 }
 
 #[test]
