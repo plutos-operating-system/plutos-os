@@ -127,6 +127,8 @@ pub struct Service {
     /// Suggestions for repeated jobs (see [`crate::repeats`]); off until the
     /// person turns them on.
     pub repeats: Arc<crate::repeats::Repeats>,
+    /// Setting Plutos up for a business (see [`crate::business`]).
+    pub business: Option<Arc<crate::business::BusinessSetup>>,
 }
 
 const NO_LOCAL_MODEL: &str = "I can't sort windows without the on-device model.";
@@ -387,6 +389,7 @@ impl Service {
             journal: None,
             clock: None,
             repeats: crate::repeats::Repeats::in_memory(Arc::new(crate::standing::SystemClock)),
+            business: None,
         }
     }
 
@@ -802,6 +805,9 @@ impl Service {
             }
             Request::SuggestCommand { text } => self.suggest(&text).await,
             Request::Approve { id } => {
+                if let Some(answer) = self.business_approve(id).await {
+                    return answer;
+                }
                 let how = self
                     .executor
                     .pending_call(id)
@@ -834,6 +840,14 @@ impl Service {
                     && let Some(answer) = computer.decline(id)
                 {
                     return answer;
+                }
+                if self.business_decline(id) {
+                    return Response::Done {
+                        message: "Okay, I won't read it.".into(),
+                        place: None,
+                        change_id: None,
+                        result: None,
+                    };
                 }
                 if self.executor.decline_undo(id) {
                     return Response::Done {
@@ -1617,6 +1631,11 @@ impl Service {
     ) -> Response {
         let in_scope = |tool: &str| scope.is_none_or(|s| s.iter().any(|p| tool.starts_with(p)));
         progress(Response::Working { place: None });
+        if scope.is_none()
+            && let Some(answer) = self.business_ask(text).await
+        {
+            return answer;
+        }
         let route = self.route_for(text, false);
         if let Route::Direct(call) = route {
             if !in_scope(&call.tool) {
