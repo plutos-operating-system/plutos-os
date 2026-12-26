@@ -247,6 +247,12 @@ pub fn is_made_app_action(action: &str) -> bool {
 /// Runs an external program with a fixed argv. Never goes through a shell.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, argv: &[&str]) -> Result<String, UndoError>;
+
+    /// Like `run`, but the program may take up to `timeout`. A runner that
+    /// can't stop a program on its own keeps this default and ignores the limit.
+    fn run_with_timeout(&self, argv: &[&str], _timeout: Duration) -> Result<String, UndoError> {
+        self.run(argv)
+    }
 }
 
 /// Runs real programs. The argv is passed straight to the OS.
@@ -254,6 +260,10 @@ pub struct SystemRunner;
 
 impl CommandRunner for SystemRunner {
     fn run(&self, argv: &[&str]) -> Result<String, UndoError> {
+        self.run_with_timeout(argv, COMMAND_TIMEOUT)
+    }
+
+    fn run_with_timeout(&self, argv: &[&str], timeout: Duration) -> Result<String, UndoError> {
         use std::io::Read;
         use std::process::{Command, Stdio};
         let (prog, args) = argv
@@ -283,7 +293,7 @@ impl CommandRunner for SystemRunner {
             let _ = stdout.read_to_string(&mut out);
             out
         });
-        let deadline = std::time::Instant::now() + COMMAND_TIMEOUT;
+        let deadline = std::time::Instant::now() + timeout;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(st)) => break st,
@@ -327,7 +337,7 @@ pub async fn run_command_with(
     let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
     let job = tokio::task::spawn_blocking(move || {
         let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        runner.run(&refs)
+        runner.run_with_timeout(&refs, timeout)
     });
     match tokio::time::timeout(timeout, job).await {
         Ok(Ok(result)) => result,
@@ -1192,6 +1202,15 @@ fn roll_back(dir: &Path, staged: Vec<(PathBuf, PathBuf)>, cause: UndoError) -> U
     }
 }
 
+/// "1 item" or "3 items".
+pub fn count_items(n: usize) -> String {
+    if n == 1 {
+        "1 item".into()
+    } else {
+        format!("{n} items")
+    }
+}
+
 /// Puts staged items back. Safe to run again after a failure: items that are
 /// already back are skipped.
 fn restore_files(staged: &[(PathBuf, PathBuf)]) -> Result<(), UndoError> {
@@ -1231,9 +1250,9 @@ fn restore_files(staged: &[(PathBuf, PathBuf)]) -> Result<(), UndoError> {
     }
     let terminal = failed.iter().all(|(_, t)| *t);
     let text = format!(
-        "I couldn't put back {} of {} items: {}.",
+        "I couldn't put back {} of {}: {}.",
         failed.len(),
-        staged.len(),
+        count_items(staged.len()),
         failed
             .iter()
             .map(|(m, _)| m.as_str())
@@ -1284,6 +1303,26 @@ impl Manifest {
             restored: false,
         }
     }
+}
+
+/// Where things that Undo is holding came from: the original paths in every
+/// saved restore list under `staging` that hasn't been put back yet.
+pub fn held_originals(staging: &Path) -> std::collections::HashSet<PathBuf> {
+    let mut out = std::collections::HashSet::new();
+    let Ok(rd) = fs::read_dir(staging) else {
+        return out;
+    };
+    for entry in rd.flatten() {
+        let Ok(text) = fs::read_to_string(entry.path().join("manifest.json")) else {
+            continue;
+        };
+        if let Ok(m) = serde_json::from_str::<Manifest>(&text)
+            && !m.restored
+        {
+            out.extend(m.staged.into_iter().map(|(orig, _)| orig));
+        }
+    }
+    out
 }
 
 fn mark_restored(dir: &Path) {
