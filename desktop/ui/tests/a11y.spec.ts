@@ -382,6 +382,41 @@ const FIXTURES: Fixture[] = [
   },
 ];
 
+/** The lock screen: pikko-lock tells it high contrast and less motion as the shell tells its
+ * surfaces. Its text scale is WebKit's, not the page's, so only those two are checked here. */
+const LOCK_VIEW: Event = {
+  event: "lock_view",
+  data: {
+    time: "10:42",
+    date: "Friday 27 November",
+    cards: [{ kind: "updates", text: "3 updates installed. Nothing needs a restart." }],
+    held: "2 notifications are waiting.",
+  },
+};
+const LOCK_FIXTURES: Fixture[] = [
+  { name: "lock screen, with cards", surface: "lock", events: [LOCK_VIEW] },
+  {
+    name: "lock screen, wrong password",
+    surface: "lock",
+    events: [LOCK_VIEW, { event: "lock_auth", data: { state: { kind: "wrong", attempts: 1 } } }, { event: "lock_caps", data: { on: true } }],
+  },
+  {
+    name: "lock screen, an alarm rings",
+    surface: "lock",
+    events: [
+      LOCK_VIEW,
+      { event: "ringing", data: { rings: [{ id: 3, kind: "alarm", time: "7:00", label: "Alarm", name: null }], missed: [] } },
+    ],
+    settle: (page) => expect(page.locator('[data-part="ring"] button[aria-disabled]')).toHaveCount(0),
+  },
+  {
+    name: "lock screen, a missed alarm",
+    surface: "lock",
+    events: [LOCK_VIEW, { event: "ringing", data: { rings: [], missed: [{ id: 9, text: "You missed the 8:30 alarm." }] } }],
+    settle: (page) => expect(page.locator('[data-part="missed"] button[aria-disabled]')).toHaveCount(0),
+  },
+];
+
 async function open(page: Page, f: Fixture) {
   await mount(page, f.surface, f.events, f.opts);
   await f.settle?.(page);
@@ -562,6 +597,23 @@ for (const f of FIXTURES) {
       .filter((b) => Math.abs(b.now - b.px * 1.5) > 0.05)
       .map((b) => `${b.what}: ${b.px}px -> ${b.now}px`);
     expect(wrong).toEqual([]);
+  });
+}
+
+for (const f of LOCK_FIXTURES) {
+  test(`axe, plain and high contrast: ${f.name}`, async ({ page }) => {
+    await open(page, f);
+    expect(await serious(page)).toEqual([]);
+    await emit(page, a11y(true, false, 1));
+    await expect(page.locator("html")).toHaveAttribute("data-hc", "");
+    expect(await serious(page)).toEqual([]);
+  });
+
+  test(`high contrast is at least 7:1: ${f.name}`, async ({ page }) => {
+    await open(page, f);
+    await emit(page, a11y(true, false, 1));
+    await expect(page.locator("html")).toHaveAttribute("data-hc", "");
+    expect(await faintText(page, 7)).toEqual([]);
   });
 }
 
@@ -874,6 +926,77 @@ for (const [name, show] of Object.entries(NOTES_APP)) {
       notes: recovery ? [{ ...A11Y_NOTES[1]!, backup: "Trip plan\nBook the bus" }, A11Y_NOTES[0]!] : A11Y_NOTES,
       recovered: recovery ? [{ id: "n-trip", earlier_title: "Trip plan", has_backup: true }] : [],
     });
+    await show(page);
+    await page.mouse.move(0, 0);
+    expect(await serious(page)).toEqual([]);
+    expect(await faintText(page, 4.5)).toEqual([]);
+    expect(await moving(page)).toEqual([]);
+    await page.emulateMedia({ contrast: "more" });
+    await expect(page.locator("html")).toHaveAttribute("data-hc", "");
+    expect(await serious(page)).toEqual([]);
+    expect(await faintText(page, 7)).toEqual([]);
+    await page.emulateMedia({ contrast: "no-preference" });
+    await expect(page.locator("html")).not.toHaveAttribute("data-hc");
+  });
+}
+
+// Contacts, a white window: nobody yet, a person, the form with its notice, and the duplicates.
+const A11Y_PERSON = {
+  id: "ana",
+  first: "Ana",
+  last: "Pires",
+  shown: "",
+  company: "Rua Bakery",
+  title: "Baker",
+  phones: [{ at: 0, kind: "mobile", label: "", value: "555 0101" }],
+  emails: [{ at: 0, kind: "work", label: "", value: "ana@example.com" }],
+  links: [],
+  addresses: [{ at: 0, kind: "home", label: "", street: "1 Rua Nova", city: "Porto", region: "", postcode: "4000", country: "" }],
+  birthday: { day: 2, month: 4, year: "1990" },
+  note: "Likes rye",
+};
+const A11Y_PEOPLE = [
+  { id: "ana", name: "Ana Pires", line: "555 0101" },
+  { id: "a2", name: "A. Pires", line: "555 0101" },
+];
+
+const CONTACTS_APP = {
+  "nobody yet": async (page: Page) => {
+    await page.getByRole("button", { name: "Import…" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+  },
+  "a person": async (page: Page) => {
+    await page.getByRole("button", { name: /^Ana Pires/ }).click();
+    await page.getByRole("button", { name: "Export all…" }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  },
+  "the form": async (page: Page) => {
+    await page.getByRole("button", { name: /^Ana Pires/ }).click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("textbox", { name: "Company" }).fill("");
+    await page.getByRole("button", { name: /^A. Pires/ }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+  },
+  "the duplicates": async (page: Page) => {
+    await page.getByRole("button", { name: "Find duplicates (1)" }).click();
+    await expect(page.getByRole("group", { name: "The same phone number" })).toBeVisible();
+  },
+} as const;
+
+for (const [name, show] of Object.entries(CONTACTS_APP)) {
+  test(`Contacts, ${name}: axe, high contrast, no motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const people = name === "nobody yet" ? [] : A11Y_PEOPLE;
+    await mountApp(page, "contacts", {
+      replies: {
+        contacts_list: { people, total: people.length, same: people.length / 2, draft: null },
+        contacts_get: { id: "ana", name: "Ana Pires", person: A11Y_PERSON },
+        contacts_import: { err: "There are no people in that file." },
+        contacts_export: { message: "2 people were exported to Contacts.vcf.", undo: true, show: null },
+        contacts_duplicates: [{ because: "The same phone number", people }],
+      },
+    });
+    await page.setViewportSize({ width: 960, height: 640 });
     await show(page);
     await page.mouse.move(0, 0);
     expect(await serious(page)).toEqual([]);
