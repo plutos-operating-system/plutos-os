@@ -114,7 +114,7 @@ test("Slides: a change made while the deck is written is still unsaved", async (
 
 test("Slides: an undo made while the deck is written is still unsaved", async ({ page }) => {
   await mount(page, "presentation");
-  await slides(page).getByRole("button", { name: "Add slide" }).click();
+  await slides(page).getByRole("button", { name: "New slide" }).click();
   await expect(slides(page).locator(".sorter-item")).toHaveCount(2);
   await hold(page, "slides_save_end");
   await saveDeck(page);
