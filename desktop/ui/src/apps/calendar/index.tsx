@@ -8,7 +8,6 @@ import type { CalendarKept } from "../../gen/apps/CalendarKept";
 import type { CalendarPreview } from "../../gen/apps/CalendarPreview";
 import type { CalendarSaved } from "../../gen/apps/CalendarSaved";
 import type { CalendarView } from "../../gen/apps/CalendarView";
-import { followContrast } from "../../lib/a11y";
 import { appCall, onHostEvent } from "@plutos/app/appbridge";
 import { Button } from "@plutos/app/components/Button";
 import { Icon } from "@plutos/app/components/Icon";
@@ -516,10 +515,4 @@ function Calendar({ app }: { app: AppApi }) {
   );
 }
 
-// The host says {"event":"contrast","data":{"high":true}} when the page is ready, and at each change.
-const contrast = followContrast();
-onHostEvent((e) => {
-  const event = e as { event?: unknown; data?: { high?: unknown } } | null;
-  if (event?.event === "contrast") contrast(event.data?.high === true);
-});
 startApp((app) => <Calendar app={app} />, { look: "light" });
