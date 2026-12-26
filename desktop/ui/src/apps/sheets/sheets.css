@@ -284,8 +284,12 @@
   user-select: none;
   unicode-bidi: plaintext;
 }
+/* A number lines up at the right edge. One too wide for its column keeps its
+   start and ends in "…", so it never reads as a smaller number. */
 .cell.num {
-  justify-content: flex-end;
+  display: block;
+  line-height: 27px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .cell.error {
