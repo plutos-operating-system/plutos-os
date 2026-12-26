@@ -501,7 +501,9 @@ impl Executor {
                 None => crate::grant::Place::Outside,
             };
             let facts = crate::grant::CallFacts {
-                action: tool.action(),
+                // A call that raised itself (to `files.startup`, `online.send`)
+                // is judged as the stricter action, inside a grant too.
+                action: raised_action,
                 tier: policy_tier,
                 read_only: tool.read_only(),
                 irreversible: tool.irreversible(),
