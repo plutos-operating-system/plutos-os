@@ -598,20 +598,20 @@ fn a_broken_ratings_list_never_replaces_a_good_one_and_a_broken_app_is_skipped()
         list[id(n)] = v.clone();
     }
     r.net.json(RATINGS_URL, list);
-    for n in 0..bad.len() {
+    for (n, wrong) in bad.iter().enumerate() {
         let app = AppRef::parse(Source::Flatpak, &id(n)).unwrap();
-        assert_eq!(r.at(NOW).rating(&app).unwrap(), Value::Null, "{}", bad[n]);
+        assert_eq!(r.at(NOW).rating(&app).unwrap(), Value::Null, "{wrong}");
     }
     let v = r.at(NOW).charts(&r.backends, true).unwrap();
     assert_eq!(names(&v["rated"]), ["org.example.Boat"]);
 }
 
 #[test]
-fn a_ratings_list_of_twenty_thousand_apps_is_read() {
+fn a_ratings_list_of_forty_thousand_apps_is_read() {
     let mut r = Rig::new();
     charted(&mut r);
     let mut all = serde_json::Map::new();
-    for n in 0..20_000 {
+    for n in 0..40_000 {
         all.insert(format!("org.example.Filler{n}"), stars(5, 40));
     }
     all.insert("org.example.Boat".into(), stars(4, 60));

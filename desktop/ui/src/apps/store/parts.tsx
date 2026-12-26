@@ -167,7 +167,8 @@ export function Row({
             {entry.name}
           </span>
           {under !== "" ? (
-            <span class="row-sum" dir="auto">
+            // The app's own words go their own way; a line of ours goes the page's.
+            <span class="row-sum" dir={typeof under === "string" ? "auto" : undefined}>
               {under}
             </span>
           ) : null}
