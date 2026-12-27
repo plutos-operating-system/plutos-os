@@ -777,6 +777,21 @@ END:VCALENDAR";
     }
 
     #[test]
+    fn a_file_shown_has_its_times_for_either_clock() {
+        // The page picks one, so a preview that stays open follows a switch of the clock.
+        let mut f = fixture();
+        f.core.h12.store(true, Ordering::Relaxed);
+        let file = f.file("holidays.ics", HOLIDAYS);
+        let shown = f.core.preview(&[file]).unwrap();
+        let party = &shown.events[0];
+        assert_eq!(party.when, "Thursday 24 December, 17:30 to 19:30");
+        assert_eq!(
+            party.when_h12,
+            "Thursday 24 December, 5:30 PM to 7:30 PM"
+        );
+    }
+
+    #[test]
     fn a_repeat_that_cant_be_shown_is_never_rewritten() {
         let mut f = fixture();
         let file = f.file("holidays.ics", HOLIDAYS);
