@@ -562,8 +562,15 @@ mod tests {
         });
         let began = Instant::now();
         let long = Duration::from_secs(5);
-        assert_eq!(pause(&mut watch, &mut browser, &socket, long).unwrap(), None);
-        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+        assert_eq!(
+            pause(&mut watch, &mut browser, &socket, long).unwrap(),
+            None
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
         maker.join().unwrap();
 
         // SAFETY: the pipe's own fds, closed once (Fd never closes).
