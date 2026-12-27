@@ -591,9 +591,9 @@ fn no_call_takes_a_path_or_command() {
         // and app pages: 4; its picks, updates, Open and Save: 5; charts and
         // ratings: 2; events: 1. Office's `office_preview`. Suggestions for
         // repeated jobs: 3.
-        // Contacts: 11. The Video player's 10. Calendar's 11. The text
+        // Contacts: 12. The Video player's 10. Calendar's 11. The text
         // editor's 12 (one is Viewer's). Connectors' 5.
-        379,
+        380,
         "{call_inline}"
     );
 
