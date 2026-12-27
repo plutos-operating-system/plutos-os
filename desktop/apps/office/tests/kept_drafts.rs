@@ -97,52 +97,64 @@ fn left(drafts: &Path, app: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn throwing_kept_text_away_keeps_the_rest_and_offers_it_next() {
-    for name in ["docs", "sheets", "slides"] {
-        let dir = tempfile::tempdir().unwrap();
-        let drafts = dir.path().join("state/drafts");
-        kept_by_a_gone_run(&drafts, name, "w0-1", 1);
-        kept_by_a_gone_run(&drafts, name, "w0-2", 2);
-        let a = app(name, &drafts);
+/// Two kept texts: the offered one is thrown away; the other stays and is
+/// offered next, and goes only when it is thrown away in turn.
+fn throwing_kept_text_away_keeps_the_rest_and_offers_it_next(name: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = dir.path().join("state/drafts");
+    kept_by_a_gone_run(&drafts, name, "w0-1", 1);
+    kept_by_a_gone_run(&drafts, name, "w0-2", 2);
+    let a = app(name, &drafts);
 
-        assert_eq!((a.find)(1)["found"], true, "{}", a.name);
-        (a.drop)(1);
-        assert_eq!(
-            left(&drafts, name),
-            ["w0-1"],
-            "{}: only the newest goes",
-            a.name
-        );
+    assert_eq!((a.find)(1)["found"], true, "{}", a.name);
+    (a.drop)(1);
+    assert_eq!(
+        left(&drafts, name),
+        ["w0-1"],
+        "{}: only the newest goes",
+        a.name
+    );
 
-        // The other is offered the next time, and goes only when it is thrown away.
-        let next = app(name, &drafts);
-        assert_eq!((next.find)(1)["found"], true, "{}: offered next", a.name);
-        (next.drop)(1);
-        assert!(left(&drafts, name).is_empty(), "{}", a.name);
-        assert_eq!((next.find)(1)["found"], false, "{}", a.name);
-    }
+    let next = app(name, &drafts);
+    assert_eq!((next.find)(1)["found"], true, "{}: offered next", a.name);
+    (next.drop)(1);
+    assert!(left(&drafts, name).is_empty(), "{}", a.name);
+    assert_eq!((next.find)(1)["found"], false, "{}", a.name);
 }
 
 /// Two windows were offered the same text. One throws it away; when the other
-/// says the same, nothing it wasn't offered goes with it.
+/// says the same, nothing it wasn't offered goes with it. A window that was
+/// offered nothing throws nothing away.
+fn only_the_text_a_window_was_offered_is_thrown_away(name: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let drafts = dir.path().join("state/drafts");
+    kept_by_a_gone_run(&drafts, name, "w0-1", 1);
+    kept_by_a_gone_run(&drafts, name, "w0-2", 2);
+    let a = app(name, &drafts);
+
+    assert_eq!((a.find)(1)["found"], true, "{}", a.name);
+    assert_eq!((a.find)(2)["found"], true, "{}", a.name);
+    (a.drop)(1);
+    (a.drop)(2);
+    assert_eq!(left(&drafts, name), ["w0-1"], "{}", a.name);
+    (a.drop)(3);
+    assert_eq!(left(&drafts, name), ["w0-1"], "{}", a.name);
+}
+
 #[test]
-fn only_the_text_a_window_was_offered_is_thrown_away() {
-    for name in ["docs", "sheets", "slides"] {
-        let dir = tempfile::tempdir().unwrap();
-        let drafts = dir.path().join("state/drafts");
-        kept_by_a_gone_run(&drafts, name, "w0-1", 1);
-        kept_by_a_gone_run(&drafts, name, "w0-2", 2);
-        let a = app(name, &drafts);
+fn docs_throws_away_only_the_document_offered() {
+    throwing_kept_text_away_keeps_the_rest_and_offers_it_next("docs");
+    only_the_text_a_window_was_offered_is_thrown_away("docs");
+}
 
-        assert_eq!((a.find)(1)["found"], true, "{}", a.name);
-        assert_eq!((a.find)(2)["found"], true, "{}", a.name);
-        (a.drop)(1);
-        (a.drop)(2);
-        assert_eq!(left(&drafts, name), ["w0-1"], "{}", a.name);
+#[test]
+fn sheets_throws_away_only_the_workbook_offered() {
+    throwing_kept_text_away_keeps_the_rest_and_offers_it_next("sheets");
+    only_the_text_a_window_was_offered_is_thrown_away("sheets");
+}
 
-        // A window that was offered nothing throws nothing away.
-        (a.drop)(3);
-        assert_eq!(left(&drafts, name), ["w0-1"], "{}", a.name);
-    }
+#[test]
+fn slides_throws_away_only_the_deck_offered() {
+    throwing_kept_text_away_keeps_the_rest_and_offers_it_next("slides");
+    only_the_text_a_window_was_offered_is_thrown_away("slides");
 }
