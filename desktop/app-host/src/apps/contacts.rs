@@ -1,7 +1,7 @@
 //! Contacts' host: one file per person in `~/.local/share/pikko/contacts`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
@@ -13,7 +13,8 @@ use gtk4::prelude::ApplicationExtManual;
 use gtk4::{gio, glib};
 use pikko_app_bridge::{
     AppCall, ContactAddress, ContactBirthday, ContactEntry, ContactForm, ContactKind, ContactRow,
-    ContactView, ContactsDone, ContactsEvent, ContactsSame, ContactsView,
+    ContactView, ContactsDone, ContactsEvent, ContactsFound, ContactsPreview, ContactsSame,
+    ContactsView,
 };
 use pikko_apps_core::contacts::{
     Address, Contact, ContactsError, ContactsStore, Day, Duplicates, Extra, Imported, Kind,
@@ -32,6 +33,10 @@ use crate::pick::{self, PickKind};
 use crate::window::WindowHandle;
 
 const MAX_VCF: u64 = vcard::MAX_FILE_BYTES;
+/// What one preview may read, all its files together.
+const MAX_HELD: u64 = 2 * MAX_VCF;
+/// How many people a preview lists.
+const SHOWN: usize = 50;
 const MAX_DRAFT: u64 = 1_000_000;
 /// How many changes can be taken back.
 const MAX_ACTS: usize = 10;
@@ -92,6 +97,14 @@ fn row(c: &Contact) -> ContactRow {
     }
 }
 
+fn view(c: &Contact) -> ContactView {
+    ContactView {
+        id: c.id,
+        name: name_of(c),
+        person: form_of(c),
+    }
+}
+
 /// `row` with everything that tells two people with one name apart.
 fn full_row(c: &Contact) -> ContactRow {
     let reached = c.phones.iter().chain(&c.emails).map(|l| &l.value);
@@ -105,6 +118,20 @@ fn full_row(c: &Contact) -> ContactRow {
     ContactRow {
         line: all.join(" · "),
         ..row(c)
+    }
+}
+
+fn found_row(c: &Contact, known: bool) -> ContactsFound {
+    let reached = c.phones.iter().chain(&c.emails).map(|l| &l.value);
+    let name = name_of(c);
+    let all: Vec<String> = reached
+        .map(|s| plain_text(s, MAX_NAME))
+        .filter(|s| !s.is_empty() && *s != name)
+        .collect();
+    ContactsFound {
+        name,
+        line: all.join(" · "),
+        known,
     }
 }
 
@@ -377,8 +404,12 @@ fn import_words(done: &Imported) -> String {
     said.join(" ")
 }
 
+fn file_name(file: &Path) -> String {
+    plain_text(&file.file_name().unwrap_or_default().to_string_lossy(), 80)
+}
+
 fn read_vcf(file: &Path) -> Result<Vec<u8>, String> {
-    let name = plain_text(&file.file_name().unwrap_or_default().to_string_lossy(), 80);
+    let name = file_name(file);
     let wrong = |e: &io::Error| match e.kind() {
         ErrorKind::NotFound => format!("{name} isn't there any more."),
         ErrorKind::PermissionDenied => format!("You don't have permission to open {name}."),
@@ -418,6 +449,14 @@ enum Act {
     Merged(Uuid),
 }
 
+/// Who was shown and not added yet.
+struct Held {
+    id: Uuid,
+    people: Vec<Contact>,
+    already: usize,
+    skipped: usize,
+}
+
 /// Everyone, without their photos and notes.
 struct Known {
     people: Vec<Contact>,
@@ -432,6 +471,7 @@ pub struct ContactsCore {
     /// Read again after every change.
     known: Option<Known>,
     acts: Vec<Act>,
+    held: Option<Held>,
 }
 
 impl ContactsCore {
@@ -451,6 +491,7 @@ impl ContactsCore {
             clock,
             known: None,
             acts: Vec::new(),
+            held: None,
         })
     }
 
@@ -509,12 +550,7 @@ impl ContactsCore {
     }
 
     pub fn get(&self, id: Uuid) -> Result<ContactView, String> {
-        let c = self.read(id)?;
-        Ok(ContactView {
-            id,
-            name: name_of(&c),
-            person: form_of(&c),
-        })
+        Ok(view(&self.read(id)?))
     }
 
     pub fn save(&mut self, form: &ContactForm) -> Result<ContactsDone, String> {
@@ -646,50 +682,118 @@ impl ContactsCore {
         }
     }
 
-    pub fn import(&mut self, files: &[PathBuf]) -> Result<ContactsDone, String> {
+    /// Reads `files` and shows who Add would add. Nobody is added; who was found is held for
+    /// [`add`](Self::add), so it adds who was shown even if a file changes meanwhile.
+    pub fn preview(&mut self, files: &[PathBuf]) -> Result<ContactsPreview, String> {
         let now = (self.clock)();
-        let mut all = Imported::default();
+        let unread = |e| failed("Your contacts couldn't be read.", &e);
+        let mut found = self.store.find_new().map_err(unread)?;
+        let mut room = MAX_HELD;
+        let mut read = Vec::new();
         let mut wrong = Vec::new();
         for file in files {
-            let read = read_vcf(file).and_then(|bytes| {
-                self.store
-                    .import_vcf(&bytes, now)
-                    .map_err(|e| failed("Your contacts couldn't be read.", &e))
-            });
-            match read {
-                Ok(one) => {
-                    all.added.extend(one.added);
-                    all.already += one.already;
-                    all.skipped += one.skipped;
-                    all.stopped = one.stopped;
+            match read_vcf(file) {
+                Ok(bytes) if bytes.len() as u64 > room => wrong.push(format!(
+                    "{} is too big to open with the others. Open it on its own.",
+                    file_name(file)
+                )),
+                Ok(bytes) => {
+                    room -= bytes.len() as u64;
+                    found.read(&bytes, now);
+                    read.push(file_name(file));
                 }
                 Err(e) => wrong.push(e),
             }
-            if all.stopped.is_some() {
-                break;
-            }
         }
-        if all == Imported::default() {
-            return Err(if wrong.is_empty() {
-                NOBODY.to_owned()
-            } else {
-                wrong.join(" ")
+        if read.is_empty() {
+            return Err(wrong.join(" "));
+        }
+        let from = match &read[..] {
+            [name] => name.clone(),
+            _ => format!("{} files", read.len()),
+        };
+        let (already, skipped, adds) = (found.already, found.skipped, found.people.len());
+        let mut said = Vec::new();
+        if adds == 0 {
+            if already == 0 && skipped == 0 {
+                wrong.insert(0, NOBODY.to_owned());
+                return Err(wrong.join(" "));
+            }
+            said.push(format!("Nobody new in {from}."));
+        }
+        if already > 0 {
+            said.push(count(already, "is here already", "are here already"));
+        }
+        if skipped > 0 {
+            said.push(count(skipped, "couldn't be read", "couldn't be read"));
+        }
+        said.append(&mut wrong);
+        let message = said.join(" ");
+        if adds == 0 && already == 0 {
+            return Err(message);
+        }
+
+        let here = &self.known()?.people;
+        let here: HashSet<String> = here.iter().filter_map(Contact::name_key).collect();
+        let known = |c: &Contact| c.name_key().is_some_and(|name| here.contains(&name));
+        let (mut people, others): (Vec<Contact>, Vec<Contact>) =
+            found.people.into_iter().partition(known);
+        let warned = people.len();
+        people.extend(others);
+        let listed = people.iter().take(SHOWN).enumerate();
+        let shown = ContactsPreview {
+            id: Uuid::new_v4(),
+            from,
+            message,
+            adds: adds as u32,
+            people: listed.map(|(at, c)| found_row(c, at < warned)).collect(),
+            more: adds.saturating_sub(SHOWN) as u32,
+            one: match &people[..] {
+                [one] => Some(Box::new(view(one))),
+                _ => None,
+            },
+        };
+        // With nobody to add, what is on the page already can still be added.
+        if adds > 0 {
+            self.held = Some(Held {
+                id: shown.id,
+                people,
+                already,
+                skipped,
             });
         }
-        wrong.insert(0, import_words(&all));
-        let message = wrong.join(" ");
+        Ok(shown)
+    }
+
+    /// Adds who the preview `id` showed. Nothing when that isn't the last one, or was added.
+    pub fn add(&mut self, id: Uuid) -> Result<Option<ContactsDone>, String> {
+        let Some(held) = self.held.take_if(|held| held.id == id) else {
+            return Ok(None);
+        };
+        let mut all = match self.store.add_new(&held.people) {
+            Ok(all) => all,
+            Err(e) => {
+                self.held = Some(held);
+                return Err(failed("Your contacts couldn't be read.", &e));
+            }
+        };
+        if all.added.is_empty() && all.stopped.is_some() {
+            // It can be tried again.
+            self.held = Some(held);
+            return Err(import_words(&all));
+        }
+        all.already += held.already;
+        all.skipped += held.skipped;
+        let message = import_words(&all);
         if all.added.is_empty() {
-            return match all.already {
-                0 => Err(message),
-                _ => Ok(ContactsDone {
-                    message,
-                    undo: false,
-                    show: None,
-                }),
-            };
+            return Ok(Some(ContactsDone {
+                message,
+                undo: false,
+                show: None,
+            }));
         }
         let show = Some(all.added[0]).filter(|_| all.added.len() == 1);
-        Ok(self.did(Act::Added(all.added), message, show))
+        Ok(Some(self.did(Act::Added(all.added), message, show)))
     }
 
     /// What to call the file for one person, or for everyone.
@@ -833,7 +937,7 @@ impl ContactsApp {
         files
     }
 
-    async fn import(&self, files: Vec<TokenTarget>) -> Result<Value, String> {
+    async fn preview(&self, files: Vec<TokenTarget>) -> Result<Value, String> {
         if files.is_empty() {
             return Ok(Value::Null);
         }
@@ -845,7 +949,7 @@ impl ContactsApp {
             })
             .collect();
         let paths = paths.ok_or(NOT_HERE)?;
-        reply(self.run(move |c| c.import(&paths)).await)
+        reply(self.run(move |c| c.preview(&paths)).await)
     }
 
     async fn export(&self, id: Option<Uuid>) -> Result<Value, String> {
@@ -884,10 +988,11 @@ impl AppBackend for ContactsApp {
             AppCall::ContactsDelete { id } => reply(self.run(move |c| c.delete(id)).await),
             AppCall::ContactsImport => {
                 let file = pick::pick_file(PickKind::People).await;
-                self.import(file.map(TokenTarget::Path).into_iter().collect())
+                self.preview(file.map(TokenTarget::Path).into_iter().collect())
                     .await
             }
-            AppCall::ContactsOpened => self.import(self.opened(ctx)).await,
+            AppCall::ContactsOpened => self.preview(self.opened(ctx)).await,
+            AppCall::ContactsAdd { id } => reply(self.run(move |c| c.add(id)).await),
             AppCall::ContactsExport { id } => self.export(id).await,
             AppCall::ContactsDuplicates => reply(self.run(|c| c.duplicates()).await),
             AppCall::ContactsMerge { ids } => reply(self.run(move |c| c.merge(&ids)).await),

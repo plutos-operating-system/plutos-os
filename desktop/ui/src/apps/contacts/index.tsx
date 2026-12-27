@@ -1,10 +1,12 @@
-// Contacts: everyone on the left, and beside them one person, the form, or the duplicates.
+// Contacts: everyone on the left, and beside them one person, the form, the duplicates, or who
+// is in a file.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppCall } from "../../gen/apps/AppCall";
 import type { ContactForm } from "../../gen/apps/ContactForm";
 import type { ContactView } from "../../gen/apps/ContactView";
 import type { ContactsDone } from "../../gen/apps/ContactsDone";
 import type { ContactsEvent } from "../../gen/apps/ContactsEvent";
+import type { ContactsPreview } from "../../gen/apps/ContactsPreview";
 import type { ContactsSame } from "../../gen/apps/ContactsSame";
 import type { ContactsView } from "../../gen/apps/ContactsView";
 import { appCall, onHostEvent } from "@plutos/app/appbridge";
@@ -14,6 +16,7 @@ import { Duplicates } from "./Duplicates";
 import { blank, changed, Form, lean } from "./Form";
 import { List } from "./List";
 import { Person } from "./Person";
+import { Preview } from "./Preview";
 import "./contacts.css";
 
 /** What is typed is kept at most this often. */
@@ -28,7 +31,8 @@ type Pane =
   | { kind: "none" }
   | { kind: "person"; view: ContactView }
   | { kind: "form"; key: number; was: ContactForm; start: ContactForm; hint: string | null; back: ContactView | null }
-  | { kind: "same"; groups: ContactsSame[] };
+  | { kind: "same"; groups: ContactsSame[] }
+  | { kind: "file"; file: ContactsPreview };
 
 interface Said {
   words: string;
@@ -105,6 +109,8 @@ function Contacts({ app }: { app: AppApi }) {
   const forms = useRef(0);
   /** Opens the form that was dropped last again. */
   const dropped = useRef<(() => void) | null>(null);
+  /** A file that is shown once nobody is being written. */
+  const waiting = useRef<ContactsPreview | null>(null);
   /** The id of what gets the keyboard once it is drawn. */
   const next = useRef<string | null>(null);
 
@@ -228,6 +234,7 @@ function Contacts({ app }: { app: AppApi }) {
     });
     saving.current = false;
     setLocked(false);
+    showWaiting();
   };
 
   const cancel = () => {
@@ -241,6 +248,8 @@ function Contacts({ app }: { app: AppApi }) {
         if (!free()) return;
         dropped.current = null;
         setSaid(null);
+        const shown = now.current.pane;
+        if (shown.kind === "file") waiting.current = shown.file;
         fill(pane.was, t.form, pane.back);
         keep();
       };
@@ -249,6 +258,7 @@ function Contacts({ app }: { app: AppApi }) {
     }
     if (pane.back) show({ kind: "person", view: pane.back }, "edit");
     else show({ kind: "none" }, "new-person");
+    showWaiting();
   };
 
   const say = (done: ContactsDone, stays = false) => {
@@ -300,17 +310,44 @@ function Contacts({ app }: { app: AppApi }) {
     });
   };
 
-  const bring = (call: "contacts_import" | "contacts_opened") =>
-    change("Importing…", { call }, async (done) => {
+  /** Shows who is in a file. Nobody is added before Add. */
+  const showFile = (file: ContactsPreview) => {
+    if (file.adds === 0) return setSaid({ words: file.message, undo: null, stays: true });
+    if (saving.current || dirty()) {
+      waiting.current = file;
+      return setSaid({ words: `${file.from} is shown once you save or cancel this person.`, undo: null, stays: true });
+    }
+    waiting.current = null;
+    setError(null);
+    show({ kind: "file", file }, "file-title");
+  };
+  const showWaiting = () => {
+    const file = waiting.current;
+    if (file && !saving.current && !dirty()) showFile(file);
+  };
+
+  const read = async (call: "contacts_import" | "contacts_opened") => {
+    const file = await wait<ContactsPreview>("Reading the file…", { call });
+    if (file) showFile(file);
+  };
+
+  const addShown = async (id: string) => {
+    if (changing.current > 0) return;
+    setError(null);
+    const was = now.current.pane;
+    await change("Adding…", { call: "contacts_add", args: { id } }, async (done) => {
       say(done, true);
-      const was = now.current.pane;
-      // The button pressed goes with the start screen.
-      if (was.kind === "none" && !document.getElementById("search")) next.current = "search";
+      if (now.current.pane === was) show({ kind: "none" }, done.undo ? "undo" : "new-person");
+      const { pane } = now.current;
       await search("");
-      const { kind } = now.current.pane;
-      if (kind === "same") await same();
-      else if (kind !== "form" && done.show !== null) await open(done.show, "person-name");
+      if (now.current.pane.kind === "same") await same();
+      else if (done.show !== null) await open(done.show, "person-name", pane);
     });
+  };
+  const leaveFile = () => {
+    setError(null);
+    show({ kind: "none" }, "new-person");
+  };
 
   /** One file chooser at a time. */
   const pick = async (work: () => Promise<void>) => {
@@ -359,12 +396,12 @@ function Contacts({ app }: { app: AppApi }) {
       setList(found);
       if (view) show({ kind: "person", view: view as ContactView });
     }
-    await bring("contacts_opened");
+    await read("contacts_opened");
   };
 
   useEffect(() => {
     const off = onHostEvent((e) => {
-      if ((e as ContactsEvent | null)?.event === "opened") void bring("contacts_opened");
+      if ((e as ContactsEvent | null)?.event === "opened") void read("contacts_opened");
     });
     void start();
     return off;
@@ -384,6 +421,7 @@ function Contacts({ app }: { app: AppApi }) {
       if (!e.repeat) void (dropped.current ?? undo)();
     } else if (key === "escape" && e.target === box) void search("");
     else if (key === "escape" && pane.kind === "form") cancel();
+    else if (key === "escape" && pane.kind === "file") leaveFile();
     else return;
     e.preventDefault();
   };
@@ -410,7 +448,7 @@ function Contacts({ app }: { app: AppApi }) {
   }
 
   const nobody = list.total === 0;
-  const bringing = <Button onClick={() => void pick(() => bring("contacts_import"))}>Import…</Button>;
+  const bringing = <Button onClick={() => void pick(() => read("contacts_import"))}>Import…</Button>;
   const wrong = error !== null && (
     <p class="error" role="alert">
       {error}
@@ -480,6 +518,8 @@ function Contacts({ app }: { app: AppApi }) {
         />
       ) : pane.kind === "same" ? (
         <Duplicates groups={pane.groups} error={error} onMerge={(ids) => void merge(ids)} onClose={() => show({ kind: "none" }, "new-person")} />
+      ) : pane.kind === "file" ? (
+        <Preview file={pane.file} error={error} onAdd={() => void addShown(pane.file.id)} onCancel={leaveFile} />
       ) : nobody ? (
         <div class="start">
           <h1>No people yet</h1>
