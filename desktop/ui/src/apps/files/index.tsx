@@ -287,6 +287,10 @@ function Files({ app }: { app: AppApi }) {
   const askRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const renameRef = useRef<HTMLInputElement>(null);
+  const connectRef = useRef<HTMLInputElement>(null);
+  const connectButtonRef = useRef<HTMLButtonElement>(null);
+  /** The server address box was closed with Esc: its button gets the keyboard back. */
+  const connectBack = useRef(false);
   const loadSeq = useRef(0);
   const previewSeq = useRef(0);
   const statusTimer = useRef<number | undefined>(undefined);
@@ -802,14 +806,22 @@ function Files({ app }: { app: AppApi }) {
     const rs = chosen();
     if (rs.length === 0) return;
     let last: FilesDone | null = null;
+    let put = 0;
+    let refused = 0;
+    let why = "";
     for (const r of rs) {
       try {
         last = (await appCall({ call: "files_bin_restore", args: { token: r.token } })) as FilesDone;
+        put += 1;
       } catch (e) {
+        if (refused === 0) why = words(e);
+        refused += 1;
         fail(e);
       }
     }
-    if (last) say(last.message);
+    // Some put back and some not: the message says what is still in the Bin, and why.
+    if (last && refused > 0) say(`Put back ${countWords(put)}. ${countWords(refused)} ${refused === 1 ? "is" : "are"} still in the Bin: ${why}`);
+    else if (last) say(last.message);
     void loadBin(true);
   };
 
@@ -1273,6 +1285,14 @@ function Files({ app }: { app: AppApi }) {
       fail(e);
     }
   };
+
+  // The server address box takes the keyboard when it opens, not each time the page redraws.
+  const connectOpen = connecting !== null;
+  useLayoutEffect(() => {
+    if (connectOpen) connectRef.current?.focus();
+    else if (connectBack.current) connectButtonRef.current?.focus();
+    connectBack.current = false;
+  }, [connectOpen]);
 
   const connect = async () => {
     const address = connecting?.trim() ?? "";
@@ -1761,7 +1781,14 @@ function Files({ app }: { app: AppApi }) {
           {drives.length === 0 && <li class="none">No drives</li>}
         </ul>
         {connecting === null ? (
-          <button type="button" class="place quiet-place" data-pap-key="files.connect" data-pap-see-only="" onClick={() => setConnecting("")}>
+          <button
+            ref={connectButtonRef}
+            type="button"
+            class="place quiet-place"
+            data-pap-key="files.connect"
+            data-pap-see-only=""
+            onClick={() => setConnecting("")}
+          >
             Connect to a server…
           </button>
         ) : (
@@ -1782,10 +1809,11 @@ function Files({ app }: { app: AppApi }) {
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.stopPropagation();
+                  connectBack.current = true;
                   setConnecting(null);
                 }
               }}
-              ref={(el) => el?.focus()}
+              ref={connectRef}
             />
             <button type="submit" class="btn">
               Connect
