@@ -167,7 +167,11 @@ fn the_engine_keeps_text_with_full_stops_as_typed() {
         .enumerate()
     {
         e.set(0, 0, col as u32, input).unwrap();
-        assert_eq!(e.value(0, 0, col as u32), Value::Text(input.into()), "{input}");
+        assert_eq!(
+            e.value(0, 0, col as u32),
+            Value::Text(input.into()),
+            "{input}"
+        );
         assert_eq!(e.shown(0, 0, col as u32, pikko_doc::NumFmt::General), input);
     }
     // A number with one full stop is still a number, and a person's own ' still makes text.

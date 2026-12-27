@@ -262,13 +262,22 @@ fn a_date_put_in_with_other_cells_shows_as_a_date() {
         )
         .unwrap();
     let c = at(&r, 0);
-    assert_eq!((c["shown"].as_str(), c["fmt"].as_str()), (Some("2026-12-25"), Some("date")), "{c}");
+    assert_eq!(
+        (c["shown"].as_str(), c["fmt"].as_str()),
+        (Some("2026-12-25"), Some("date")),
+        "{c}"
+    );
     let c = at(&r, 1);
-    assert_eq!((c["shown"].as_str(), c["fmt"].as_str()), (Some("2026-01-05"), Some("date")), "{c}");
+    assert_eq!(
+        (c["shown"].as_str(), c["fmt"].as_str()),
+        (Some("2026-01-05"), Some("date")),
+        "{c}"
+    );
     assert_eq!(at(&r, 2)["fmt"], "general");
     assert_eq!(at(&r, 3)["shown"], "1.2.10");
     // A format the person chose stays, as when the date is typed.
-    m.set_format(1, book, 0, 0, 4, SheetFormat::Percent).unwrap();
+    m.set_format(1, book, 0, 0, 4, SheetFormat::Percent)
+        .unwrap();
     let r = m.apply(1, book, 0, &[edit(4, "2026-12-25", None)]).unwrap();
     assert_eq!(at(&r, 4)["fmt"], "percent");
 }
@@ -279,12 +288,20 @@ fn undo_of_a_typed_date_puts_the_cell_back_as_it_was() {
     // What the cell was is in the reply, for the page's undo step.
     let r = m.set_cell(1, book, 0, 0, 0, "5/1/2026").unwrap();
     assert_eq!(at(&r, 0)["fmt"], "date");
-    assert_eq!(r["was"], json!([{ "row": 0, "col": 0, "input": "", "fmt": "general" }]), "{r}");
+    assert_eq!(
+        r["was"],
+        json!([{ "row": 0, "col": 0, "input": "", "fmt": "general" }]),
+        "{r}"
+    );
     // Undo, as the page sends it: the text and the format before.
     m.apply(1, book, 0, &[edit(0, "", Some(SheetFormat::General))])
         .unwrap();
     let c = typed(&m, book, 0, "250");
-    assert_eq!((c["shown"].as_str(), c["fmt"].as_str()), (Some("250"), Some("general")), "{c}");
+    assert_eq!(
+        (c["shown"].as_str(), c["fmt"].as_str()),
+        (Some("250"), Some("general")),
+        "{c}"
+    );
 
     // Typed, undone, redone (the typed text again, as the page keeps it) and undone again.
     let r = m.set_cell(1, book, 0, 0, 1, "5/1/2026").unwrap();
@@ -292,14 +309,27 @@ fn undo_of_a_typed_date_puts_the_cell_back_as_it_was() {
     m.apply(1, book, 0, &back).unwrap();
     let r = m.apply(1, book, 0, &[edit(1, "5/1/2026", None)]).unwrap();
     let c = at(&r, 1);
-    assert_eq!((c["shown"].as_str(), c["fmt"].as_str()), (Some("2026-01-05"), Some("date")), "{c}");
-    assert_eq!(r["was"], json!([{ "row": 0, "col": 1, "input": "", "fmt": "general" }]), "{r}");
+    assert_eq!(
+        (c["shown"].as_str(), c["fmt"].as_str()),
+        (Some("2026-01-05"), Some("date")),
+        "{c}"
+    );
+    assert_eq!(
+        r["was"],
+        json!([{ "row": 0, "col": 1, "input": "", "fmt": "general" }]),
+        "{r}"
+    );
     m.apply(1, book, 0, &back).unwrap();
     let c = typed(&m, book, 1, "250");
-    assert_eq!((c["shown"].as_str(), c["fmt"].as_str()), (Some("250"), Some("general")), "{c}");
+    assert_eq!(
+        (c["shown"].as_str(), c["fmt"].as_str()),
+        (Some("250"), Some("general")),
+        "{c}"
+    );
 
     // A cell with a format of its own gets that format back.
-    m.set_format(1, book, 0, 0, 2, SheetFormat::Number2).unwrap();
+    m.set_format(1, book, 0, 0, 2, SheetFormat::Number2)
+        .unwrap();
     let r = m.set_cell(1, book, 0, 0, 2, "7").unwrap();
     assert_eq!(r["was"][0]["fmt"], "number2", "{r}");
     let back: Vec<SheetEdit> = serde_json::from_value(r["was"].clone()).unwrap();
