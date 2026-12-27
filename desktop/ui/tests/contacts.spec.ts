@@ -476,6 +476,19 @@ test("a file opened while people are added stays when they are", async ({ page }
   await expect(person(page)).toHaveCount(0);
 });
 
+test("a file opened while a person is still being read stays", async ({ page }) => {
+  await open(page);
+  await expect.poll(async () => (await sent(page, "contacts_opened")).length).toBe(1);
+  await late(page, "contacts_get");
+  await button(page, /^Ana Pires/).click();
+  await setReply(page, "contacts_opened", file());
+  await emitApp(page, { event: "opened" });
+  await expect(asks(page)).toBeVisible();
+  await page.clock.runFor(2000);
+  await expect(asks(page)).toBeVisible();
+  await expect(person(page)).toHaveCount(0);
+});
+
 test("a file that waits is shown however the form is left, and says no more that it waits", async ({ page }) => {
   await open(page);
   await expect.poll(async () => (await sent(page, "contacts_opened")).length).toBe(1);
