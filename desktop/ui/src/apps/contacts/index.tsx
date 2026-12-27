@@ -32,13 +32,15 @@ type Pane =
   | { kind: "person"; view: ContactView }
   | { kind: "form"; key: number; was: ContactForm; start: ContactForm; hint: string | null; back: ContactView | null }
   | { kind: "same"; groups: ContactsSame[] }
-  | { kind: "file"; file: ContactsPreview };
+  | { kind: "file"; file: ContactsPreview; back: ContactView | null };
 
 interface Said {
   words: string;
   undo: (() => void) | null;
   /** Too much to read in ten seconds. */
   stays?: boolean;
+  /** Only until the file that waits is shown. */
+  waits?: boolean;
 }
 
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -258,7 +260,6 @@ function Contacts({ app }: { app: AppApi }) {
     }
     if (pane.back) show({ kind: "person", view: pane.back }, "edit");
     else show({ kind: "none" }, "new-person");
-    showWaiting();
   };
 
   const say = (done: ContactsDone, stays = false) => {
@@ -315,16 +316,23 @@ function Contacts({ app }: { app: AppApi }) {
     if (file.adds === 0) return setSaid({ words: file.message, undo: null, stays: true });
     if (saving.current || dirty()) {
       waiting.current = file;
-      return setSaid({ words: `${file.from} is shown once you save or cancel this person.`, undo: null, stays: true });
+      return setSaid({ words: `${file.from} is shown once you save or cancel this person.`, undo: null, stays: true, waits: true });
     }
     waiting.current = null;
     setError(null);
-    show({ kind: "file", file }, "file-title");
+    setSaid((s) => (s?.waits ? null : s));
+    const { pane } = now.current;
+    const back = pane.kind === "person" ? pane.view : pane.kind === "form" || pane.kind === "file" ? pane.back : null;
+    show({ kind: "file", file, back }, "file-title");
   };
   const showWaiting = () => {
     const file = waiting.current;
     if (file && !saving.current && !dirty()) showFile(file);
   };
+  // However a form was left.
+  useEffect(() => {
+    if (pane.kind !== "form") showWaiting();
+  }, [pane]);
 
   const read = async (call: "contacts_import" | "contacts_opened") => {
     const file = await wait<ContactsPreview>("Reading the file…", { call });
@@ -337,16 +345,19 @@ function Contacts({ app }: { app: AppApi }) {
     const was = now.current.pane;
     await change("Adding…", { call: "contacts_add", args: { id } }, async (done) => {
       say(done, true);
-      if (now.current.pane === was) show({ kind: "none" }, done.undo ? "undo" : "new-person");
-      const { pane } = now.current;
+      const none: Pane = { kind: "none" };
+      if (now.current.pane === was) show(none, done.undo ? "undo" : "new-person");
       await search("");
       if (now.current.pane.kind === "same") await same();
-      else if (done.show !== null) await open(done.show, "person-name", pane);
+      // Something else may have been opened meanwhile.
+      else if (done.show !== null && now.current.pane === none) await open(done.show, "person-name");
     });
   };
   const leaveFile = () => {
     setError(null);
-    show({ kind: "none" }, "new-person");
+    const { pane } = now.current;
+    if (pane.kind === "file" && pane.back) show({ kind: "person", view: pane.back }, "edit");
+    else show({ kind: "none" }, "new-person");
   };
 
   /** One file chooser at a time. */

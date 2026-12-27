@@ -719,7 +719,8 @@ impl ContactsCore {
                 wrong.insert(0, NOBODY.to_owned());
                 return Err(wrong.join(" "));
             }
-            said.push(format!("Nobody new in {from}."));
+            let none = if already > 0 { "new" } else { "to add" };
+            said.push(format!("Nobody {none} in {from}."));
         }
         if already > 0 {
             said.push(count(already, "is here already", "are here already"));
