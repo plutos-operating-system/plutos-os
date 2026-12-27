@@ -264,9 +264,7 @@ pub fn carry(
                 .collect();
             let mut argv = vec!["cp", "-a", "-x", "--reflink=auto", "-t", into.as_str()];
             argv.extend(srcs.iter().map(String::as_str));
-            let out = r
-                .run(&argv)
-                .map_err(|err| format!("{parent}: {err}"))?;
+            let out = r.run(&argv).map_err(|err| format!("{parent}: {err}"))?;
             if !out.status.success() {
                 return Err(format!(
                     "{parent}: {}",
