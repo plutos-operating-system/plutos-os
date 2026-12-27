@@ -64,6 +64,7 @@ case "\$1" in
   files) id=Files ;;
   viewer) id=Viewer ;;
   office) id=Office ;;
+  mail) id=Mail ;;
   messages) id=Messages ;;
   *) echo "as-app: no app \$1" >&2; exit 2 ;;
 esac
