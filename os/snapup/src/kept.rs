@@ -120,6 +120,9 @@ fn walk(p: &Path, rel: &str, dev: u64, out: &mut List) {
     if md.dev() != dev {
         return; // mounted on its own: not part of the copy
     }
+    if std::os::unix::fs::FileTypeExt::is_socket(&md.file_type()) {
+        return; // a socket means nothing after a restart, and cannot be copied
+    }
     out.insert(rel.to_string(), entry(p, &md));
     if !md.is_dir() {
         return;
@@ -265,7 +268,10 @@ pub fn saved_since(running: &Path, target: &Path) -> Vec<String> {
         if e.kind == 'd' || then.get(p) == Some(e) {
             continue;
         }
-        if QUIET.iter().any(|q| p == q || p.starts_with(&format!("{q}/"))) {
+        if QUIET
+            .iter()
+            .any(|q| p == q || p.starts_with(&format!("{q}/")))
+        {
             continue;
         }
         out.insert(place(p));

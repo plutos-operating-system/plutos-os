@@ -1053,10 +1053,17 @@ fn saved_changed_and_deleted_files_are_carried_into_the_waiting_update() {
     assert_eq!(id, snap.id);
     assert!(count >= SAVED_AFTER_PREPARE.len() + 2, "{count}");
     assert_eq!(grubenv(&w)["next_root"], snap.id, "still the next start");
-    assert!(!w.ctx.marker(&snap.id).exists(), "nothing half-done is left");
+    assert!(
+        !w.ctx.marker(&snap.id).exists(),
+        "nothing half-done is left"
+    );
     let next = next_start_root(&w).unwrap();
     for (rel, text) in SAVED_AFTER_PREPARE {
-        assert_eq!(std::fs::read_to_string(next.join(rel)).unwrap(), text, "{rel}");
+        assert_eq!(
+            std::fs::read_to_string(next.join(rel)).unwrap(),
+            text,
+            "{rel}"
+        );
     }
     assert_eq!(
         std::fs::read_to_string(next.join("var/lib/bluetooth/settings")).unwrap(),
@@ -1104,7 +1111,10 @@ fn after_it_is_brought_up_to_date_the_update_starts_with_the_files() {
     // the restart starts the update, which confirms itself: applied, with the files
     write(
         &w.ctx.cmdline,
-        &format!("root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n", snap.id),
+        &format!(
+            "root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n",
+            snap.id
+        ),
     );
     let mut env = grubenv(&w);
     env.insert("tries".into(), "1".into());
@@ -1164,7 +1174,10 @@ fn when_the_update_changed_the_same_place_it_is_dropped_and_nothing_is_lost() {
         backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
         Waiting::Carried { .. }
     ));
-    assert_eq!(std::fs::read_to_string(copy.join("opt/myapp/bin/myapp")).unwrap(), "mine\n");
+    assert_eq!(
+        std::fs::read_to_string(copy.join("opt/myapp/bin/myapp")).unwrap(),
+        "mine\n"
+    );
     assert_eq!(
         std::fs::read_to_string(copy.join("opt/vendor/app")).unwrap(),
         "from the update\n"
@@ -1210,7 +1223,10 @@ fn going_back_names_what_was_saved_since_that_version() {
     assert_eq!(grubenv(&w)["next_root"], snap.id);
     let now = pikko_snapup::status::left_behind_words(Some(names.as_slice()), false).unwrap();
     assert!(now.contains("the version you are leaving"), "{now}");
-    assert!(now.contains("/opt/myapp") && now.contains(" and 1 more"), "{now}");
+    assert!(
+        now.contains("/opt/myapp") && now.contains(" and 1 more"),
+        "{now}"
+    );
     assert!(now.contains("Your home folder is not affected"), "{now}");
 
     // after the restart into that version, one notification names them
@@ -1242,8 +1258,14 @@ fn going_back_names_what_was_saved_since_that_version() {
 #[test]
 fn going_back_to_the_install_names_the_folders() {
     let words = pikko_snapup::status::left_behind_words(None, false).unwrap();
-    assert!(words.contains("/var/lib, /opt, /usr/local, /root or /srv"), "{words}");
-    assert_eq!(pikko_snapup::status::left_behind_words(Some(&[][..]), true), None);
+    assert!(
+        words.contains("/var/lib, /opt, /usr/local, /root or /srv"),
+        "{words}"
+    );
+    assert_eq!(
+        pikko_snapup::status::left_behind_words(Some(&[][..]), true),
+        None
+    );
 }
 
 #[test]
