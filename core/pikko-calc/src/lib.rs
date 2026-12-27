@@ -30,7 +30,9 @@ pub enum DateOrder {
 
 /// The countries (by the code in a locale name) that write the month first: the United States
 /// and the places that follow it. Everywhere else in a locale with a country, the day comes first.
-const MONTH_FIRST: &[&str] = &["US", "PH", "FM", "MH", "PW", "AS", "GU", "MP", "PR", "UM", "VI"];
+const MONTH_FIRST: &[&str] = &[
+    "US", "PH", "FM", "MH", "PW", "AS", "GU", "MP", "PR", "UM", "VI",
+];
 
 /// The date order of a locale name such as `en_IN.UTF-8`. One with no country in it (`C`,
 /// `POSIX`, nothing) reads month first, as Sheets always did.

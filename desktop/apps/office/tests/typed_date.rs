@@ -133,7 +133,10 @@ fn a_saved_date_opens_as_the_same_day_in_another_region() {
     typed(&m, book, 0, "5/1/2026");
     let dir = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
-        .join(format!("pikko-office-typed-date-home-{}", std::process::id()));
+        .join(format!(
+            "pikko-office-typed-date-home-{}",
+            std::process::id()
+        ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let roots = Roots {

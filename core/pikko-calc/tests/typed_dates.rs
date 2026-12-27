@@ -24,7 +24,15 @@ fn the_region_decides_which_comes_first() {
     }
     // The United States and the few places that write dates its way, and the C locale
     // (whose own date order is month first), as Sheets always read dates before.
-    for month_first in ["en_US.UTF-8", "es_US", "en_PH.UTF-8", "C", "C.UTF-8", "POSIX", ""] {
+    for month_first in [
+        "en_US.UTF-8",
+        "es_US",
+        "en_PH.UTF-8",
+        "C",
+        "C.UTF-8",
+        "POSIX",
+        "",
+    ] {
         assert_eq!(
             date_order_for_locale(month_first),
             MonthFirst,
