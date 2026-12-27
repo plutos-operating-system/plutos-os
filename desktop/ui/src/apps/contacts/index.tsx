@@ -165,7 +165,10 @@ function Contacts({ app }: { app: AppApi }) {
   const dirty = (): boolean => typed.current !== null && changed(typed.current.form, typed.current.was);
 
   /** Whether an answer asked for at `was` may still change the pane. */
-  const yields = (was: Pane): boolean => !dirty() && (now.current.pane === was || now.current.pane.kind !== "form");
+  const yields = (was: Pane): boolean => {
+    const { pane } = now.current;
+    return !dirty() && (pane === was || (pane.kind !== "form" && pane.kind !== "file"));
+  };
 
   /** False while there is: Save gets the keyboard then. */
   const free = (): boolean => {
