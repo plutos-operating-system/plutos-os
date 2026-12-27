@@ -971,3 +971,46 @@ fn prepare_refuses_in_plain_words_when_the_start_up_area_is_too_full() {
         "nothing half-made is left"
     );
 }
+
+// ---- #492: files saved after an update is prepared -------------------------------------------
+
+/// Places outside `/etc` that live in the root copy and that people and programs write to:
+/// Bluetooth pairings, a program copied by hand, a tool, a database, root's own files, a site.
+const SAVED_AFTER_PREPARE: [(&str, &str); 6] = [
+    ("var/lib/bluetooth/AA:BB/headphones/info", "paired\n"),
+    ("opt/myapp/bin/myapp", "my program\n"),
+    ("usr/local/bin/mytool", "#!/bin/sh\necho mine\n"),
+    ("var/lib/postgresql/data/base/1", "rows\n"),
+    ("root/notes.txt", "notes\n"),
+    ("srv/site/index.html", "<p>mine</p>\n"),
+];
+
+/// The root the next start uses, or `None` when no update is waiting (the running root stays).
+fn next_start_root(w: &World) -> Option<PathBuf> {
+    grubenv(w)
+        .get("next_root")
+        .filter(|n| !n.is_empty())
+        .map(|n| w.ctx.snapshot(n))
+}
+
+#[test]
+fn files_saved_after_an_update_is_prepared_are_still_there_after_the_restart() {
+    let w = world();
+    age_etc(&w);
+    let _snap = prepared(&w);
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        write(&w.ctx.root.join(rel), text);
+    }
+    // At shutdown the waiting update is checked once more.
+    backend::drop_if_stale(&w.ctx, &w.fake).unwrap();
+    let Some(next) = next_start_root(&w) else {
+        return; // dropped: the next start is the running root, which has every file
+    };
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        assert_eq!(
+            std::fs::read_to_string(next.join(rel)).ok().as_deref(),
+            Some(text),
+            "{rel} is missing from the root the next start uses"
+        );
+    }
+}
