@@ -458,7 +458,7 @@ jobs:
   messages-homeserver:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/integration-')))) && fromJSON('["self-hosted", "hetzner"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/integration-'))) && fromJSON('["self-hosted", "hetzner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       # Our runners keep their workspace: start from an empty one (nothing a
