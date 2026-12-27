@@ -622,6 +622,7 @@ fn a_second_prepare_keeps_the_first_unless_stale() {
 #[test]
 fn confirm_discard_and_rollback() {
     let w = world();
+    age_etc(&w);
     let snap = prepared(&w);
     // discard before it ever started
     assert_eq!(
@@ -1462,4 +1463,76 @@ fn an_update_already_named_for_the_next_start_waits_for_an_orderly_shutdown() {
     save_files(&w);
     assert_eq!(grub_start(&w), "@", "a power cut now starts the running system");
     assert_eq!(grubenv(&w)["ready_root"], snap.id, "and the update still waits");
+}
+
+#[test]
+fn restart_tonight_checks_without_naming_the_next_start() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    save_files(&w);
+    // "Restart tonight" checks before it asks for the restart: nothing is named yet.
+    assert_eq!(
+        backend::drop_if_outdated(&w.ctx, &w.fake).unwrap(),
+        Waiting::Fresh
+    );
+    assert!(!grubenv(&w).contains_key("next_root"));
+    assert_eq!(grub_start(&w), "@", "a power cut before the shutdown");
+    // An outdated update is dropped, so it can be prepared again before the restart.
+    add_package(&w);
+    assert_eq!(
+        backend::drop_if_outdated(&w.ctx, &w.fake).unwrap(),
+        Waiting::Dropped(snap.id.clone())
+    );
+    assert!(!w.ctx.snapshot(&snap.id).exists());
+    assert!(!grubenv(&w).contains_key("next_root"));
+}
+
+#[test]
+fn going_back_replaces_a_waiting_update_and_discard_forgets_it() {
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    let st = backend::status(&w.ctx, &w.fake).unwrap();
+    assert_eq!(st.prepared.map(|p| p.id), Some(snap.id.clone()));
+    assert_eq!(
+        backend::discard(&w.ctx, &w.fake).unwrap().as_deref(),
+        Some(snap.id.as_str())
+    );
+    assert!(!w.ctx.snapshot(&snap.id).exists());
+    assert!(
+        grubenv(&w)
+            .get("ready_root")
+            .is_none_or(|v| v.is_empty())
+    );
+    assert_eq!(backend::status(&w.ctx, &w.fake).unwrap().prepared, None);
+    // a waiting update, then the person goes back to an older version: that is the next start
+    let mut c2 = w.ctx.clone();
+    c2.now += 60;
+    let Prepared::Ready(first) = backend::prepare(&c2, &w.fake).unwrap() else {
+        panic!()
+    };
+    let mut c3 = w.ctx.clone();
+    c3.now += 120;
+    add_package(&w);
+    let Prepared::Ready(second) = backend::prepare(&c3, &w.fake).unwrap() else {
+        panic!()
+    };
+    assert_ne!(first.id, second.id);
+    let env = grubenv(&w);
+    assert_eq!(env["ready_root"], second.id);
+    // go back to the install's own root from a saved version: the waiting record goes
+    write(
+        &w.ctx.cmdline,
+        &format!("root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n", "u0"),
+    );
+    backend::rollback(&c3, &w.fake, "@").unwrap();
+    let env = grubenv(&w);
+    assert_eq!(env["next_root"], "@");
+    assert!(!env.contains_key("ready_root"));
+    // and the shutdown leaves the person's choice alone
+    assert_eq!(
+        backend::drop_if_stale(&c3, &w.fake).unwrap(),
+        backend::Waiting::Nothing
+    );
+    assert_eq!(grubenv(&w)["next_root"], "@");
 }
