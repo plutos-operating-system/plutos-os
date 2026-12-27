@@ -347,7 +347,8 @@ impl CalendarCore {
             let wall = wall(&span_at(e, e.when.start_local(), &zone), &zone);
             CalendarPreviewItem {
                 title: if title.is_empty() { "No title" } else { title }.to_owned(),
-                when: words::when(&wall, self.h12(), today),
+                when: words::when(&wall, false, today),
+                when_h12: words::when(&wall, true, today),
             }
         });
         let events: Vec<CalendarPreviewItem> = events.collect();
@@ -785,10 +786,7 @@ END:VCALENDAR";
         let shown = f.core.preview(&[file]).unwrap();
         let party = &shown.events[0];
         assert_eq!(party.when, "Thursday 24 December, 17:30 to 19:30");
-        assert_eq!(
-            party.when_h12,
-            "Thursday 24 December, 5:30 PM to 7:30 PM"
-        );
+        assert_eq!(party.when_h12, "Thursday 24 December, 5:30 PM to 7:30 PM");
     }
 
     #[test]
