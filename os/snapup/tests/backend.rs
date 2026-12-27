@@ -1398,14 +1398,16 @@ fn a_power_cut_after_an_update_is_prepared_starts_the_running_system_with_what_w
         Waiting::Carried { .. }
     ));
     let second = grub_start(&w);
-    assert_eq!(second, snap.id, "the orderly shutdown made the update the next start");
+    assert_eq!(
+        second, snap.id,
+        "the orderly shutdown made the update the next start"
+    );
     assert_has_saved_files(&w, &second, "after the orderly shutdown");
 }
 
 #[test]
 fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
     use backend::Waiting;
-    let mut cuts = 0;
     for k in 0..200 {
         let w = world_with_saved_files();
         let snap = prepared(&w);
@@ -1417,7 +1419,7 @@ fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
         *w.fake.die_after.lock().unwrap() = None;
         let Err(_) = run else {
             // It got to the end: the normal path. The update is the next start, with the files.
-            assert!(cuts > 0, "the check was never cut off");
+            assert!(k > 0, "the check was never cut off");
             assert!(matches!(run.unwrap().unwrap(), Waiting::Carried { .. }));
             let next = grub_start(&w);
             assert_eq!(
@@ -1429,7 +1431,6 @@ fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
             assert_eq!(grubenv(&w)["good_root"], snap.id);
             return;
         };
-        cuts += 1;
         // Stopped at its k-th step (a timeout, or the power going during the shutdown).
         let first = grub_start(&w);
         assert_eq!(
