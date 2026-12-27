@@ -392,6 +392,7 @@ fn the_contacts_calls_belong_to_contacts_alone() {
         call("contacts_delete", &format!(r#"{{"id":"{WHO}"}}"#)),
         call("contacts_import", "null"),
         call("contacts_opened", "null"),
+        call("contacts_add", &format!(r#"{{"id":"{WHO}"}}"#)),
         call("contacts_export", r#"{"id":null}"#),
         call("contacts_export", &format!(r#"{{"id":"{WHO}"}}"#)),
         call("contacts_duplicates", "null"),
@@ -432,6 +433,7 @@ fn the_contacts_calls_refuse_paths_and_what_they_dont_know() {
         save(&ANA.replace(r#""first":"Ana","#, "")),
         call("contacts_get", r#"{"id":"../notes/1"}"#),
         call("contacts_import", r#"{"path":"/etc/passwd"}"#),
+        call("contacts_add", "null"),
         call("contacts_export", r#"{"id":null,"path":"/tmp/x.vcf"}"#),
     ] {
         assert!(decode(AppId::Contacts, &raw).is_err(), "{raw}");

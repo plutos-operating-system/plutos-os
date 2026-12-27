@@ -1257,51 +1257,159 @@ mod tests {
         assert!(names(&mut core).is_empty());
     }
 
+    /// Shows `files` and presses Add.
+    fn bring(core: &mut ContactsCore, files: &[PathBuf]) -> ContactsDone {
+        let shown = core.preview(files).unwrap();
+        core.add(shown.id).unwrap().unwrap()
+    }
+
+    fn found(shown: &ContactsPreview) -> Vec<(&str, &str, bool)> {
+        let people = shown.people.iter();
+        people
+            .map(|p| (p.name.as_str(), p.line.as_str(), p.known))
+            .collect()
+    }
+
+    fn cards(dir: &Path, name: &str, people: &[(&str, &str)]) -> PathBuf {
+        let card = |(name, tel): &(&str, &str)| {
+            format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL:{tel}\nEND:VCARD\n")
+        };
+        let file = dir.join(name);
+        fs::write(&file, people.iter().map(card).collect::<String>()).unwrap();
+        file
+    }
+
     #[test]
-    fn an_import_says_who_came_in() {
-        let (dir, mut core) = core();
+    fn a_file_is_shown_first_and_added_only_with_add() {
+        let (_d, mut core) = core();
         let broken = [sample("broken.vcf")];
-        let done = core.import(&broken).unwrap();
+        let shown = core.preview(&broken).unwrap();
+        assert_eq!(shown.from, "broken.vcf");
+        assert_eq!(shown.message, "3 people couldn't be read.");
+        assert_eq!((shown.adds, shown.more), (2, 0));
+        assert_eq!(
+            found(&shown),
+            [("Good One", "", false), ("Good Two", "", false)]
+        );
+        assert_eq!(shown.one, None);
+        assert!(names(&mut core).is_empty(), "nobody is there before Add");
+
+        let done = core.add(shown.id).unwrap().unwrap();
         assert_eq!(
             done.message,
             "2 people were added. 3 people couldn't be read."
         );
         assert_eq!((done.undo, done.show), (true, None));
-        let again = core.import(&broken).unwrap();
+        assert_eq!(core.add(shown.id), Ok(None), "Add adds once");
+
+        let again = core.preview(&broken).unwrap();
+        assert_eq!(again.adds, 0);
         assert_eq!(
             again.message,
-            "Nobody was added. 2 people were here already. 3 people couldn't be read."
+            "Nobody new in broken.vcf. 2 people are here already. 3 people couldn't be read."
         );
-        assert!(!again.undo);
+        assert_eq!(core.add(again.id), Ok(None));
         core.undo().unwrap();
         assert!(names(&mut core).is_empty());
+    }
 
-        // One person is shown at once.
-        let one = core.import(&[sample("outlook-1252.vcf")]).unwrap();
-        assert_eq!(one.message, "1 person was added.");
-        assert_eq!(one.show, Some(core.list("").unwrap().people[0].id));
+    #[test]
+    fn one_person_in_a_file_is_shown_whole_and_opened_after_add() {
+        let (_d, mut core) = core();
+        let shown = core.preview(&[sample("iphone-3.0.vcf")]).unwrap();
+        let one = shown.one.expect("the one person");
+        assert_eq!(one.name, "Dr. Astrid Maria Lindqvist");
+        assert_eq!(one.person.title, "Head of research");
+        assert_eq!(one.person.phones.len(), 1);
+        let done = core.add(shown.id).unwrap().unwrap();
+        assert_eq!(done.message, "1 person was added.");
+        assert_eq!(done.show, Some(core.list("").unwrap().people[0].id));
+    }
 
+    #[test]
+    fn somebody_with_a_name_that_is_here_comes_first_with_a_warning() {
+        let (dir, mut core) = core();
+        core.save(&form("Mei", "555-0177")).unwrap();
+        let file = cards(
+            dir.path(),
+            "team.vcf",
+            &[("Chidi", "555-0103"), ("MEI", "555-0105")],
+        );
+        let shown = core.preview(&[file]).unwrap();
+        assert_eq!(
+            found(&shown),
+            [("MEI", "555-0105", true), ("Chidi", "555-0103", false)]
+        );
+        assert_eq!(names(&mut core), ["Mei"]);
+    }
+
+    #[test]
+    fn a_long_file_lists_its_first_people_and_counts_the_rest() {
+        let (dir, mut core) = core();
+        core.save(&form("Last", "555-0177")).unwrap();
+        let many: Vec<String> = (0..SHOWN + 9).map(|i| format!("Person {i}")).collect();
+        let mut people: Vec<(&str, &str)> = many.iter().map(|n| (n.as_str(), "555")).collect();
+        people.push(("Last", "555-0100"));
+        let shown = core
+            .preview(&[cards(dir.path(), "many.vcf", &people)])
+            .unwrap();
+        assert_eq!(shown.people.len(), SHOWN);
+        assert_eq!((shown.adds, shown.more), (SHOWN as u32 + 10, 10));
+        // The warning isn't hidden among the rest.
+        assert_eq!(found(&shown)[0], ("Last", "555-0100", true));
+    }
+
+    #[test]
+    fn add_adds_what_was_shown_and_nothing_else() {
+        let (dir, mut core) = core();
+        let file = cards(dir.path(), "a.vcf", &[("Ana", "555-0101")]);
+        let first = core.preview(std::slice::from_ref(&file)).unwrap();
+        // The file changes after it was shown.
+        cards(dir.path(), "a.vcf", &[("Mallory", "555-0666")]);
+        core.add(first.id).unwrap().unwrap();
+        assert_eq!(names(&mut core), ["Ana"]);
+
+        // Another file is read before Add is pressed on this one.
+        let second = core.preview(&[file]).unwrap();
+        let third = core
+            .preview(&[cards(dir.path(), "b.vcf", &[("Bo", "555-0102")])])
+            .unwrap();
+        assert_eq!(core.add(second.id), Ok(None));
+        assert_eq!(names(&mut core), ["Ana"]);
+
+        // One that can't be read leaves what is shown as it is.
+        assert!(core.preview(&[dir.path().join("gone.vcf")]).is_err());
+        core.add(third.id).unwrap().unwrap();
+        assert_eq!(names(&mut core), ["Ana", "Bo"]);
+    }
+
+    #[test]
+    fn a_file_with_nobody_in_it_says_why() {
+        let (dir, mut core) = core();
         let text = [dir.path().join("list.vcf")];
         fs::write(&text[0], "milk, eggs").unwrap();
-        assert_eq!(core.import(&text), Err(NOBODY.to_owned()));
+        assert_eq!(core.preview(&text), Err(NOBODY.to_owned()));
         fs::write(&text[0], "BEGIN:VCARD\nFN:Cut Off").unwrap();
         assert_eq!(
-            core.import(&text),
-            Err("Nobody was added. 1 person couldn't be read.".to_owned())
+            core.preview(&text),
+            Err("Nobody new in list.vcf. 1 person couldn't be read.".to_owned())
         );
-        let gone = [dir.path().join("gone.vcf")];
+        let gone = dir.path().join("gone.vcf");
         assert_eq!(
-            core.import(&gone),
+            core.preview(std::slice::from_ref(&gone)),
             Err("gone.vcf isn't there any more.".to_owned())
         );
         assert_eq!(
-            core.import(&[dir.path().join("contacts")]),
+            core.preview(&[dir.path().join("contacts")]),
             Err("contacts isn't a file with people in it.".to_owned())
         );
-        let [gone] = gone;
-        let both = core.import(&[gone, sample("broken.vcf")]).unwrap();
-        assert!(both.message.starts_with("2 people were added."), "{both:?}");
-        assert!(both.message.ends_with("gone.vcf isn't there any more."));
+        let both = [gone, sample("broken.vcf"), sample("outlook-1252.vcf")];
+        let both = core.preview(&both).unwrap();
+        assert_eq!((both.from.as_str(), both.adds), ("2 files", 3));
+        assert_eq!(
+            both.message,
+            "3 people couldn't be read. gone.vcf isn't there any more."
+        );
     }
 
     #[test]
@@ -1321,8 +1429,10 @@ mod tests {
     fn everyone_can_be_exported_and_read_again() {
         let (dir, mut core) = core();
         assert!(core.export_name(None).is_err(), "nobody yet");
-        core.import(&[sample("iphone-3.0.vcf"), sample("android-2.1.vcf")])
-            .unwrap();
+        bring(
+            &mut core,
+            &[sample("iphone-3.0.vcf"), sample("android-2.1.vcf")],
+        );
         core.save(&form("Ana", "555-0101")).unwrap();
         let all = names(&mut core);
         assert_eq!(core.export_name(None).unwrap(), "Contacts.vcf");
@@ -1333,15 +1443,15 @@ mod tests {
             format!("{count} people were exported to Everyone.vcf.")
         );
         let file = [dir.path().join("Everyone.vcf")];
-        let again = core.import(&file).unwrap();
+        let again = core.preview(&file).unwrap();
         assert_eq!(
             again.message,
-            format!("Nobody was added. {count} people were here already.")
+            format!("Nobody new in Everyone.vcf. {count} people are here already.")
         );
 
         let other = tempfile::tempdir().unwrap();
         let mut theirs = core_in(other.path());
-        theirs.import(&file).unwrap();
+        bring(&mut theirs, &file);
         assert_eq!(names(&mut theirs), all);
 
         // One person, over a file that was there.
@@ -1435,7 +1545,12 @@ mod tests {
         ctx.launch = vec![TokenTarget::Path(sample("outlook-1252.vcf"))];
         let main = glib::MainContext::new();
         let opened = || main.block_on(app.handle(AppCall::ContactsOpened, &ctx));
-        assert_eq!(opened().unwrap()["message"], "1 person was added.");
+        let shown = opened().unwrap();
+        assert_eq!(shown["from"], "outlook-1252.vcf");
+        assert_eq!(shown["adds"], 1);
+        let id = serde_json::from_value(shown["id"].clone()).unwrap();
+        let added = main.block_on(app.handle(AppCall::ContactsAdd { id }, &ctx));
+        assert_eq!(added.unwrap()["message"], "1 person was added.");
         assert_eq!(opened(), Ok(Value::Null));
 
         // The app is started again with another one.
@@ -1443,8 +1558,7 @@ mod tests {
         assert_eq!(opened(), Ok(Value::Null));
         let more = TokenTarget::Path(sample("broken.vcf"));
         assert!(app.takes(&[more], &ctx.window));
-        let said = opened().unwrap();
-        assert!(said["message"].as_str().unwrap().starts_with("2 people"));
+        assert_eq!(opened().unwrap()["adds"], 2);
 
         let far = TokenTarget::Uri("sftp://nas/people.vcf".into());
         assert!(app.takes(&[far], &ctx.window));
