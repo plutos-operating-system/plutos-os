@@ -2844,6 +2844,7 @@ dependencies = [
  "flate2",
  "iana-time-zone",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -3208,6 +3209,7 @@ dependencies = [
 name = "pikko-office"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "pikko-app-bridge",
  "pikko-apps-common",
  "pikko-apps-core",
