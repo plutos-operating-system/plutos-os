@@ -100,6 +100,9 @@ function Home() {
   const [showAll, setShowAll] = useState(false);
   const [clearArmed, setClearArmed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The host gave the home the keyboard (a Super tap, Ask Plutos, Super+D:
+  // the home replaced the dock) and hasn't had it back.
+  const heldRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<Item[]>([]);
   itemsRef.current = items;
@@ -196,6 +199,26 @@ function Home() {
         if (words === null) return;
         add({ id: newId("m"), at: nowSecs(), kind: "me", text: words });
         void ask(words);
+      }),
+      // A Super tap or the menu bar's Ask Plutos: the line where one types.
+      on("ask_bar_focus", () => {
+        heldRef.current = true;
+        inputRef.current?.focus();
+      }),
+      // Super+D: the first app, as the dock's was (the rail may come back
+      // a frame later, after a side panel goes full width).
+      on("keyboard_focus", () => {
+        heldRef.current = true;
+        const first = () => document.querySelector<HTMLButtonElement>(".rail .app");
+        const take = () => (first() ?? inputRef.current)?.focus();
+        if (first()) take();
+        else requestAnimationFrame(take);
+      }),
+      on("keyboard_released", () => {
+        if (!heldRef.current) return;
+        heldRef.current = false;
+        const a = document.activeElement;
+        if (a instanceof HTMLElement) a.blur();
       }),
       on("home_wallpaper", (d) => setBackdrop(backdropOf(d.name))),
       on("home_install", (d) => setCanInstall(d.available)),
@@ -318,10 +341,16 @@ function Home() {
     endRef.current?.scrollIntoView?.({ block: "end" });
   }, [items.length, working]);
 
-  // Ctrl+Space is the command bar; "/" is the composer.
+  // Ctrl+Space is the command bar; "/" is the composer; Esc gives back a
+  // keyboard the host gave.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.code === "Space") {
+      if (e.key === "Escape" && heldRef.current) {
+        heldRef.current = false;
+        const a = document.activeElement;
+        if (a instanceof HTMLElement) a.blur();
+        void call({ call: "surface_release_keyboard" }).catch(() => undefined);
+      } else if (e.ctrlKey && e.code === "Space") {
         e.preventDefault();
         call({ call: "shell_open", args: { target: "command_bar" } }).catch(() => undefined);
       } else if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
