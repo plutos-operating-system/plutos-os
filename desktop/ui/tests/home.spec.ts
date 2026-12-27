@@ -755,3 +755,32 @@ test("a suggestion for a repeated job comes under its result and is answered onc
   expect(kinds.indexOf("offer")).toBeGreaterThan(-1);
   expect(kinds.at(-1)).toBe("offer");
 });
+
+// Issue #406: the home replaced the dock, so the keys that lead to the ask
+// box (a Super tap, the menu bar's Ask Plutos, Super+D) come here.
+test("Super puts the keyboard in the Ask Plutos line, Super+D on the first app, and Esc gives it back", async ({ page }) => {
+  await mount(page, "home", [ASSISTANT, { event: "home_jobs", data: { jobs: [] } }]);
+  const line = page.getByPlaceholder(/Ask Plutos/);
+  await expect(line).toBeVisible();
+  await emit(page, { event: "ask_bar_focus", data: { placeholder: "Ask your computer anything" } });
+  await expect(line).toBeFocused();
+  // The host took it back (a second tap): nothing in the page keeps it.
+  await emit(page, { event: "keyboard_released" });
+  await expect(line).not.toBeFocused();
+  // Super+D: the home's first app, as the dock's was.
+  await emit(page, { event: "keyboard_focus" });
+  await expect(page.getByRole("button", { name: "Files", exact: true })).toBeFocused();
+  // Esc while the home holds the keyboard gives it back, once.
+  await clearCalls(page);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await calls(page)).filter((c) => c.call === "surface_release_keyboard")).toEqual([
+    { call: "surface_release_keyboard" },
+  ]);
+  await expect(page.getByRole("button", { name: "Files", exact: true })).not.toBeFocused();
+  // Not held: Esc asks the host for nothing.
+  await clearCalls(page);
+  await line.focus();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  expect((await calls(page)).filter((c) => c.call === "surface_release_keyboard")).toEqual([]);
+});
