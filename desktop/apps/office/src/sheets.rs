@@ -1905,6 +1905,7 @@ mod tests {
             row: 0,
             col: 0,
             input: input.into(),
+            fmt: None,
         };
         let first = book(m.current(1).unwrap());
         m.apply(1, first, 0, &[edit("2")]).unwrap();
