@@ -33,7 +33,7 @@ use pikko_apps_common::invoker::{
 };
 use pikko_apps_common::tokens::{existing_file, save_target};
 use pikko_apps_core::drafts::{DraftStore, MAX_DRAFT_BYTES, pid_alive, scan_orphans};
-use pikko_calc::{CalcError, Changed, Engine, Value as CalcValue};
+use pikko_calc::{CalcError, Changed, DateOrder, Engine, Value as CalcValue};
 use pikko_doc::{
     Body, CellEntry, Chart, ChartKind, Container, FORMAT_VERSION, Kind, MAX_BODY_BYTES,
     MAX_UNPACKED_BYTES, NumFmt, Series, Sheet, Workbook, free_chart_spot, load, save,
@@ -184,8 +184,16 @@ struct Origin {
     baseline: Workbook,
 }
 
+/// The day number of `unix` seconds on a clock `offset` seconds ahead of UTC.
+fn today_days_at(unix: i64, offset: i32) -> i32 {
+    ((unix + i64::from(offset)).div_euclid(86_400)) as i32
+}
+
+/// Today by the computer's own clock (its time zone), not UTC's.
 pub(crate) fn today_days() -> i32 {
-    (now_unix().div_euclid(86_400)) as i32
+    use chrono::Offset;
+    let offset = chrono::Local::now().offset().fix().local_minus_utc();
+    today_days_at(now_unix(), offset)
 }
 
 impl Session {
@@ -406,6 +414,8 @@ pub struct SheetsModule {
     handoff: Handoff,
     /// The editor lock and the outside-change checks (agent mode design 3.3).
     editors: Editors,
+    /// The order typed dates such as 5/1/2026 are read in (see [`SheetsModule::set_region`]).
+    date_order: Mutex<DateOrder>,
 }
 
 fn blank_workbook() -> Workbook {
@@ -552,7 +562,25 @@ impl SheetsModule {
             handoff: Handoff::new(export_program.clone()),
             export_program,
             editors: Editors::new(&pikko_state, pid, pid_start, agent_mode),
+            date_order: Mutex::new(DateOrder::default()),
         })
+    }
+
+    /// Typed dates are read in the date order of `locale` (a locale name such as `en_IN.UTF-8`,
+    /// see [`region_locale`]). Until this is called they are read month first.
+    pub fn set_region(&self, locale: &str) {
+        if let Ok(mut order) = self.date_order.lock() {
+            *order = pikko_calc::date_order_for_locale(locale);
+        }
+    }
+
+    /// `input` as a cell keeps it, when that is not what was typed: a date typed with the day
+    /// and the month (5/1/2026) becomes yyyy-mm-dd, read in the region's order. Kept that way,
+    /// it is the same day in a file opened in another region, and in the formula bar it reads
+    /// back as the same day.
+    fn kept_input(&self, input: &str) -> Option<String> {
+        let order = self.date_order.lock().map(|o| *o).unwrap_or_default();
+        pikko_calc::typed_date_as_iso(input, order)
     }
 
     /// Window `win` is gone for good: see [`DocsModule::forget`](crate::DocsModule::forget).
@@ -827,6 +855,8 @@ impl SheetsModule {
         if row >= MAX_ROWS || col >= MAX_COLS {
             return Err(NO_SUCH_CELL.to_owned());
         }
+        let kept = self.kept_input(input);
+        let input = kept.as_deref().unwrap_or(input);
         self.with_book(win, book, |s| {
             s.sheet(sheet)?;
             match s.engine.set(sheet as usize, row, col, input) {
@@ -928,23 +958,27 @@ impl SheetsModule {
         if edits.len() > MAX_EDITS {
             return Err("That is too many changes at once.".to_owned());
         }
+        let inputs: Vec<String> = edits
+            .iter()
+            .map(|e| self.kept_input(&e.input).unwrap_or_else(|| e.input.clone()))
+            .collect();
         self.with_book(win, book, |s| {
             s.sheet(sheet)?;
             let names: Vec<String> = s.sheets.iter().map(|d| d.name.clone()).collect();
             let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            for e in edits {
+            for (e, input) in edits.iter().zip(&inputs) {
                 if e.row >= MAX_ROWS || e.col >= MAX_COLS {
                     return Err(NO_SUCH_CELL.to_owned());
                 }
-                validate_cell_input(&e.input, &name_refs).map_err(|e| e.to_string())?;
+                validate_cell_input(input, &name_refs).map_err(|e| e.to_string())?;
             }
             let mut undo: Vec<(u32, u32, String)> = Vec::new();
             let mut touched: Vec<Changed> = Vec::new();
-            for e in edits {
+            for (e, input) in edits.iter().zip(&inputs) {
                 let old = s.input_at(sheet, e.row, e.col);
-                match s.engine.set(sheet as usize, e.row, e.col, &e.input) {
+                match s.engine.set(sheet as usize, e.row, e.col, input) {
                     Ok(changed) => {
-                        s.store(sheet, e.row, e.col, &e.input);
+                        s.store(sheet, e.row, e.col, input);
                         undo.push((e.row, e.col, old));
                         touched.extend(changed);
                     }
@@ -1722,6 +1756,21 @@ impl SheetsModule {
     }
 }
 
+/// The locale Sheets reads typed dates by: the region chosen in Settings (`region`; empty
+/// or `None` when there is none), else the first of `LC_ALL`, `LC_TIME` and `LANG` that `env`
+/// has, else nothing (read month first).
+pub fn region_locale(region: Option<&str>, env: impl Fn(&str) -> Option<String>) -> String {
+    region
+        .filter(|r| !r.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            ["LC_ALL", "LC_TIME", "LANG"]
+                .iter()
+                .find_map(|k| env(k).filter(|v| !v.is_empty()))
+        })
+        .unwrap_or_default()
+}
+
 /// Is `input` a date a person typed (2026-12-25, 12/25/2026) or `=TODAY()`, which the engine reads
 /// as a day number (`value`)? Only then does the cell get the Date format.
 fn typed_a_date(input: &str, value: &CalcValue) -> bool {
@@ -1745,6 +1794,20 @@ fn typed_a_date(input: &str, value: &CalcValue) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn today_is_the_day_on_the_computers_clock() {
+        // 2026-12-25 20:30 UTC.
+        let at = 1798230600_i64;
+        let utc_day = (at / 86_400) as i32;
+        // India, 5.5 hours ahead: it is already 02:00 the next day.
+        assert_eq!(today_days_at(at, 5 * 3600 + 1800), utc_day + 1);
+        // New York, 5 hours behind: still the same day at 15:30,
+        assert_eq!(today_days_at(at, -5 * 3600), utc_day);
+        // and at 02:00 UTC the next morning it is still the evening before.
+        assert_eq!(today_days_at(at + 5 * 3600 + 1800, -5 * 3600), utc_day);
+        assert_eq!(today_days_at(at, 0), utc_day);
+    }
 
     /// A home with one saved workbook (A1 "1"), open in window 1.
     fn saved(dir: &Path) -> (Arc<SheetsModule>, Roots, PathBuf) {

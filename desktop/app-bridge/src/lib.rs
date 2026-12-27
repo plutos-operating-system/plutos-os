@@ -45,10 +45,11 @@ mod video;
 pub use access::AccessReply;
 pub use accounts::{AccountView, AccountsListReply, PasswordChangeReply};
 pub use ai::{
-    AiAppChoice, AiCloudLogItem, AiEvent, AiFeed, AiFormality, AiKeyReply, AiNeverShowReply,
-    AiNotesCloud, AiNoticed, AiOverviewReply, AiPapApp, AiPapReply, AiPapSite, AiPapSwitches,
-    AiPrefChoice, AiPrefsView, AiPrivacyReply, AiRepeatsReply, AiSpendView, AiStatusView, AiTier,
-    AiTierChoice, AiTierView, AiTone,
+    AiAppChoice, AiCloudLogItem, AiConnector, AiConnectorKind, AiConnectorTool, AiConnectorsReply,
+    AiEvent, AiFeed, AiFormality, AiKeyReply, AiNeverShowReply, AiNotesCloud, AiNoticed,
+    AiOverviewReply, AiPapApp, AiPapReply, AiPapSite, AiPapSwitches, AiPrefChoice, AiPrefsView,
+    AiPrivacyReply, AiRepeatsReply, AiSpendView, AiStatusView, AiTier, AiTierChoice, AiTierView,
+    AiTone,
 };
 pub use apps::{
     AppChoice, AppsDefaultsReply, AppsPermissionsReply, AppsStartupReply, DefaultKind, DefaultRow,
@@ -70,13 +71,15 @@ pub use calendar::{
 };
 pub use call::{
     Angle, AppAgentReply, AppCall, AppEnvelope, AppId, AppNs, CalcEvalReply, CalcGroupingReply,
-    CalcLoadReply, CalcState, CalcTab, CamMode, ConvCategory, ConvertCall, ConvertState, EvalMode,
-    ExportFormat, FileResultView, GroupingView, HandoffStep, HistoryRow, HwCall, LEGACY_COMMANDS,
-    MAX_OFFICE_TABS, MixName, NoteRow, NoteView, NotesCloudChoice, NotesEvent, NotesListReply,
-    NotesSummary, OfficeTemplate, PasteMode, PhotoCrop, PhotoEdits, PhotoGroupBy, PrefKey,
-    PrefValue, Recovered, Repeat, SETTINGS_PAGES, ScanEnhance, SettingsEvent, SheetChartKind,
-    SheetEdit, SheetExportFormat, SheetFormat, SlideExportFormat, UnitGroup, UnitView, ViewerChunk,
-    ViewerInfoReply, ViewerPdfInfoReply, allowed,
+    CalcLoadReply, CalcState, CalcTab, CamMode, ConvCategory, ConvertCall, ConvertState,
+    EditorAnswer, EditorChanged, EditorDisk, EditorEvent, EditorFile, EditorFound, EditorLines,
+    EditorReplaced, EditorSaved, EditorView, EvalMode, ExportFormat, FileResultView, GroupingView,
+    HandoffStep, HistoryRow, HwCall, LEGACY_COMMANDS, MAX_OFFICE_TABS, MixName, NoteRow, NoteView,
+    NotesCloudChoice, NotesEvent, NotesListReply, NotesSummary, OfficeTemplate, PasteMode,
+    PhotoCrop, PhotoEdits, PhotoGroupBy, PrefKey, PrefValue, Recovered, Repeat, SETTINGS_PAGES,
+    ScanEnhance, SettingsEvent, SheetChartKind, SheetEdit, SheetExportFormat, SheetFormat,
+    SlideExportFormat, UnitGroup, UnitView, ViewerChunk, ViewerInfoReply, ViewerPdfInfoReply,
+    allowed,
 };
 pub use contacts::{
     ContactAddress, ContactBirthday, ContactEntry, ContactForm, ContactKind, ContactRow,
