@@ -1420,7 +1420,10 @@ fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
             assert!(cuts > 0, "the check was never cut off");
             assert!(matches!(run.unwrap().unwrap(), Waiting::Carried { .. }));
             let next = grub_start(&w);
-            assert_eq!(next, snap.id, "the update is used after an orderly shutdown");
+            assert_eq!(
+                next, snap.id,
+                "the update is used after an orderly shutdown"
+            );
             assert_has_saved_files(&w, &next, "the normal path");
             started(&w, &next);
             assert_eq!(grubenv(&w)["good_root"], snap.id);
@@ -1429,7 +1432,10 @@ fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
         cuts += 1;
         // Stopped at its k-th step (a timeout, or the power going during the shutdown).
         let first = grub_start(&w);
-        assert_eq!(first, "@", "cut off at step {k}: the waiting update was started");
+        assert_eq!(
+            first, "@",
+            "cut off at step {k}: the waiting update was started"
+        );
         assert_has_saved_files(&w, &first, &format!("cut off at step {k}"));
         started(&w, &first);
         // The next orderly shutdown either brings the update up to date or drops it.
@@ -1461,8 +1467,16 @@ fn an_update_already_named_for_the_next_start_waits_for_an_orderly_shutdown() {
         other => panic!("{other:?}"),
     }
     save_files(&w);
-    assert_eq!(grub_start(&w), "@", "a power cut now starts the running system");
-    assert_eq!(grubenv(&w)["ready_root"], snap.id, "and the update still waits");
+    assert_eq!(
+        grub_start(&w),
+        "@",
+        "a power cut now starts the running system"
+    );
+    assert_eq!(
+        grubenv(&w)["ready_root"],
+        snap.id,
+        "and the update still waits"
+    );
 }
 
 #[test]
@@ -1499,11 +1513,7 @@ fn going_back_replaces_a_waiting_update_and_discard_forgets_it() {
         Some(snap.id.as_str())
     );
     assert!(!w.ctx.snapshot(&snap.id).exists());
-    assert!(
-        grubenv(&w)
-            .get("ready_root")
-            .is_none_or(|v| v.is_empty())
-    );
+    assert!(grubenv(&w).get("ready_root").is_none_or(|v| v.is_empty()));
     assert_eq!(backend::status(&w.ctx, &w.fake).unwrap().prepared, None);
     // a waiting update, then the person goes back to an older version: that is the next start
     let mut c2 = w.ctx.clone();
@@ -1523,7 +1533,10 @@ fn going_back_replaces_a_waiting_update_and_discard_forgets_it() {
     // go back to the install's own root from a saved version: the waiting record goes
     write(
         &w.ctx.cmdline,
-        &format!("root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n", "u0"),
+        &format!(
+            "root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n",
+            "u0"
+        ),
     );
     backend::rollback(&c3, &w.fake, "@").unwrap();
     let env = grubenv(&w);
