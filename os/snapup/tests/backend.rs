@@ -1559,7 +1559,10 @@ fn a_large_carry_runs_few_copies_and_names_the_next_start_last() {
     std::fs::create_dir_all(w.ctx.root.join("opt/bulk")).unwrap();
     let snap = prepared(&w);
     for i in 0..MANY {
-        write(&w.ctx.root.join(format!("opt/bulk/f{i}")), &format!("{i}\n"));
+        write(
+            &w.ctx.root.join(format!("opt/bulk/f{i}")),
+            &format!("{i}\n"),
+        );
     }
     write(&w.ctx.root.join("var/lib/newapp/db/one"), "one\n");
     w.fake.calls.lock().unwrap().clear();
