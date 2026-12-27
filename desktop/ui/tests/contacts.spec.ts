@@ -458,6 +458,49 @@ for (const how of ["Save", "Cancel"]) {
   });
 }
 
+test("a file opened while people are added stays when they are", async ({ page }) => {
+  await open(page, { contacts_import: file(), contacts_add: said("1 person was added.", true, "ana") });
+  await expect.poll(async () => (await sent(page, "contacts_opened")).length).toBe(1);
+  await button(page, "Import…").click();
+  await expect(asks(page)).toBeFocused();
+  await late(page, "contacts_add");
+  await button(page, "Add").click();
+  await setReply(page, "contacts_opened", file({ id: "file-2", from: "more.vcf", adds: 5 }));
+  await emitApp(page, { event: "opened" });
+  await expect(asks(page, "Add 5 people?")).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(toast(page)).toContainText("1 person was added.");
+  await expect.poll(async () => (await sent(page, "contacts_list")).length).toBeGreaterThan(1);
+  await page.clock.runFor(1000);
+  await expect(asks(page, "Add 5 people?")).toBeVisible();
+  await expect(person(page)).toHaveCount(0);
+});
+
+test("a file that waits is shown however the form is left, and says no more that it waits", async ({ page }) => {
+  await open(page);
+  await expect.poll(async () => (await sent(page, "contacts_opened")).length).toBe(1);
+  await edit(page);
+  await field(page, "Company").fill("Rua Nova Bakery");
+  await setReply(page, "contacts_opened", file());
+  await emitApp(page, { event: "opened" });
+  await expect(toast(page)).toContainText("team.vcf is shown once");
+  // Typed back by hand: there is nothing to save, and the list may be used.
+  await field(page, "Company").fill("Rua Bakery");
+  await button(page, /^Cy Adeyemi/).click();
+  await expect(asks(page)).toBeFocused();
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test("Cancel goes back to who was shown", async ({ page }) => {
+  await open(page, { contacts_import: file() });
+  await button(page, /^Ana Pires/).click();
+  await expect(person(page)).toBeVisible();
+  await button(page, "Import…").click();
+  await button(page, "Cancel").click();
+  await expect(person(page)).toBeVisible();
+  await expect(button(page, "Edit")).toBeFocused();
+});
+
 test("one person or everyone goes to a file", async ({ page }) => {
   await open(page, { contacts_export: said("3 people were exported to Contacts.vcf.", false) });
   await button(page, "Export all…").click();

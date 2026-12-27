@@ -1497,7 +1497,7 @@ mod tests {
         fs::write(&text[0], "BEGIN:VCARD\nFN:Cut Off").unwrap();
         assert_eq!(
             core.preview(&text),
-            Err("Nobody new in list.vcf. 1 person couldn't be read.".to_owned())
+            Err("Nobody to add in list.vcf. 1 person couldn't be read.".to_owned())
         );
         let gone = dir.path().join("gone.vcf");
         assert_eq!(
