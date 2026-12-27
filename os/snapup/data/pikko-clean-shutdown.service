@@ -27,9 +27,10 @@ ExecStop=/usr/bin/pikko-snapup mark-clean-shutdown
 # as the next start, and the update waits for the next orderly shutdown (plutos-os#743).
 # A failure here never blocks a shutdown.
 ExecStop=-/usr/bin/pikko-snapup drop-stale
-# The step reads /var/lib, /opt, /usr/local, /root and /srv twice and carries changes with reflink
-# copies, which takes seconds; a computer with very many files there (containers) takes longer.
-# Cut off, it is safe (see above), so this bounds how long a shutdown waits for it.
+# Measured on btrfs: nothing saved 0.05 s; 100,000 files present and nothing saved 3 s;
+# 50,000 new files in a new folder 10 s; one 2 GB file 6 s. Copies go in batches, so 50,000 new
+# files in an existing folder no longer take one program each (146 s before). 3 minutes leaves
+# room for slower disks. Cut off, the step is safe (see above): the update waits.
 TimeoutStopSec=3min
 
 [Install]

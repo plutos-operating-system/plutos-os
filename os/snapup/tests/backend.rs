@@ -1550,3 +1550,43 @@ fn going_back_replaces_a_waiting_update_and_discard_forgets_it() {
     );
     assert_eq!(grubenv(&w)["next_root"], "@");
 }
+
+#[test]
+fn a_large_carry_runs_few_copies_and_names_the_next_start_last() {
+    use backend::Waiting;
+    const MANY: usize = 2500;
+    let w = world_with_saved_files();
+    std::fs::create_dir_all(w.ctx.root.join("opt/bulk")).unwrap();
+    let snap = prepared(&w);
+    for i in 0..MANY {
+        write(&w.ctx.root.join(format!("opt/bulk/f{i}")), &format!("{i}\n"));
+    }
+    write(&w.ctx.root.join("var/lib/newapp/db/one"), "one\n");
+    w.fake.calls.lock().unwrap().clear();
+    let Waiting::Carried { id, count } = backend::drop_if_stale(&w.ctx, &w.fake).unwrap() else {
+        panic!("expected the files to be carried")
+    };
+    assert_eq!(id, snap.id);
+    assert!(count >= MANY, "{count}");
+    let calls = w.fake.calls.lock().unwrap().clone();
+    let copies = calls.iter().filter(|c| c[0] == "cp").count();
+    // one `cp` per folder and per thousand names: 3 for opt/bulk, 1 for var/lib
+    assert!(copies <= 4, "{copies} copies for {MANY} files");
+    // naming the next start is the very last thing it does
+    let last = calls.last().unwrap();
+    assert_eq!(last[0], "grub-editenv");
+    assert_eq!(last[2], "set");
+    assert!(last.contains(&format!("next_root={}", snap.id)), "{last:?}");
+    let copy = w.ctx.snapshot(&snap.id);
+    for i in [0, 999, 1000, MANY - 1] {
+        assert_eq!(
+            std::fs::read_to_string(copy.join(format!("opt/bulk/f{i}"))).unwrap(),
+            format!("{i}\n")
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(copy.join("var/lib/newapp/db/one")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(grub_start(&w), snap.id);
+}
