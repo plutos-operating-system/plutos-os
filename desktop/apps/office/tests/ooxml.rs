@@ -297,7 +297,9 @@ fn a_date_typed_into_an_excel_file_with_no_styles_part_saves() {
     let roots = home.roots();
     let info = m.open(1, &path, &roots).expect("opens");
     assert_eq!(info["format"], "xlsx");
-    let c = m.set_cell(1, book_of(&info), 0, 0, 3, "2026-12-25").unwrap();
+    let c = m
+        .set_cell(1, book_of(&info), 0, 0, 3, "2026-12-25")
+        .unwrap();
     assert_eq!(c["cells"][0]["fmt"], "date", "{c}");
     m.save(1, book_of(&info), &roots)
         .expect("a typed date saves into a file with no styles part");

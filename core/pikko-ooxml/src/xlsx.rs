@@ -77,7 +77,8 @@ const SHEET_ORDER: &[&str] = &[
     "tableParts",
     "extLst",
 ];
-const REL_STYLES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+const REL_STYLES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 const CT_STYLES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
 /// The smallest styles part Excel takes: one font, the two fills it expects, one border, and
 /// the Normal style. A file with no styles part gets this one when a cell is given a format.
@@ -1587,7 +1588,11 @@ impl XlsxFile {
     /// A new styles part beside the workbook part, for a file that had none: its relationship
     /// from the workbook and its content type. Returns the part's name.
     fn add_styles_part(&mut self) -> Result<String, OoxmlError> {
-        let dir = self.main.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+        let dir = self
+            .main
+            .rsplit_once('/')
+            .map_or("", |(d, _)| d)
+            .to_string();
         let full = |t: &str| {
             if dir.is_empty() {
                 t.to_string()

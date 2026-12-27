@@ -689,20 +689,20 @@ fn a_format_in_a_file_with_no_styles_part_adds_one() {
     f.apply_ops(
         &[
             SheetOp::SetCells {
-                sheet: "Sheet1".into(),
+                sheet: "Data".into(),
                 cells: vec![
                     ("D1".into(), "2026-12-25".into()),
                     ("E1".into(), "0.5".into()),
                 ],
             },
             SheetOp::SetFormat {
-                sheet: "Sheet1".into(),
+                sheet: "Data".into(),
                 cell: "D1".into(),
                 fmt: Some(NumFmt::Date),
                 bold: None,
             },
             SheetOp::SetFormat {
-                sheet: "Sheet1".into(),
+                sheet: "Data".into(),
                 cell: "E1".into(),
                 fmt: Some(NumFmt::Percent),
                 bold: Some(true),
@@ -715,17 +715,17 @@ fn a_format_in_a_file_with_no_styles_part_adds_one() {
 
     // The formats are there when the file is opened again.
     let wb = again.view().unwrap();
-    let d1 = cell(&wb, "Sheet1", "D1").expect("D1");
+    let d1 = cell(&wb, "Data", "D1").expect("D1");
     assert_eq!(d1.fmt, NumFmt::Date);
-    let e1 = cell(&wb, "Sheet1", "E1").expect("E1");
+    let e1 = cell(&wb, "Data", "E1").expect("E1");
     assert_eq!(e1.fmt, NumFmt::Percent);
     assert!(e1.bold);
     let engine = Engine::new(&wb, TODAY);
     assert_eq!(engine.value(0, 0, 3), Value::Number(46381.0));
     assert_eq!(engine.value(0, 0, 4), Value::Number(0.5));
     // What was in the file is still there.
-    assert_eq!(input(&wb, "Sheet1", "A1"), "2");
-    assert_eq!(input(&wb, "Sheet1", "C1"), "=A1+B1");
+    assert_eq!(input(&wb, "Data", "A1"), "2");
+    assert_eq!(input(&wb, "Data", "C1"), "=A1+B1");
     assert_eq!(engine.value(0, 0, 2), Value::Number(5.0));
 
     // A styles part, its relationship from the workbook and its content type; nothing else
@@ -741,24 +741,32 @@ fn a_format_in_a_file_with_no_styles_part_adds_one() {
         ]
     );
     let rels = text(&bytes, "xl/_rels/workbook.xml.rels");
-    assert!(
-        rels.contains("Target=\"worksheets/sheet1.xml\""),
+    assert!(rels.contains("Target=\"worksheets/sheet1.xml\""), "{rels}");
+    assert_eq!(
+        count_in(
+            &bytes,
+            "xl/_rels/workbook.xml.rels",
+            "relationships/styles\""
+        ),
+        1,
         "{rels}"
     );
-    assert_eq!(count_in(&bytes, "xl/_rels/workbook.xml.rels", "relationships/styles\""), 1, "{rels}");
     assert!(rels.contains("Target=\"styles.xml\""), "{rels}");
     let types = text(&bytes, "[Content_Types].xml");
     assert!(
         types.contains("PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\""),
         "{types}"
     );
-    assert!(types.contains("PartName=\"/xl/worksheets/sheet1.xml\""), "{types}");
+    assert!(
+        types.contains("PartName=\"/xl/worksheets/sheet1.xml\""),
+        "{types}"
+    );
 
     // Another format later uses the same part: no second one.
     again
         .apply_ops(
             &[SheetOp::SetFormat {
-                sheet: "Sheet1".into(),
+                sheet: "Data".into(),
                 cell: "A1".into(),
                 fmt: Some(NumFmt::Number2),
                 bold: None,
@@ -767,11 +775,21 @@ fn a_format_in_a_file_with_no_styles_part_adds_one() {
         )
         .unwrap();
     let (bytes2, mut third) = reopen(&mut again);
-    assert_eq!(count_in(&bytes2, "xl/_rels/workbook.xml.rels", "relationships/styles\""), 1);
-    assert_eq!(count_in(&bytes2, "[Content_Types].xml", "/xl/styles.xml"), 1);
+    assert_eq!(
+        count_in(
+            &bytes2,
+            "xl/_rels/workbook.xml.rels",
+            "relationships/styles\""
+        ),
+        1
+    );
+    assert_eq!(
+        count_in(&bytes2, "[Content_Types].xml", "/xl/styles.xml"),
+        1
+    );
     let wb3 = third.view().unwrap();
-    assert_eq!(cell(&wb3, "Sheet1", "A1").unwrap().fmt, NumFmt::Number2);
-    assert_eq!(cell(&wb3, "Sheet1", "D1").unwrap().fmt, NumFmt::Date);
+    assert_eq!(cell(&wb3, "Data", "A1").unwrap().fmt, NumFmt::Number2);
+    assert_eq!(cell(&wb3, "Data", "D1").unwrap().fmt, NumFmt::Date);
 }
 
 #[test]
@@ -781,7 +799,7 @@ fn a_failed_operation_adds_no_styles_part() {
     let r = f.apply_ops(
         &[
             SheetOp::SetFormat {
-                sheet: "Sheet1".into(),
+                sheet: "Data".into(),
                 cell: "A1".into(),
                 fmt: Some(NumFmt::Date),
                 bold: None,
