@@ -161,3 +161,25 @@ fn a_two_digit_year_shows_as_a_date() {
     assert_eq!(c["shown"], "2026-12-25", "{c}");
     assert_eq!(c["fmt"], "date", "{c}");
 }
+
+#[test]
+fn the_region_chosen_in_settings_comes_before_the_locale() {
+    use pikko_office::sheets::region_locale;
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |k: &str| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    };
+    let us = env(&[("LANG", "en_US.UTF-8")]);
+    assert_eq!(region_locale(Some("en_IN.UTF-8"), us), "en_IN.UTF-8");
+    let time = env(&[("LC_TIME", "en_GB.UTF-8"), ("LANG", "en_US.UTF-8")]);
+    assert_eq!(region_locale(Some(""), time), "en_GB.UTF-8");
+    let all = env(&[("LC_ALL", "de_DE.UTF-8"), ("LC_TIME", "en_GB.UTF-8")]);
+    assert_eq!(region_locale(None, all), "de_DE.UTF-8");
+    let empty = env(&[("LC_ALL", ""), ("LANG", "en_US.UTF-8")]);
+    assert_eq!(region_locale(None, empty), "en_US.UTF-8");
+    assert_eq!(region_locale(None, env(&[])), "");
+}
