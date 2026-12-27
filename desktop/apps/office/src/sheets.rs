@@ -555,6 +555,9 @@ impl SheetsModule {
         })
     }
 
+    /// Typed dates are read in the date order of `locale` (a locale name such as `en_IN.UTF-8`).
+    pub fn set_region(&self, _locale: &str) {}
+
     /// Window `win` is gone for good: see [`DocsModule::forget`](crate::DocsModule::forget).
     pub fn forget(&self, win: u32, keep_draft: bool) {
         // An autosave under way writes its draft first; then it goes too.

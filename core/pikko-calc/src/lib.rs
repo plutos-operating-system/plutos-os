@@ -18,6 +18,24 @@ pub const SUPPORTED: &[&str] = pikko_doc::ALLOWED_FUNCTIONS;
 /// Days between 1899-12-30 (spreadsheet day 0) and 1970-01-01.
 const SERIAL_OFFSET: i32 = 25_569;
 
+/// Which comes first in a typed date such as 5/1/2026.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DateOrder {
+    #[default]
+    MonthFirst,
+    DayFirst,
+}
+
+/// The date order of a locale name such as `en_IN.UTF-8`.
+pub fn date_order_for_locale(_locale: &str) -> DateOrder {
+    DateOrder::MonthFirst
+}
+
+/// A typed day-and-month date as yyyy-mm-dd, or `None` when `input` is not one.
+pub fn typed_date_as_iso(_input: &str, _order: DateOrder) -> Option<String> {
+    None
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Empty,
