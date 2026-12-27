@@ -485,7 +485,7 @@ pub fn drop_if_stale(ctx: &Ctx, r: &dyn Runner) -> Result<Waiting> {
     if env.get("tries").is_some_and(|t| !t.is_empty()) {
         return Ok(Waiting::Fresh); // it is already being tried
     }
-    let mut snaps = load_snaps(ctx);
+    let snaps = load_snaps(ctx);
     if !is_prepared_update(ctx, &snaps, &next) {
         return Ok(Waiting::Nothing);
     }
