@@ -1073,7 +1073,7 @@ impl DocsModule {
     }
 
     /// Throws away the kept text (the person said so).
-    pub fn recover_drop(&self) -> Value {
+    pub fn recover_drop(&self, _win: u32) -> Value {
         for d in scan_orphans(&self.state_dir, &pid_alive)
             .into_iter()
             .filter(|d| d.app == "docs")

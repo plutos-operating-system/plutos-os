@@ -1520,7 +1520,7 @@ impl SheetsModule {
     }
 
     /// Whether a workbook was kept from an earlier run whose owner is gone.
-    pub fn recover_find(&self) -> Value {
+    pub fn recover_find(&self, _win: u32) -> Value {
         match self.newest_orphan() {
             Some(_) => json!({ "found": true, "message": KEPT_TEXT }),
             None => json!({ "found": false }),
@@ -1552,7 +1552,7 @@ impl SheetsModule {
     }
 
     /// Throws away the kept workbooks (the person said so).
-    pub fn recover_drop(&self) -> Value {
+    pub fn recover_drop(&self, _win: u32) -> Value {
         for d in scan_orphans(&self.state_dir, &pid_alive)
             .into_iter()
             .filter(|d| d.app == "sheets")
