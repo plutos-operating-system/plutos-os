@@ -561,7 +561,14 @@ fn a_label_around_a_password_field_shows_no_words_and_isnt_blacked_out() {
         "states": ["editable", "sensitive", "showing", "visible", "focusable"],
         "extents": ext(120, 340, 180, 17), "value": "hunter2-SECRET-PW", "children": []});
     let words = d.words("NEAR-PW-7f1 here", 10, 340, 0, json!({}), Seen::Shown);
-    let label = el("label", "NEAR-PW-7f1 here", "label", 340, words, json!([pw]));
+    let label = el(
+        "label",
+        "NEAR-PW-7f1 here",
+        "label",
+        340,
+        words,
+        json!([pw]),
+    );
     v["apps"][0]["root"]["children"][0]["children"][0]["children"]
         .as_array_mut()
         .unwrap()
@@ -577,10 +584,7 @@ fn a_label_around_a_password_field_shows_no_words_and_isnt_blacked_out() {
         .unwrap();
     assert!(!label.states.contains(States::SECURE), "{label:?}");
     assert_eq!(label.value, None);
-    let page = nodes
-        .iter()
-        .find(|n| n.role == Role::RootWebArea)
-        .unwrap();
+    let page = nodes.iter().find(|n| n.role == Role::RootWebArea).unwrap();
     assert!(!page.states.contains(States::SECURE), "{page:?}");
     assert!(!strings(&nodes).iter().any(|s| s.contains("NEAR-PW")));
     nothing_secret(&nodes);

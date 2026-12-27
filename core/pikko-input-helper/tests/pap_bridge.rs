@@ -579,9 +579,15 @@ fn a_text_field_around_a_password_field_is_secure_too() {
     );
     // A picture blacks out the outer field and the password field, not the
     // window.
-    let inner = nodes.iter().find(|n| n.role == Role::PasswordInput).unwrap();
+    let inner = nodes
+        .iter()
+        .find(|n| n.role == Role::PasswordInput)
+        .unwrap();
     let black = blacked_out(&nodes);
-    assert!(black.contains(&outer.id) && black.contains(&inner.id), "{black:?}");
+    assert!(
+        black.contains(&outer.id) && black.contains(&inner.id),
+        "{black:?}"
+    );
     assert!(!black.contains(&nodes[0].id), "{black:?}");
     assert_never_sent(&nodes, "hunter2");
 }
@@ -622,11 +628,17 @@ fn a_text_field_two_levels_above_a_password_field_is_secure_too() {
         .unwrap();
     assert!(!middle.states.contains(States::SECURE));
     assert_eq!(middle.value, None);
-    let inner = nodes.iter().find(|n| n.role == Role::PasswordInput).unwrap();
+    let inner = nodes
+        .iter()
+        .find(|n| n.role == Role::PasswordInput)
+        .unwrap();
     // A picture blacks out the outer field and the password field, not the
     // window.
     let black = blacked_out(&nodes);
-    assert!(black.contains(&outer.id) && black.contains(&inner.id), "{black:?}");
+    assert!(
+        black.contains(&outer.id) && black.contains(&inner.id),
+        "{black:?}"
+    );
     assert!(!black.contains(&nodes[0].id), "{black:?}");
     assert_never_sent(&nodes, "hunter2");
 }
@@ -777,7 +789,10 @@ fn a_text_field_the_reader_left_unmarked_around_a_password_field_is_secure() {
     let outer = named(&nodes, Role::TextInput, "Password");
     assert!(outer.states.contains(States::SECURE));
     assert_eq!(outer.value, None);
-    let inner = nodes.iter().find(|n| n.role == Role::PasswordInput).unwrap();
+    let inner = nodes
+        .iter()
+        .find(|n| n.role == Role::PasswordInput)
+        .unwrap();
     let mut black = blacked_out(&nodes);
     black.sort_unstable();
     let mut want = vec![outer.id, inner.id];
@@ -788,21 +803,41 @@ fn a_text_field_the_reader_left_unmarked_around_a_password_field_is_secure() {
 
 #[test]
 fn a_password_field_with_no_box_leaves_what_holds_it_black() {
-    // Failing closed: what can't be blacked out by itself is blacked out
-    // with what holds it, as before.
-    for extents in [json!(null), json!({"x": 10, "y": 40, "width": 0, "height": 20})] {
+    // Failing closed: a password field that can't be blacked out by itself
+    // (no box, an empty one, or left out of the read) is blacked out with
+    // what holds it, as before. With no box at all the walker already hides
+    // the window whole.
+    let none = json!(null);
+    let empty = json!({"x": 10, "y": 40, "width": 0, "height": 20});
+    let boxed = json!({"x": 10, "y": 40, "width": 100, "height": 20});
+    let cut = Caps {
+        window_nodes: 2,
+        ..Caps::desktop()
+    };
+    for (extents, caps, must_read) in [
+        (none, Caps::desktop(), false),
+        (empty, Caps::desktop(), false),
+        (boxed, cut, true),
+    ] {
         let mut ids = IdAlloc::new();
         let mut p = password("Password", 40);
         p["extents"] = extents.clone();
         let mut pane = node("panel", "Sign in", &["sensitive"], 10);
         pane["children"] = json!([p]);
-        let (out, _) = bridge_with(
-            &made_up(json!([pane])),
-            &[made_up_window()],
-            &mut ids,
-            Caps::desktop(),
+        let (out, _) = bridge_with(&made_up(json!([pane])), &[made_up_window()], &mut ids, caps);
+        assert_eq!(out.len(), 1);
+        let nodes = match out.into_iter().next().unwrap().1 {
+            BridgeRead::Read(nodes, _) => nodes,
+            BridgeRead::HiddenWhole { .. } if !must_read => continue,
+            other => panic!("{extents}: {other:?}"),
+        };
+        let boxed_field = |n: &Node| {
+            n.role == Role::PasswordInput && n.bounds.is_some_and(|b| b.w > 0 && b.h > 0)
+        };
+        assert!(
+            !nodes.iter().any(boxed_field),
+            "{extents}: the case has a password field with a box"
         );
-        let (nodes, _) = only_read(out);
         let pane = named(&nodes, Role::GenericContainer, "Sign in");
         assert!(pane.states.contains(States::SECURE), "{extents}: {pane:#?}");
         assert!(nodes[0].states.contains(States::SECURE), "{extents}");
