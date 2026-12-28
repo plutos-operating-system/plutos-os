@@ -10,6 +10,8 @@
 #   (the home replaced the desktop icons); Esc gives it back.
 # - The menu bar's Ask Plutos (`shell_open ask_bar`) puts it in the line.
 # - A window that opens while the home holds the keyboard gets it.
+# - Up over an app, the line under the greeting says what is open (ADR-0066);
+#   back under the windows, it doesn't.
 # Read through the AT-SPI tree, as a screen reader would.
 # rig_wait takes its command in single quotes on purpose; it is eval'd later.
 # shellcheck disable=SC2016
@@ -171,11 +173,14 @@ expect_typed "$APP_TEXT" "a" "the app has the keyboard to start with"
 
 rig_key super
 expect_line "Super, app in front: the keyboard is in the Ask Plutos line"
+says_open() { rig_atspi_dump | grep -qF "TestApp is open."; }
+rig_wait 'says_open' 10 || fail "not said" "TestApp is open." "up over the app, the home says what is open"
 rig_type "q"
 rig_wait '[ "$(composer)" = "focused|q" ]' 10 || fail "$(composer)" "focused|q" "typing goes in the line, over the app"
 rig_assert_eq "$(typed "$APP_TEXT")" "a" "and not to the app"
 rig_key Escape
 expect_line_let_go "Esc gives the keyboard back"
+rig_wait '! says_open' 10 || fail "still said" "Nothing is running." "back under the windows, it doesn't"
 rig_type "b"
 expect_typed "$APP_TEXT" "ab" "after Esc the app has the keyboard again"
 

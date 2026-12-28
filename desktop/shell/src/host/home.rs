@@ -32,7 +32,7 @@ use pikko_ringer::client as ringer;
 use pikko_shell_core::agent::{AgentDown, AgentSignal};
 use pikko_shell_core::dock::{MAX_CARD_MESSAGE, card_text};
 use pikko_shell_core::home::{
-    ThreadStore, clean_text, home_clock, home_file, home_job, home_review, jobs_running,
+    ThreadStore, clean_text, home_clock, home_file, home_job, home_review, jobs_running, open_apps,
 };
 use pikko_shell_core::wallpaper::DEFAULT_WALLPAPER;
 use serde_json::{Value, json};
@@ -488,6 +488,15 @@ impl Host {
         if self.home_panel.get() {
             self.emit_home(&Event::HomeLayout { panel: false });
         }
+        // Over open windows the page is plain white and says what is open.
+        let open = {
+            let apps = self.menubar.borrow_mut().apps();
+            open_apps(self.windows.borrow().all(), &apps)
+        };
+        self.emit_home(&Event::HomeHeld {
+            held: !open.is_empty(),
+            open,
+        });
         home::hold(&window, true, self.home_panel.get());
         window.set_keyboard_mode(KeyboardMode::Exclusive);
         if let Some(v) = &view {
@@ -510,6 +519,10 @@ impl Host {
         release_keyboard(&window);
         let panel = self.home_panel.get();
         home::hold(&window, false, panel);
+        self.emit_home(&Event::HomeHeld {
+            held: false,
+            open: Vec::new(),
+        });
         if panel {
             self.emit_home(&Event::HomeLayout { panel: true });
         }
