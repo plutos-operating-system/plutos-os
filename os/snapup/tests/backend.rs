@@ -1285,7 +1285,8 @@ fn going_back_names_what_was_saved_since_that_version() {
 fn going_back_to_the_install_names_the_folders() {
     let words = pikko_snapup::status::left_behind_words(None, false).unwrap();
     assert!(
-        words.contains("/var/lib, /var/mail, /var/spool, /var/www, /opt, /usr/local, /root or /srv"),
+        words
+            .contains("/var/lib, /var/mail, /var/spool, /var/www, /opt, /usr/local, /root or /srv"),
         "{words}"
     );
     assert_eq!(
@@ -1599,7 +1600,10 @@ fn a_large_carry_runs_few_copies_and_names_the_next_start_last() {
 /// Mail kept on the computer, a crontab, and a web site: saved after the update is prepared.
 const SAVED_IN_MAIL_SPOOL_WWW: [(&str, &str); 3] = [
     ("var/mail/a", "From: b\n\nhello\n"),
-    ("var/spool/cron/crontabs/a", "0 * * * * /usr/local/bin/mytool\n"),
+    (
+        "var/spool/cron/crontabs/a",
+        "0 * * * * /usr/local/bin/mytool\n",
+    ),
     ("var/www/html/index.html", "<p>my site</p>\n"),
 ];
 
@@ -1635,11 +1639,17 @@ fn files_saved_in_mail_spool_and_www_after_prepare_are_carried() {
 fn a_clash_in_var_www_drops_the_update_and_nothing_is_lost() {
     use backend::Waiting;
     let w = world_with_saved_files();
-    write(&w.ctx.root.join("var/www/html/index.html"), "the default page\n");
+    write(
+        &w.ctx.root.join("var/www/html/index.html"),
+        "the default page\n",
+    );
     let snap = prepared(&w);
     let copy = w.ctx.snapshot(&snap.id);
     write(&copy.join("var/www/html/index.html"), "from the update\n");
-    write(&w.ctx.root.join("var/www/html/index.html"), "the person's\n");
+    write(
+        &w.ctx.root.join("var/www/html/index.html"),
+        "the person's\n",
+    );
     assert_eq!(
         backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
         Waiting::Dropped(snap.id.clone())
@@ -1660,7 +1670,10 @@ fn going_back_names_places_in_mail_spool_and_www() {
     for (rel, text) in SAVED_IN_MAIL_SPOOL_WWW {
         write(&w.ctx.root.join(rel), text);
     }
-    write(&w.ctx.root.join("var/spool/anacron/cron.daily"), "20261228\n");
+    write(
+        &w.ctx.root.join("var/spool/anacron/cron.daily"),
+        "20261228\n",
+    );
     let names = pikko_snapup::kept::saved_since(&w.ctx.root, &w.ctx.snapshot(&snap.id));
     for want in ["/var/mail/a", "/var/spool/cron", "/var/www/html"] {
         assert!(names.iter().any(|n| n == want), "{want} not in {names:?}");
@@ -1717,7 +1730,10 @@ fn the_waiting_notice_words_are_short_and_join_the_boot_note() {
         summary: "Your computer lost power. Everything is fine.".into(),
         body: String::new(),
     };
-    assert_eq!(note_with_waiting(Some(power.clone()), false), Some(power.clone()));
+    assert_eq!(
+        note_with_waiting(Some(power.clone()), false),
+        Some(power.clone())
+    );
     assert_eq!(
         note_with_waiting(Some(power.clone()), true),
         Some(Note {
@@ -1748,13 +1764,21 @@ fn an_update_waits_from_when_it_was_prepared_until_it_is_used() {
     assert_ne!(again.id, snap.id);
     assert_eq!(backend::waiting_since(&c1, &w.fake), Some(t0));
     let c4 = at(&w, t0 + 4 * DAY);
-    assert!(waiting_note_due(backend::waiting_since(&c4, &w.fake), None, c4.now));
+    assert!(waiting_note_due(
+        backend::waiting_since(&c4, &w.fake),
+        None,
+        c4.now
+    ));
     // an orderly shutdown makes it the next start: no notice any more
     backend::drop_if_stale(&c4, &w.fake).unwrap();
     assert_eq!(backend::waiting_since(&c4, &w.fake), None);
     started(&w, &again.id);
     assert_eq!(backend::waiting_since(&c4, &w.fake), None);
-    assert!(!waiting_note_due(backend::waiting_since(&c4, &w.fake), None, c4.now));
+    assert!(!waiting_note_due(
+        backend::waiting_since(&c4, &w.fake),
+        None,
+        c4.now
+    ));
 }
 
 #[test]
@@ -1775,7 +1799,10 @@ fn a_dropped_update_stops_the_notice_and_the_next_one_waits_afresh() {
     assert_eq!(backend::waiting_since(&c1, &w.fake), Some(t0 + DAY));
     let copy = w.ctx.snapshot(&second.id);
     write(&copy.join("var/www/html/index.html"), "from the update\n");
-    write(&w.ctx.root.join("var/www/html/index.html"), "the person's\n");
+    write(
+        &w.ctx.root.join("var/www/html/index.html"),
+        "the person's\n",
+    );
     assert_eq!(
         backend::drop_if_stale(&c1, &w.fake).unwrap(),
         Waiting::Dropped(second.id.clone())
