@@ -393,7 +393,10 @@ pub fn jobs_running(jobs: &[HomeJob]) -> (u32, u32) {
 /// is up over them (a Super tap): each app with a window that isn't
 /// minimised, once, in the order their windows opened, by the name the
 /// shut-down dialog lists it under.
-pub fn open_apps(windows: &[crate::toplevel::Toplevel], apps: &[crate::appmatch::AppEntry]) -> Vec<String> {
+pub fn open_apps(
+    windows: &[crate::toplevel::Toplevel],
+    apps: &[crate::appmatch::AppEntry],
+) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for w in windows.iter().filter(|w| !w.minimised) {
         let name = crate::power::app_name(w, apps);
@@ -432,7 +435,10 @@ mod tests {
             win(4, "org.pikkoos.Notes", true),
         ];
         assert_eq!(open_apps(&windows, &apps), ["Office", "Files"]);
-        assert!(open_apps(&windows[3..], &apps).is_empty(), "a minimised window isn't open over the home");
+        assert!(
+            open_apps(&windows[3..], &apps).is_empty(),
+            "a minimised window isn't open over the home"
+        );
         assert!(open_apps(&[], &apps).is_empty());
     }
 
