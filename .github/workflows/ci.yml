@@ -540,7 +540,10 @@ jobs:
   # core (desktop/syscore, pikko-syscore), the Settings backend
   # (pikko-settings) and Music (pikko-music-core with its GStreamer engine,
   # and pikko-music). No display or D-Bus session; Music's engine tests play
-  # through GStreamer's own test elements. Not a required check (ADR-0069).
+  # through GStreamer's own test elements. They run in the rig (Ubuntu 26.04)
+  # on GitHub's runner too, as desktop-lint does: Settings' Reduce motion
+  # tests need GNOME 50's desktop schemas, which ubuntu-24.04 doesn't have.
+  # Not a required check (ADR-0069).
   desktop-backends:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -556,26 +559,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # This runner's rig image and cache volumes (tools/ci-run.sh runs the
-      # commands in the rig). The rig's user writes into the checkout (the
-      # generated TypeScript), so it may.
       - name: This computer's caches (self-hosted)
         if: runner.environment == 'self-hosted'
         run: |
           tools/box-ci-cache.sh room 60
           tools/box-ci-cache.sh env >> "$GITHUB_ENV"
-          chmod -R a+rwX .
+      # The cache folder for actions/cache (runner.temp isn't available in a
+      # job's env); our runners keep Docker volumes instead.
       - if: runner.environment == 'github-hosted'
-        uses: dtolnay/rust-toolchain@b957b0ce2af4e5d12bd1b5f9c4201ec3b8b9da96 # 1.93.1
-      # GLib and gdk-pixbuf for Settings, GStreamer and the plugins Music's
-      # engine tests use (the rig has them all).
-      - if: runner.environment == 'github-hosted'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglib2.0-dev libgdk-pixbuf-2.0-dev libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
-      - if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        run: echo "RIG_CACHE_DIR=$RUNNER_TEMP/rig-cache" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/image
         with:
-          workspaces: desktop
-      - run: tools/ci-run.sh cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-syscore -p pikko-settings -p pikko-music-core -p pikko-music --features pikko-music-core/engine
+          dockerfile: desktop/docker/rig.Dockerfile
+          tag: pikko-rig
+          label: org.pikkoos.rig.dockerfile
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rig-cache
+          key: rig-backends-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'core/Cargo.lock', 'desktop/docker/rig.Dockerfile') }}-${{ github.sha }}
+          restore-keys: |
+            rig-backends-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'core/Cargo.lock', 'desktop/docker/rig.Dockerfile') }}-
+            rig-backends-${{ runner.arch }}-
+      # The rig's user writes into the checkout (the generated TypeScript), so it may.
+      - run: chmod -R a+rwX .
+      - run: desktop/docker/rig-run.sh cargo test --manifest-path desktop/Cargo.toml --locked -p pikko-syscore -p pikko-settings -p pikko-music-core -p pikko-music --features pikko-music-core/engine
+      # What is kept for the next run: downloaded crates and compiled
+      # dependencies, not the incremental state or this repository's own crates.
+      - name: Trim the build cache
+        if: always() && runner.environment == 'github-hosted'
+        run: |
+          c="$RUNNER_TEMP/rig-cache"
+          [ -d "$c" ] || exit 0
+          sudo find "$c" -type d -name incremental -prune -exec rm -rf {} +
+          sudo find "$c"/*-target -maxdepth 3 \( -name 'pikko*' -o -name 'libpikko*' -o -name 'agentd*' \) -prune -exec rm -rf {} + 2>/dev/null || true
+          sudo chmod -R a+rX "$c"
+          du -sh "$c"/* || true
       - name: Give back the checkout, mark the caches used (self-hosted)
         if: always() && runner.environment == 'self-hosted'
         run: |

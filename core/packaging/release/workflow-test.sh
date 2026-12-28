@@ -299,7 +299,7 @@ for job in changes no-attribution test test-hooks core-clippy notices desktop-lo
 done
 job_text packaging-scripts | grep -qx '    runs-on: ubuntu-24.04' || fail "ci.yml: packaging-scripts (it needs sudo) left GitHub's runner"
 # On our runners the unit jobs' commands run in the rig (tools/ci-run.sh), not on the computer.
-for job in test test-hooks core-clippy pap os-snapup desktop-backends; do
+for job in test test-hooks core-clippy pap os-snapup; do
     if job_text "$job" | grep -E '^      - run: .*cargo ' | grep -qv 'tools/ci-run.sh cargo '; then fail "ci.yml: $job runs cargo outside tools/ci-run.sh"; fi
 done
 # full-report holds an issues token: GitHub's runner only.
