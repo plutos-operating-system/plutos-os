@@ -56,6 +56,19 @@ fn linux_is_unchanged() {
     );
 }
 
+#[test]
+fn linux_refuses_a_too_long_runtime_dir() {
+    let runtime = format!("/run/{}", "x".repeat(115));
+    assert_eq!(runtime.len(), 120);
+    let err = default_socket_from(
+        Platform::Linux,
+        &env(&[("XDG_RUNTIME_DIR", &runtime)]),
+    )
+    .unwrap_err();
+    assert_eq!(err, SocketPathError::TooLong);
+    assert!(err.to_string().contains("--socket"));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn keychain_round_trip_on_a_throwaway_account() {
