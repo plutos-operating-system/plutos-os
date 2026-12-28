@@ -90,12 +90,33 @@ pub fn cover(window: &gtk4::Window, over_full_screen: bool) {
 /// The layer-shell namespace of the clear surfaces on the other screens.
 pub const CATCHER_NAMESPACE: &str = "pikko-home-catcher";
 
+const CATCHER_CLASS: &str = "pikko-home-catcher";
+
+thread_local! {
+    static CATCHER_CSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The catchers' style, added once for the display.
+fn catcher_css(window: &gtk4::Window) {
+    if CATCHER_CSS.get() {
+        return;
+    }
+    let css = gtk4::CssProvider::new();
+    css.load_from_string(".pikko-home-catcher { background: rgba(0, 0, 0, 0.01); }");
+    gtk4::style_context_add_provider_for_display(
+        &window.display(),
+        &css,
+        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    CATCHER_CSS.set(true);
+}
+
 /// While the home holds the keyboard it covers its own screen only. On
 /// each other screen a clear surface over the windows takes the click
 /// meant for one of them, so that the click puts the home back and gives
 /// that screen's window in front the keyboard (`clicked`), instead of the
 /// keyboard staying in a home on another screen (plutos-os issue 755). It
-/// takes no keyboard and draws nothing. Not shown yet.
+/// takes no keyboard and draws next to nothing. Not shown yet.
 pub fn catcher(
     app: &gtk4::Application,
     monitor: &gdk::Monitor,
@@ -117,10 +138,14 @@ pub fn catcher(
     };
     let window = pikko_web_host::layer::layer_window(app, &spec);
     cover(&window, over_full_screen);
-    // A child to take the click: the window draws nothing itself.
+    // A child to take the click. A surface with nothing drawn on it gets no
+    // clicks from labwc, so the child is black at 1% opacity: next to
+    // nothing on screen.
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     area.set_hexpand(true);
     area.set_vexpand(true);
+    area.add_css_class(CATCHER_CLASS);
+    catcher_css(&window);
     window.set_child(Some(&area));
     let click = gtk4::GestureClick::new();
     click.set_button(0);
