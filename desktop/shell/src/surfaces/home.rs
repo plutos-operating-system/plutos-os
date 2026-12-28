@@ -117,6 +117,11 @@ pub fn catcher(
     };
     let window = pikko_web_host::layer::layer_window(app, &spec);
     cover(&window, over_full_screen);
+    // A child to take the click: the window draws nothing itself.
+    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    window.set_child(Some(&area));
     let click = gtk4::GestureClick::new();
     click.set_button(0);
     click.connect_pressed(move |g, _, _, _| {

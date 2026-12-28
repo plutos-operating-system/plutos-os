@@ -4869,6 +4869,21 @@ impl Host {
             visible: w.is_mapped(),
             has_view: false,
         });
+        // The clear surfaces over the other screens while the home is held.
+        let catchers: Vec<SurfaceInfo> = self
+            .home_catchers
+            .borrow()
+            .iter()
+            .map(|w| SurfaceInfo {
+                kind: "home_catcher".to_owned(),
+                output: layer::layer_monitor(w)
+                    .and_then(|m| m.connector())
+                    .map(|c| c.to_string())
+                    .unwrap_or_default(),
+                visible: w.is_mapped() && w.width() > 0,
+                has_view: false,
+            })
+            .collect();
         let toast = self.toast_window.borrow().clone();
         let (power_dialog, restart_toast) = self.power_windows();
         self.open
@@ -4901,6 +4916,7 @@ impl Host {
             .chain(confirm)
             .chain(prompt)
             .chain(self.first_run_cover_infos())
+            .chain(catchers)
             .collect()
     }
 }
