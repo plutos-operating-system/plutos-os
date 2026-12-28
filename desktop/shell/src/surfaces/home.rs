@@ -104,7 +104,7 @@ fn catcher_css(window: &gtk4::Window) {
     let css = gtk4::CssProvider::new();
     css.load_from_string(".pikko-home-catcher { background: rgba(0, 0, 0, 0.01); }");
     gtk4::style_context_add_provider_for_display(
-        &window.display(),
+        &WidgetExt::display(window),
         &css,
         gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
