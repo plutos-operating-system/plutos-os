@@ -523,6 +523,11 @@ fn read_next(ctx: &Ctx, r: &dyn Runner, snaps: &[Snap]) -> Result<Next> {
     Ok(Next::Ready(ready))
 }
 
+/// Signature only (the tests come first).
+pub fn waiting_since(_ctx: &Ctx, _r: &dyn Runner) -> Option<u64> {
+    None
+}
+
 /// The shutdown step (`ExecStop` of pikko-clean-shutdown.service). Drops a prepared update that
 /// the running root has outgrown, or brings it up to date, and only then makes it the next
 /// start. Only an update that has not started and is the kind `prepare` makes is touched; a

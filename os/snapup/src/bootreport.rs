@@ -163,3 +163,16 @@ pub fn save_report(r: &BootReport, path: &Path) -> io::Result<()> {
 pub fn load_report(path: &Path) -> Option<BootReport> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
+
+/// Signature only (the tests come first).
+pub const WORDS_UPDATE_WAITING: &str = "";
+
+/// Signature only (the tests come first).
+pub fn waiting_note_due(_waiting_since: Option<u64>, _last_sent: Option<u64>, _now: u64) -> bool {
+    false
+}
+
+/// Signature only (the tests come first).
+pub fn note_with_waiting(note: Option<Note>, _waiting: bool) -> Option<Note> {
+    note
+}
