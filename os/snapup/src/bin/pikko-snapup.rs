@@ -4,7 +4,8 @@
 //!   pikko-snapup run | restart-tonight  timer units: prepare in the window; restart tonight when idle and on power
 //!   pikko-snapup tonight [--can]        record "restart tonight" (polkit org.pikkoos.snapup.tonight); --can: exit 0 if offered
 //!   pikko-snapup firmware-apply         root only; refuses on battery
-//!   pikko-snapup drop-stale            shutdown hook: forget a prepared update the root has outgrown
+//!   pikko-snapup drop-stale            shutdown hook: forget a prepared update the root has outgrown,
+//!                                      or carry what was saved into it and make it the next start
 //!   pikko-snapup emergency             emergency.service/rescue.service drop-in: fail a pending try, restart
 //!   pikko-snapup guard                 timer: restart a pending root that never confirmed
 //!   pikko-snapup list [--json] | status [--json]
@@ -56,9 +57,12 @@ fn main() -> ExitCode {
     }
     let result = match verb.as_str() {
         "mark-clean-shutdown" => bootreport::mark_clean_shutdown(&paths.clean_marker),
-        "boot-report" => {
-            bootreport::collect(&paths).and_then(|r| bootreport::save_report(&r, &report_path))
-        }
+        "boot-report" => bootreport::collect(&paths).and_then(|mut r| {
+            let ctx = Ctx::from_env();
+            r.left_behind =
+                bootreport::take_left_behind(&ctx.left_behind_file(), &backend::running_root(&ctx));
+            bootreport::save_report(&r, &report_path)
+        }),
         "boot-note" => boot_note(&report_path),
         _ => {
             eprintln!(
@@ -195,6 +199,12 @@ fn snap_verb(verb: &str, rest: &[&str]) -> ExitCode {
                     println!("The prepared update {id} was out of date and is dropped.");
                     ExitCode::SUCCESS
                 }
+                Ok(backend::Waiting::Carried { id, count }) => {
+                    println!(
+                        "The prepared update {id} now has what was saved since it was made ({count} changes)."
+                    );
+                    ExitCode::SUCCESS
+                }
                 Ok(_) => ExitCode::SUCCESS,
                 Err(e) => fail(e),
             }
@@ -211,8 +221,11 @@ fn snap_verb(verb: &str, rest: &[&str]) -> ExitCode {
             }
             Err(e) => fail(e),
         },
-        ("rollback", [id]) => backend::rollback(&ctx, &r, id).map_or_else(fail, |_| {
+        ("rollback", [id]) => backend::rollback(&ctx, &r, id).map_or_else(fail, |names| {
             println!("The next start uses {id}.");
+            if let Some(words) = pikko_snapup::status::left_behind_words(names.as_deref(), false) {
+                println!("{words}");
+            }
             ExitCode::SUCCESS
         }),
         ("rollback-pikko", [version]) => {
@@ -417,11 +430,14 @@ fn sched_verb(verb: &str, rest: &[&str]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             // The restart must not boot an update the root has outgrown: drop it and prepare
-            // again, and restart only into a root that is current.
+            // again, and restart only into a root that is current. This check names no next
+            // start: the restart's own shutdown step (drop-stale) carries what was saved and
+            // makes the update the next start, last, so a power cut before then starts this
+            // root (plutos-os#743).
             if var.join("snapup/enabled").exists() {
                 let ctx = Ctx::from_env();
                 let r = SystemRunner;
-                match backend::drop_if_stale(&ctx, &r) {
+                match backend::drop_if_outdated(&ctx, &r) {
                     Ok(backend::Waiting::Dropped(id)) => {
                         println!("The prepared update {id} was out of date; preparing it again.");
                         match backend::prepare(&ctx, &r) {

@@ -27,6 +27,9 @@ struct Fake {
     uu: Mutex<Uu>,
     calls: Mutex<Vec<Vec<String>>>,
     stage: Mutex<Option<PathBuf>>,
+    /// Some(n): the program is killed (a panic, no clean-up) at its n-th outside call from
+    /// now, like systemd stopping a shutdown step that ran out of time or the power going.
+    die_after: Mutex<Option<usize>>,
 }
 
 fn ok(out: &str) -> io::Result<Output> {
@@ -60,7 +63,15 @@ fn copy_tree(src: &Path, dst: &Path, top: bool) {
         } else if e.file_type().unwrap().is_symlink() {
             std::os::unix::fs::symlink(std::fs::read_link(&s).unwrap(), &d).unwrap();
         } else {
+            // a btrfs snapshot keeps each file's modification time
             std::fs::copy(&s, &d).unwrap();
+            let t = std::fs::metadata(&s).unwrap().modified().unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&d)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
         }
     }
 }
@@ -86,6 +97,18 @@ impl Runner for Fake {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(argv.iter().map(|s| s.to_string()).collect());
+        {
+            let mut d = self.die_after.lock().unwrap_or_else(|e| e.into_inner());
+            match *d {
+                Some(0) => {
+                    *d = None;
+                    drop(d);
+                    panic!("cut off at {argv:?}");
+                }
+                Some(n) => *d = Some(n - 1),
+                None => {}
+            }
+        }
         match argv {
             ["btrfs", "subvolume", "snapshot", src, dst] => {
                 copy_tree(Path::new(src), Path::new(dst), true);
@@ -251,6 +274,7 @@ fn world() -> World {
         uu: Mutex::new(Uu::Upgrade),
         calls: Mutex::new(vec![]),
         stage: Mutex::new(None),
+        die_after: Mutex::new(None),
     };
     World { _d: d, ctx, fake }
 }
@@ -318,12 +342,14 @@ fn prepare_leaves_running_root_untouched() {
     let before = untouched_hash(&w);
     let snap = prepared(&w);
     assert_eq!(untouched_hash(&w), before, "the running root changed");
-    // the grub files other than the new menu file and next_root are untouched too
+    // the grub files other than the new menu file and ready_root are untouched too
     assert_eq!(snap.kind, SnapKind::Update);
+    // #743: the update waits; only an orderly shutdown makes it the next start
     assert_eq!(
-        grubenv(&w).get("next_root").map(String::as_str),
+        grubenv(&w).get("ready_root").map(String::as_str),
         Some(snap.id.as_str())
     );
+    assert!(!grubenv(&w).contains_key("next_root"));
     assert_eq!(grubenv(&w).get("good_root").map(String::as_str), Some("@"));
     assert!(!grubenv(&w).contains_key("tries"));
     let _ = boot_before;
@@ -590,12 +616,13 @@ fn a_second_prepare_keeps_the_first_unless_stale() {
     };
     assert_ne!(second.id, first.id);
     assert!(!w.ctx.snapshot(&first.id).exists());
-    assert_eq!(grubenv(&w)["next_root"], second.id);
+    assert_eq!(grubenv(&w)["ready_root"], second.id);
 }
 
 #[test]
 fn confirm_discard_and_rollback() {
     let w = world();
+    age_etc(&w);
     let snap = prepared(&w);
     // discard before it ever started
     assert_eq!(
@@ -612,6 +639,9 @@ fn confirm_discard_and_rollback() {
     let Prepared::Ready(s2) = backend::prepare(&c2, &w.fake).unwrap() else {
         panic!()
     };
+    // an orderly shutdown makes it the next start
+    backend::drop_if_stale(&c2, &w.fake).unwrap();
+    assert_eq!(grubenv(&w)["next_root"], s2.id);
     write(
         &w.ctx.cmdline,
         &format!(
@@ -663,6 +693,7 @@ fn only_three_updates_are_kept() {
         // pretend it was started and confirmed so the next prepare is not blocked
         let mut env = grubenv(&w);
         env.remove("next_root");
+        env.remove("ready_root");
         env_write(&w.ctx.grubenv().to_string_lossy(), &env);
         ids.push(s.id);
     }
@@ -935,7 +966,10 @@ fn drop_if_stale_never_touches_an_update_that_is_already_being_tried() {
     let w = world();
     age_etc(&w);
     let snap = prepared(&w);
+    // it was made the next start at shutdown, and this start is trying it
     let mut env = grubenv(&w);
+    env.remove("ready_root");
+    env.insert("next_root".into(), snap.id.clone());
     env.insert("tries".into(), "1".into());
     env_write(&w.ctx.grubenv().to_string_lossy(), &env);
     add_package(&w);
@@ -970,4 +1004,592 @@ fn prepare_refuses_in_plain_words_when_the_start_up_area_is_too_full() {
         !w.ctx.marker("u1000000").exists(),
         "nothing half-made is left"
     );
+}
+
+// ---- #492: files saved after an update is prepared -------------------------------------------
+
+/// Places outside `/etc` that live in the root copy and that people and programs write to:
+/// Bluetooth pairings, a program copied by hand, a tool, a database, root's own files, a site.
+const SAVED_AFTER_PREPARE: [(&str, &str); 6] = [
+    ("var/lib/bluetooth/AA:BB/headphones/info", "paired\n"),
+    ("opt/myapp/bin/myapp", "my program\n"),
+    ("usr/local/bin/mytool", "#!/bin/sh\necho mine\n"),
+    ("var/lib/postgresql/data/base/1", "rows\n"),
+    ("root/notes.txt", "notes\n"),
+    ("srv/site/index.html", "<p>mine</p>\n"),
+];
+
+/// The root the next start uses, or `None` when no update is waiting (the running root stays).
+fn next_start_root(w: &World) -> Option<PathBuf> {
+    grubenv(w)
+        .get("next_root")
+        .filter(|n| !n.is_empty())
+        .map(|n| w.ctx.snapshot(n))
+}
+
+/// A world with things already saved outside `/etc` before the update is prepared.
+fn world_with_saved_files() -> World {
+    let w = world();
+    age_etc(&w);
+    write(&w.ctx.root.join("opt/old/readme"), "old\n");
+    write(&w.ctx.root.join("var/lib/bluetooth/settings"), "on\n");
+    write(&w.ctx.root.join("var/lib/systemd/timers/stamp-x"), "");
+    write(&w.ctx.root.join("var/lib/apt/lists/x"), "list\n");
+    w
+}
+
+#[test]
+fn files_saved_after_an_update_is_prepared_are_still_there_after_the_restart() {
+    let w = world();
+    age_etc(&w);
+    let _snap = prepared(&w);
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        write(&w.ctx.root.join(rel), text);
+    }
+    // At shutdown the waiting update is checked once more.
+    backend::drop_if_stale(&w.ctx, &w.fake).unwrap();
+    let Some(next) = next_start_root(&w) else {
+        return; // dropped: the next start is the running root, which has every file
+    };
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        assert_eq!(
+            std::fs::read_to_string(next.join(rel)).ok().as_deref(),
+            Some(text),
+            "{rel} is missing from the root the next start uses"
+        );
+    }
+}
+
+#[test]
+fn saved_changed_and_deleted_files_are_carried_into_the_waiting_update() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    let root = &w.ctx.root;
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        write(&root.join(rel), text);
+    }
+    write(&root.join("var/lib/bluetooth/settings"), "off\n"); // changed
+    std::fs::remove_dir_all(root.join("opt/old")).unwrap(); // deleted
+    std::os::unix::fs::symlink("/opt/myapp/bin/myapp", root.join("usr/local/bin/myapp")).unwrap();
+    write(&root.join("var/lib/apt/lists/x"), "newer list\n"); // package state: not carried
+    let Waiting::Carried { id, count } = backend::drop_if_stale(&w.ctx, &w.fake).unwrap() else {
+        panic!("expected the update to be brought up to date")
+    };
+    assert_eq!(id, snap.id);
+    assert!(count >= SAVED_AFTER_PREPARE.len() + 2, "{count}");
+    assert_eq!(grubenv(&w)["next_root"], snap.id, "still the next start");
+    assert!(
+        !w.ctx.marker(&snap.id).exists(),
+        "nothing half-done is left"
+    );
+    let next = next_start_root(&w).unwrap();
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        assert_eq!(
+            std::fs::read_to_string(next.join(rel)).unwrap(),
+            text,
+            "{rel}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(next.join("var/lib/bluetooth/settings")).unwrap(),
+        "off\n"
+    );
+    assert!(!next.join("opt/old").exists(), "a deletion is carried too");
+    assert_eq!(
+        std::fs::read_link(next.join("usr/local/bin/myapp")).unwrap(),
+        Path::new("/opt/myapp/bin/myapp")
+    );
+    assert_eq!(
+        std::fs::read_to_string(next.join("var/lib/apt/lists/x")).unwrap(),
+        "list\n",
+        "package state stays the update's own"
+    );
+    // the update itself is kept
+    let st = std::fs::read_to_string(w.ctx.dpkg_status(&next)).unwrap();
+    assert!(st.contains("3.0.2-2"));
+}
+
+#[test]
+fn after_it_is_brought_up_to_date_the_update_starts_with_the_files() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    write(&w.ctx.root.join("opt/myapp/bin/myapp"), "my program\n");
+    assert!(matches!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Carried { .. }
+    ));
+    // "Restart tonight" checks first, then the shutdown checks again: nothing new, still kept.
+    assert_eq!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Fresh
+    );
+    // a file saved during the shutdown itself is carried too, and the update still waits
+    write(&w.ctx.root.join("root/late.txt"), "late\n");
+    assert_eq!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Carried {
+            id: snap.id.clone(),
+            count: 1
+        }
+    );
+    // the restart starts the update, which confirms itself: applied, with the files
+    write(
+        &w.ctx.cmdline,
+        &format!(
+            "root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n",
+            snap.id
+        ),
+    );
+    let mut env = grubenv(&w);
+    env.insert("tries".into(), "1".into());
+    env_write(&w.ctx.grubenv().to_string_lossy(), &env);
+    backend::confirm(&w.ctx, &w.fake).unwrap();
+    assert_eq!(grubenv(&w)["good_root"], snap.id);
+    let started = w.ctx.snapshot(&snap.id);
+    assert_eq!(
+        std::fs::read_to_string(started.join("opt/myapp/bin/myapp")).unwrap(),
+        "my program\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(started.join("root/late.txt")).unwrap(),
+        "late\n"
+    );
+}
+
+#[test]
+fn when_the_update_changed_the_same_place_it_is_dropped_and_nothing_is_lost() {
+    use backend::Waiting;
+    for (mine, theirs) in [
+        ("opt/myapp/bin/myapp", "opt/myapp/bin/myapp"), // the same file
+        ("opt/old/readme", "opt/old"),                  // inside a folder the update replaced
+        ("var/lib/bluetooth/settings", "var/lib/bluetooth/settings"),
+    ] {
+        let w = world_with_saved_files();
+        let snap = prepared(&w);
+        let copy = w.ctx.snapshot(&snap.id);
+        // what the update did to its copy
+        if theirs == "opt/old" {
+            std::fs::remove_dir_all(copy.join(theirs)).unwrap();
+            write(&copy.join(theirs), "now a file\n");
+        } else {
+            write(&copy.join(theirs), "from the update\n");
+        }
+        write(&w.ctx.root.join(mine), "the person's\n");
+        assert_eq!(
+            backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+            Waiting::Dropped(snap.id.clone()),
+            "{mine}"
+        );
+        assert!(!grubenv(&w).contains_key("next_root"));
+        assert!(!copy.exists());
+        assert_eq!(
+            std::fs::read_to_string(w.ctx.root.join(mine)).unwrap(),
+            "the person's\n",
+            "the running root keeps it"
+        );
+    }
+    // different places: the person's file is carried and the update's change stays
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    let copy = w.ctx.snapshot(&snap.id);
+    write(&copy.join("opt/vendor/app"), "from the update\n");
+    write(&w.ctx.root.join("opt/myapp/bin/myapp"), "mine\n");
+    assert!(matches!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Carried { .. }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(copy.join("opt/myapp/bin/myapp")).unwrap(),
+        "mine\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(copy.join("opt/vendor/app")).unwrap(),
+        "from the update\n"
+    );
+}
+
+#[test]
+fn an_update_prepared_without_the_record_of_saved_files_is_dropped() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    std::fs::remove_file(w.ctx.kept_file(&snap.id)).unwrap();
+    write(&w.ctx.root.join("opt/myapp/bin/myapp"), "mine\n");
+    assert_eq!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Dropped(snap.id.clone())
+    );
+}
+
+#[test]
+fn going_back_names_what_was_saved_since_that_version() {
+    use pikko_snapup::bootreport;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        write(&w.ctx.root.join(rel), text);
+    }
+    write(&w.ctx.root.join("var/lib/systemd/timers/stamp-y"), ""); // changes on its own
+    let names = backend::rollback(&w.ctx, &w.fake, &snap.id)
+        .unwrap()
+        .expect("a saved version can be compared");
+    assert_eq!(
+        names,
+        [
+            "/opt/myapp",
+            "/root/notes.txt",
+            "/srv/site",
+            "/usr/local/bin/mytool",
+            "/var/lib/bluetooth",
+            "/var/lib/postgresql",
+        ]
+    );
+    assert_eq!(grubenv(&w)["next_root"], snap.id);
+    let now = pikko_snapup::status::left_behind_words(Some(names.as_slice()), false).unwrap();
+    assert!(now.contains("the version you are leaving"), "{now}");
+    assert!(
+        now.contains("/opt/myapp") && now.contains(" and 1 more"),
+        "{now}"
+    );
+    assert!(now.contains("Your home folder is not affected"), "{now}");
+
+    // after the restart into that version, one notification names them
+    let f = w.ctx.left_behind_file();
+    assert!(f.exists());
+    let words = bootreport::take_left_behind(&f, &snap.id).expect("words for this start");
+    assert!(words.contains("the version you left") && words.contains("/var/lib/bluetooth"));
+    assert!(!f.exists(), "said once");
+    let note = bootreport::note_for(&pikko_snapup::BootReport {
+        clean: true,
+        update: pikko_snapup::Outcome::None,
+        left_behind: Some(words.clone()),
+    })
+    .unwrap();
+    assert_eq!(note.summary, bootreport::WORDS_LEFT_BEHIND);
+    assert_eq!(note.body, words);
+
+    // a start that is not that version (it fell back) says nothing
+    backend::rollback(&w.ctx, &w.fake, &snap.id).unwrap();
+    assert_eq!(bootreport::take_left_behind(&f, "@"), None);
+    assert!(!f.exists());
+
+    // taken back with discard: nothing to say
+    backend::rollback(&w.ctx, &w.fake, &snap.id).unwrap();
+    backend::discard(&w.ctx, &w.fake).unwrap();
+    assert!(!f.exists());
+}
+
+#[test]
+fn going_back_to_the_install_names_the_folders() {
+    let words = pikko_snapup::status::left_behind_words(None, false).unwrap();
+    assert!(
+        words.contains("/var/lib, /opt, /usr/local, /root or /srv"),
+        "{words}"
+    );
+    assert_eq!(
+        pikko_snapup::status::left_behind_words(Some(&[][..]), true),
+        None
+    );
+}
+
+#[test]
+fn conflicts_are_the_same_place_or_one_inside_the_other() {
+    use pikko_snapup::kept::conflicts;
+    fn set(v: &[&str]) -> std::collections::BTreeSet<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+    assert!(conflicts(&set(&["opt/a/b"]), &set(&["opt/c"])).is_empty());
+    assert!(conflicts(&set(&["opt/a-b"]), &set(&["opt/a"])).is_empty());
+    assert_eq!(conflicts(&set(&["opt/a/b"]), &set(&["opt/a"])), ["opt/a/b"]);
+    assert_eq!(conflicts(&set(&["opt/a"]), &set(&["opt/a/b"])), ["opt/a"]);
+    assert_eq!(conflicts(&set(&["srv/x"]), &set(&["srv/x"])), ["srv/x"]);
+}
+
+// ---- #743: a power cut, a crash or a cut-off shutdown step ------------------------------------
+
+/// What the boot loader does at the next power-on (`data/grub-try-once.cfg`): the name of the
+/// root it starts. It writes `tries`, `fell_back` and `next_root` back the way the real one does.
+fn grub_start(w: &World) -> String {
+    let f = w.ctx.grubenv().to_string_lossy().into_owned();
+    let mut env = env_read(&f);
+    let good = env
+        .get("good_root")
+        .filter(|v| !v.is_empty())
+        .cloned()
+        .unwrap_or_else(|| "@".into());
+    let Some(next) = env.get("next_root").filter(|v| !v.is_empty()).cloned() else {
+        return good;
+    };
+    let tries = env.get("tries").cloned().unwrap_or_default();
+    let start = match tries.as_str() {
+        "" => {
+            env.insert("tries".into(), "1".into());
+            next
+        }
+        "1" => {
+            env.insert("tries".into(), "2".into());
+            next
+        }
+        _ => {
+            env.insert("fell_back".into(), next);
+            env.insert("next_root".into(), String::new());
+            env.insert("tries".into(), String::new());
+            good
+        }
+    };
+    env_write(&f, &env);
+    start
+}
+
+fn root_path(w: &World, name: &str) -> PathBuf {
+    if name == "@" {
+        w.ctx.root.clone()
+    } else {
+        w.ctx.snapshot(name)
+    }
+}
+
+/// Starts `name` as the boot loader chose it and lets it confirm itself, as pikko-boot-ok does.
+fn started(w: &World, name: &str) {
+    let line = if name == "@" {
+        "BOOT_IMAGE=/roots/@/vmlinuz root=UUID=x rootflags=subvol=@ rw\n".to_string()
+    } else {
+        format!("root=UUID=x rootflags=subvol=@roots/{name} rw pikko.root={name}\n")
+    };
+    write(&w.ctx.cmdline, &line);
+    backend::confirm(&w.ctx, &w.fake).unwrap();
+}
+
+fn assert_has_saved_files(w: &World, name: &str, why: &str) {
+    let root = root_path(w, name);
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        assert_eq!(
+            std::fs::read_to_string(root.join(rel)).ok().as_deref(),
+            Some(text),
+            "{why}: {rel} is missing from {name}, the root the boot loader starts"
+        );
+    }
+}
+
+fn save_files(w: &World) {
+    for (rel, text) in SAVED_AFTER_PREPARE {
+        write(&w.ctx.root.join(rel), text);
+    }
+}
+
+#[test]
+fn a_power_cut_after_an_update_is_prepared_starts_the_running_system_with_what_was_saved() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    save_files(&w);
+    // The power goes: no shutdown step runs. The next start is the system the person used.
+    let first = grub_start(&w);
+    assert_eq!(first, "@", "a power cut started the waiting update");
+    assert_has_saved_files(&w, &first, "after a power cut");
+    started(&w, &first);
+    // The update still waits for the next orderly shutdown.
+    let st = backend::status(&w.ctx, &w.fake).unwrap();
+    assert_eq!(st.prepared.map(|p| p.id), Some(snap.id.clone()));
+    assert!(matches!(
+        backend::drop_if_stale(&w.ctx, &w.fake).unwrap(),
+        Waiting::Carried { .. }
+    ));
+    let second = grub_start(&w);
+    assert_eq!(
+        second, snap.id,
+        "the orderly shutdown made the update the next start"
+    );
+    assert_has_saved_files(&w, &second, "after the orderly shutdown");
+}
+
+#[test]
+fn a_shutdown_check_cut_off_before_it_finishes_starts_the_running_system() {
+    use backend::Waiting;
+    for k in 0..200 {
+        let w = world_with_saved_files();
+        let snap = prepared(&w);
+        save_files(&w);
+        *w.fake.die_after.lock().unwrap() = Some(k);
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            backend::drop_if_stale(&w.ctx, &w.fake)
+        }));
+        *w.fake.die_after.lock().unwrap() = None;
+        let Err(_) = run else {
+            // It got to the end: the normal path. The update is the next start, with the files.
+            assert!(k > 0, "the check was never cut off");
+            assert!(matches!(run.unwrap().unwrap(), Waiting::Carried { .. }));
+            let next = grub_start(&w);
+            assert_eq!(
+                next, snap.id,
+                "the update is used after an orderly shutdown"
+            );
+            assert_has_saved_files(&w, &next, "the normal path");
+            started(&w, &next);
+            assert_eq!(grubenv(&w)["good_root"], snap.id);
+            return;
+        };
+        // Stopped at its k-th step (a timeout, or the power going during the shutdown).
+        let first = grub_start(&w);
+        assert_eq!(
+            first, "@",
+            "cut off at step {k}: the waiting update was started"
+        );
+        assert_has_saved_files(&w, &first, &format!("cut off at step {k}"));
+        started(&w, &first);
+        // The next orderly shutdown either brings the update up to date or drops it.
+        let again = backend::drop_if_stale(&w.ctx, &w.fake).unwrap();
+        let next = grub_start(&w);
+        match again {
+            Waiting::Carried { .. } | Waiting::Fresh => assert_eq!(next, snap.id, "step {k}"),
+            Waiting::Dropped(_) | Waiting::Nothing => assert_eq!(next, "@", "step {k}"),
+        }
+        assert_has_saved_files(&w, &next, &format!("the shutdown after a cut at step {k}"));
+    }
+    panic!("drop_if_stale never finished");
+}
+
+#[test]
+fn an_update_already_named_for_the_next_start_waits_for_an_orderly_shutdown() {
+    // A computer that gets this fix while an older `prepare` has already named the update as
+    // the next start: the next prepare (or shutdown check) takes that back.
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    let mut env = grubenv(&w);
+    env.remove("ready_root");
+    env.insert("next_root".into(), snap.id.clone());
+    env_write(&w.ctx.grubenv().to_string_lossy(), &env);
+    let mut c2 = w.ctx.clone();
+    c2.now += 3600;
+    match backend::prepare(&c2, &w.fake).unwrap() {
+        Prepared::AlreadyPrepared(id) => assert_eq!(id, snap.id),
+        other => panic!("{other:?}"),
+    }
+    save_files(&w);
+    assert_eq!(
+        grub_start(&w),
+        "@",
+        "a power cut now starts the running system"
+    );
+    assert_eq!(
+        grubenv(&w)["ready_root"],
+        snap.id,
+        "and the update still waits"
+    );
+}
+
+#[test]
+fn restart_tonight_checks_without_naming_the_next_start() {
+    use backend::Waiting;
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    save_files(&w);
+    // "Restart tonight" checks before it asks for the restart: nothing is named yet.
+    assert_eq!(
+        backend::drop_if_outdated(&w.ctx, &w.fake).unwrap(),
+        Waiting::Fresh
+    );
+    assert!(!grubenv(&w).contains_key("next_root"));
+    assert_eq!(grub_start(&w), "@", "a power cut before the shutdown");
+    // An outdated update is dropped, so it can be prepared again before the restart.
+    add_package(&w);
+    assert_eq!(
+        backend::drop_if_outdated(&w.ctx, &w.fake).unwrap(),
+        Waiting::Dropped(snap.id.clone())
+    );
+    assert!(!w.ctx.snapshot(&snap.id).exists());
+    assert!(!grubenv(&w).contains_key("next_root"));
+}
+
+#[test]
+fn going_back_replaces_a_waiting_update_and_discard_forgets_it() {
+    let w = world_with_saved_files();
+    let snap = prepared(&w);
+    let st = backend::status(&w.ctx, &w.fake).unwrap();
+    assert_eq!(st.prepared.map(|p| p.id), Some(snap.id.clone()));
+    assert_eq!(
+        backend::discard(&w.ctx, &w.fake).unwrap().as_deref(),
+        Some(snap.id.as_str())
+    );
+    assert!(!w.ctx.snapshot(&snap.id).exists());
+    assert!(grubenv(&w).get("ready_root").is_none_or(|v| v.is_empty()));
+    assert_eq!(backend::status(&w.ctx, &w.fake).unwrap().prepared, None);
+    // a waiting update, then the person goes back to an older version: that is the next start
+    let mut c2 = w.ctx.clone();
+    c2.now += 60;
+    let Prepared::Ready(first) = backend::prepare(&c2, &w.fake).unwrap() else {
+        panic!()
+    };
+    let mut c3 = w.ctx.clone();
+    c3.now += 120;
+    add_package(&w);
+    let Prepared::Ready(second) = backend::prepare(&c3, &w.fake).unwrap() else {
+        panic!()
+    };
+    assert_ne!(first.id, second.id);
+    let env = grubenv(&w);
+    assert_eq!(env["ready_root"], second.id);
+    // go back to the install's own root from a saved version: the waiting record goes
+    write(
+        &w.ctx.cmdline,
+        &format!(
+            "root=UUID=x rootflags=subvol=@roots/{0} rw pikko.root={0}\n",
+            "u0"
+        ),
+    );
+    backend::rollback(&c3, &w.fake, "@").unwrap();
+    let env = grubenv(&w);
+    assert_eq!(env["next_root"], "@");
+    assert!(!env.contains_key("ready_root"));
+    // and the shutdown leaves the person's choice alone
+    assert_eq!(
+        backend::drop_if_stale(&c3, &w.fake).unwrap(),
+        backend::Waiting::Nothing
+    );
+    assert_eq!(grubenv(&w)["next_root"], "@");
+}
+
+#[test]
+fn a_large_carry_runs_few_copies_and_names_the_next_start_last() {
+    use backend::Waiting;
+    const MANY: usize = 2500;
+    let w = world_with_saved_files();
+    std::fs::create_dir_all(w.ctx.root.join("opt/bulk")).unwrap();
+    let snap = prepared(&w);
+    for i in 0..MANY {
+        write(
+            &w.ctx.root.join(format!("opt/bulk/f{i}")),
+            &format!("{i}\n"),
+        );
+    }
+    write(&w.ctx.root.join("var/lib/newapp/db/one"), "one\n");
+    w.fake.calls.lock().unwrap().clear();
+    let Waiting::Carried { id, count } = backend::drop_if_stale(&w.ctx, &w.fake).unwrap() else {
+        panic!("expected the files to be carried")
+    };
+    assert_eq!(id, snap.id);
+    assert!(count >= MANY, "{count}");
+    let calls = w.fake.calls.lock().unwrap().clone();
+    let copies = calls.iter().filter(|c| c[0] == "cp").count();
+    // one `cp` per folder and per thousand names: 3 for opt/bulk, 1 for var/lib
+    assert!(copies <= 4, "{copies} copies for {MANY} files");
+    // naming the next start is the very last thing it does
+    let last = calls.last().unwrap();
+    assert_eq!(last[0], "grub-editenv");
+    assert_eq!(last[2], "set");
+    assert!(last.contains(&format!("next_root={}", snap.id)), "{last:?}");
+    let copy = w.ctx.snapshot(&snap.id);
+    for i in [0, 999, 1000, MANY - 1] {
+        assert_eq!(
+            std::fs::read_to_string(copy.join(format!("opt/bulk/f{i}"))).unwrap(),
+            format!("{i}\n")
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(copy.join("var/lib/newapp/db/one")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(grub_start(&w), snap.id);
 }

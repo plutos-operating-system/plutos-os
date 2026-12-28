@@ -930,6 +930,25 @@ pub enum AppCall {
         doc: u32,
         upload: u32,
     },
+    /// Slides: the upload is the autosave text; it goes to the window's draft
+    /// slot, never to the deck's file.
+    SlidesDraftEnd {
+        doc: u32,
+        upload: u32,
+    },
+    /// Slides: this window's draft is not needed any more (the person chose not
+    /// to keep the changes).
+    SlidesDraftClear {
+        doc: u32,
+    },
+    /// Slides: is there an unsaved deck kept from an earlier run whose owner is
+    /// gone? (`{ found, message }`).
+    SlidesRecoverFind,
+    /// Slides: open that kept deck as a new, unsaved one (the same reply as
+    /// `SlidesNew`, with `pictures_lost`).
+    SlidesRecoverTake,
+    /// Slides: throw the kept deck away (the person said so).
+    SlidesRecoverDrop,
     /// Slides: the native Save As dialog; `{ name }` or `{ cancelled }`.
     SlidesSaveAs {
         doc: u32,
@@ -1246,6 +1265,25 @@ pub enum AppCall {
     /// Browser (Task 45i): the key icon in the address bar was clicked; the
     /// fill window opens for the front tab's site.
     BrowserKey,
+    /// Browser (Task 45m): the assistant's `browser.open` verb. Opens `address`
+    /// (a website's address: https, or http on this computer) in the front
+    /// tab, or in a new tab after it. Answers `{"token": TOKEN}` for
+    /// `browser.undo`. Never in a private window.
+    BrowserOpen {
+        address: String,
+        new_tab: bool,
+    },
+    /// Browser (Task 45m): the assistant's `browser.download`: downloads
+    /// `address` (a website's) into Downloads, as a click on a download
+    /// link would. Never in a private window.
+    BrowserDownload {
+        address: String,
+    },
+    /// Browser (Task 45m): `browser.undo`, which takes back what a
+    /// `browser.open` did, given the token it answered.
+    BrowserUndo {
+        token: String,
+    },
     /// Made app: the value kept under `key` (`{"value": <json or null>}`).
     /// `key` is `^[a-z0-9_-]{1,40}$`; the host checks it.
     MadeDataGet {
@@ -2746,6 +2784,11 @@ impl AppCall {
             | AppCall::SlidesSaveBegin { .. }
             | AppCall::SlidesSaveChunk { .. }
             | AppCall::SlidesSaveEnd { .. }
+            | AppCall::SlidesDraftEnd { .. }
+            | AppCall::SlidesDraftClear { .. }
+            | AppCall::SlidesRecoverFind
+            | AppCall::SlidesRecoverTake
+            | AppCall::SlidesRecoverDrop
             | AppCall::SlidesSaveAs { .. }
             | AppCall::SlidesPickOpen
             | AppCall::SlidesAddImage { .. }
@@ -2821,7 +2864,10 @@ impl AppCall {
             | AppCall::BrowserZoom { .. }
             | AppCall::BrowserPermission { .. }
             | AppCall::BrowserSaveSignIn { .. }
-            | AppCall::BrowserKey => AppNs::Browser,
+            | AppCall::BrowserKey
+            | AppCall::BrowserOpen { .. }
+            | AppCall::BrowserDownload { .. }
+            | AppCall::BrowserUndo { .. } => AppNs::Browser,
             AppCall::MadeDataGet { .. }
             | AppCall::MadeDataSet { .. }
             | AppCall::MadeDataList
