@@ -1811,12 +1811,14 @@ impl Host {
         });
         let host = Rc::downgrade(self);
         motion.connect_motion(move |_, x, y| {
+            eprintln!("DIAG757 motion {x} {y}");
             if let Some(host) = host.upgrade() {
                 host.home_pointer_moved(x, y);
             }
         });
         let host = Rc::downgrade(self);
         motion.connect_leave(move |_| {
+            eprintln!("DIAG757 leave");
             if let Some(host) = host.upgrade() {
                 host.home_pointer_left();
             }

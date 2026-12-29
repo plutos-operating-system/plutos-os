@@ -22,7 +22,7 @@ cd "$(dirname "$0")/../../.."
 . desktop/docker/session-tests/shell.sh
 # shellcheck source=home_held.sh
 . desktop/docker/session-tests/home_held.sh
-trap 'grep DIAG757 "$RIG_OUT/shell.log" | tail -20 >&2 || true; rig_down' EXIT
+trap rig_down EXIT
 
 home_held_up 2
 cargo build -q --manifest-path desktop/Cargo.toml --locked -p rig-probe --bin rig-click --bin rig-pointer
@@ -122,6 +122,8 @@ for kind in normal fullscreen; do
   rig_key BackSpace
   # shellcheck disable=SC2046 # two numbers
   hand glide $(point_on "$OTHER" 0.5 0.5) click
+  sleep 1
+  rig_log "DIAG layout=$(layout) home=$(point_on "$HOME_OUTPUT" 0.5 0.5) other=$(point_on "$OTHER" 0.5 0.5) $(grep DIAG757 "$RIG_OUT/shell.log" | tail -12 | tr '\n' ' ')"
   expect_line_let_go "the pointer going over to the $kind app on the other screen puts the home back"
   rig_type "c"
   expect_typed "$APP_TEXT" "ac" "and the $kind app clicked has the keyboard"
