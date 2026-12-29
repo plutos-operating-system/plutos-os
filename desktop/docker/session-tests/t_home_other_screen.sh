@@ -88,6 +88,13 @@ to_other() { # TITLE: the app in front goes to the other screen
   rig_wait 'on_other "'"$1"'"' 10 || fail "$(shell_json 's["toplevels"]')" "on $OTHER" "$1 is on the other screen"
   sleep 0.5
 }
+# A hand going from the middle of the home's screen over to the other
+# screen, at FX of its width half way down, and clicking there. One run of
+# rig-pointer, which starts each run at 0,0.
+go_over() { # FX
+  # shellcheck disable=SC2046 # four numbers
+  hand to $(point_on "$HOME_OUTPUT" 0.5 0.5) glide $(point_on "$OTHER" "$1" 0.5) click
+}
 home_up() { # WHAT: the pointer on the home's screen, then Super
   # shellcheck disable=SC2046 # two numbers
   hand to $(point_on "$HOME_OUTPUT" 0.5 0.5)
@@ -120,10 +127,7 @@ for kind in normal fullscreen; do
   rig_wait '[ "$(composer)" = "focused|q" ]' 10 || fail "$(composer)" "focused|q" "typing goes in the line"
   rig_key ctrl+a
   rig_key BackSpace
-  # shellcheck disable=SC2046 # two numbers
-  hand glide $(point_on "$OTHER" 0.5 0.5) click
-  sleep 1
-  rig_log "DIAG layout=$(layout) home=$(point_on "$HOME_OUTPUT" 0.5 0.5) other=$(point_on "$OTHER" 0.5 0.5) $(grep DIAG757 "$RIG_OUT/shell.log" | tail -12 | tr '\n' ' ')"
+  go_over 0.5
   expect_line_let_go "the pointer going over to the $kind app on the other screen puts the home back"
   rig_type "c"
   expect_typed "$APP_TEXT" "ac" "and the $kind app clicked has the keyboard"
@@ -144,8 +148,7 @@ done
 # Right was last in front there; the click is on Left.
 expect_front "Right" "the right app is in front"
 home_up "two apps on the other screen"
-# shellcheck disable=SC2046 # two numbers
-hand glide $(point_on "$OTHER" 0.25 0.5) click
+go_over 0.25
 expect_line_let_go "the pointer going over to the other screen puts the home back"
 expect_front "Left" "the app clicked comes in front, not the one in front there"
 rig_type "l"

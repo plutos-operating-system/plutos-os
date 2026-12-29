@@ -555,10 +555,6 @@ impl Host {
     /// its screen's edge: leaving there is for the menu bar.
     pub(super) fn home_pointer_left(&self) {
         let trail = self.home_trail.take();
-        eprintln!(
-            "DIAG757 left held={} trail={trail:?}",
-            self.home_holds_keyboard()
-        );
         if !self.home_holds_keyboard() {
             return;
         }
@@ -580,11 +576,6 @@ impl Host {
         let mut sides = sides_touched(rect(&monitor), &others);
         sides.top &= window.layer() == gtk4_layer_shell::Layer::Overlay;
         let size = (f64::from(window.width()), f64::from(window.height()));
-        eprintln!(
-            "DIAG757 sides={sides:?} size={size:?} monitor={:?} others={others:?} -> {}",
-            rect(&monitor),
-            trail.left_for_another_screen(size, sides)
-        );
         if trail.left_for_another_screen(size, sides) {
             self.release_home_keyboard();
         }
