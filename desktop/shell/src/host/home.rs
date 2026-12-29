@@ -34,7 +34,7 @@ use pikko_shell_core::dock::{MAX_CARD_MESSAGE, card_text};
 use pikko_shell_core::home::{
     ThreadStore, clean_text, home_clock, home_file, home_job, home_review, jobs_running, open_apps,
 };
-use pikko_shell_core::home_pointer::sides_touched;
+use pikko_shell_core::home_pointer::{PointerTrail, sides_touched};
 use pikko_shell_core::wallpaper::DEFAULT_WALLPAPER;
 use serde_json::{Value, json};
 
@@ -522,6 +522,7 @@ impl Host {
             home::send_over_full_screen(&window);
         }
         self.home_trail.borrow_mut().clear();
+        self.home_catchers_up(&window);
         if let Some(v) = &view {
             v.grab_focus();
             view::emit(v, ev);
@@ -539,6 +540,82 @@ impl Host {
         self.home_front
             .borrow()
             .full_screen_on(windows.all(), output.as_str())
+    }
+
+    /// A clear surface on every screen but the home's (`home::catcher`),
+    /// which sees a pointer that is on that screen: moved on purpose, it
+    /// puts the home back before any click (`PointerTrail::moved_on_purpose`);
+    /// a click on it is `home_clicked_on`.
+    fn home_catchers_up(self: &Rc<Self>, home_window: &gtk4::Window) {
+        self.home_catchers_down();
+        let home_monitor = pikko_web_host::layer::layer_monitor(home_window);
+        let mut catchers = Vec::new();
+        for monitor in super::current_monitors() {
+            if Some(&monitor) == home_monitor.as_ref() {
+                continue;
+            }
+            let Some(output) = monitor.connector() else {
+                continue;
+            };
+            let output = output.to_string();
+            let over_full_screen = {
+                let windows = self.windows.borrow();
+                self.home_front
+                    .borrow()
+                    .full_screen_on(windows.all(), &output)
+            };
+            let trail = std::cell::RefCell::new(PointerTrail::default());
+            let host = Rc::downgrade(self);
+            let moved = move |x: f64, y: f64, entered: bool| {
+                let mut t = trail.borrow_mut();
+                if entered {
+                    t.clear();
+                }
+                let now = u64::try_from(glib::monotonic_time() / 1000).unwrap_or(0);
+                t.moved(now, x, y);
+                let on_purpose = t.moved_on_purpose();
+                drop(t);
+                if on_purpose && let Some(host) = host.upgrade() {
+                    host.release_home_keyboard();
+                }
+            };
+            let host = Rc::downgrade(self);
+            let w = home::catcher(&self.app, &monitor, over_full_screen, moved, move || {
+                if let Some(host) = host.upgrade() {
+                    host.home_clicked_on(&output);
+                }
+            });
+            w.present();
+            catchers.push(w);
+        }
+        *self.home_catchers.borrow_mut() = catchers;
+    }
+
+    /// The catchers go at once; each is destroyed once the event it may be
+    /// handling is done.
+    pub(super) fn home_catchers_down(&self) {
+        for w in self.home_catchers.take() {
+            w.set_visible(false);
+            glib::idle_add_local_once(move || w.destroy());
+        }
+    }
+
+    /// A click on another screen's clear surface, the pointer not moved on
+    /// purpose first: the window in front there gets the keyboard, and the
+    /// home goes back. It is activated first: labwc raises it then (the
+    /// home still holds the keyboard), and gives the keyboard to the window
+    /// on top when the home lets go, so it ends with the keyboard whichever
+    /// of the two reaches labwc first. With several windows there, it may
+    /// not be the one under the pointer (ADR-0066).
+    fn home_clicked_on(&self, output: &str) {
+        let front = {
+            let windows = self.windows.borrow();
+            self.home_front.borrow().front_on(windows.all(), output)
+        };
+        if let Some(id) = front {
+            self.window_command(WlCommand::Activate(id));
+        }
+        self.release_home_keyboard();
     }
 
     /// The pointer moved on the home (or came onto it) at (x, y).
@@ -619,6 +696,7 @@ impl Host {
         let Some((window, view)) = self.home_window() else {
             return;
         };
+        self.home_catchers_down();
         release_keyboard(&window);
         let panel = self.home_panel.get();
         home::hold(&window, false, panel, false);
@@ -634,11 +712,19 @@ impl Host {
         }
     }
 
-    /// The home held over the windows on the layer its screen needs now
-    /// (`home::cover`).
+    /// The home held over the windows, and the clear surfaces on the other
+    /// screens, on the layer their screens need now (`home::cover`).
     fn home_covers_again(&self) {
         if let Some((window, _)) = self.home_window() {
             cover_again(&window, self.full_screen_on(&window));
+        }
+        let windows = self.windows.borrow();
+        let front = self.home_front.borrow();
+        for w in self.home_catchers.borrow().iter() {
+            let full = pikko_web_host::layer::layer_monitor(w)
+                .and_then(|m| m.connector())
+                .is_some_and(|o| front.full_screen_on(windows.all(), o.as_str()));
+            cover_again(w, full);
         }
     }
 
@@ -861,7 +947,7 @@ impl Host {
     }
 }
 
-/// `home::cover` for the home already held, sent at once when it goes
+/// `home::cover` for a surface already held, sent at once when it goes
 /// over a full-screen window (`home::send_over_full_screen`).
 fn cover_again(window: &gtk4::Window, over_full_screen: bool) {
     let was_over = window.layer() == gtk4_layer_shell::Layer::Overlay;

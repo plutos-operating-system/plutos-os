@@ -80,7 +80,11 @@ impl PointerTrail {
     /// at least [`MIN_TRAVEL`] in the last [`WINDOW_MS`], in a straight
     /// line from where it was then (plutos-os issue 755). A nudge doesn't.
     pub fn moved_on_purpose(&self) -> bool {
-        false
+        let (Some(&(_, fx, fy)), Some(&(_, x, y))) = (self.points.front(), self.points.back())
+        else {
+            return false;
+        };
+        ((x - fx).powi(2) + (y - fy).powi(2)).sqrt() >= MIN_TRAVEL
     }
 
     /// The pointer left a home of `size` (width, height): it went to

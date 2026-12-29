@@ -225,6 +225,9 @@ pub struct Host {
     /// Where the pointer was on the home lately, for whether it left for
     /// another screen (`home_pointer_left`).
     home_trail: RefCell<pikko_shell_core::home_pointer::PointerTrail>,
+    /// While the home holds the keyboard: a clear surface on each other
+    /// screen, which sees the pointer there (`home_catchers_up`).
+    home_catchers: RefCell<Vec<gtk4::Window>>,
     /// The order the windows were last in front, for the home held over
     /// them.
     home_front: RefCell<pikko_shell_core::home::FrontOrder>,
@@ -434,6 +437,7 @@ impl Host {
             home_panel_saw_window: Cell::new(false),
             home_engaged: Cell::new(None),
             home_trail: RefCell::new(Default::default()),
+            home_catchers: RefCell::new(Vec::new()),
             home_front: RefCell::new(Default::default()),
             web_deaths: RefCell::new(WebDeaths::default()),
             menubar_engaged: RefCell::new(None),
@@ -1839,6 +1843,7 @@ impl Host {
         window.connect_close_request(move |w| {
             if let Some(host) = host.upgrade() {
                 host.home_engaged.set(None);
+                host.home_catchers_down();
                 if host.dock_page.borrow().as_ref() == Some(w) {
                     host.dock_page.take();
                 }
@@ -4892,6 +4897,21 @@ impl Host {
             visible: w.is_mapped(),
             has_view: false,
         });
+        // The clear surfaces over the other screens while the home is held.
+        let catchers: Vec<SurfaceInfo> = self
+            .home_catchers
+            .borrow()
+            .iter()
+            .map(|w| SurfaceInfo {
+                kind: "home_catcher".to_owned(),
+                output: layer::layer_monitor(w)
+                    .and_then(|m| m.connector())
+                    .map(|c| c.to_string())
+                    .unwrap_or_default(),
+                visible: w.is_mapped() && w.width() > 0,
+                has_view: false,
+            })
+            .collect();
         let toast = self.toast_window.borrow().clone();
         let (power_dialog, restart_toast) = self.power_windows();
         self.open
@@ -4924,6 +4944,7 @@ impl Host {
             .chain(confirm)
             .chain(prompt)
             .chain(self.first_run_cover_infos())
+            .chain(catchers)
             .collect()
     }
 }
