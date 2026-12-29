@@ -10,7 +10,12 @@
 #   in front there;
 # - a nudge doesn't put the home back: neither a pointer resting at the
 #   edge and nudged over it, nor one that was on the other screen already
-#   when Super was tapped.
+#   when Super was tapped;
+# - a pointer that was on the other screen already when Super was tapped
+#   (#755): moved there on purpose and clicking, the home goes back before
+#   the click and the app clicked gets the keyboard; clicking without
+#   moving, the home goes back and the app in front there gets it; and
+#   nothing on the other screen looks different while the home is up.
 # rig_wait takes its command in single quotes on purpose; it is eval'd later.
 # shellcheck disable=SC2016
 # shellcheck source-path=SCRIPTDIR
@@ -186,5 +191,45 @@ rig_key ctrl+a
 rig_key BackSpace
 rig_key Escape
 expect_line_let_go "Esc puts the home back"
+
+# ---------------- the pointer on the other screen when Super is tapped (#755)
+# Left is in front there. Over Left, then moved on purpose to Right and
+# clicked: the home goes back first, and Right gets the click and the keyboard.
+expect_front "Left" "the left app is in front"
+# shellcheck disable=SC2046 # two numbers
+hand to $(point_on "$OTHER" 0.25 0.5)
+rig_key super
+expect_line "Super, the pointer over the left app on the other screen"
+sleep 1
+# shellcheck disable=SC2046 # four numbers
+hand to $(point_on "$OTHER" 0.25 0.5) glide $(point_on "$OTHER" 0.75 0.5) click
+expect_line_let_go "a hand moving to the right app on the other screen puts the home back"
+expect_front "Right" "the app clicked comes in front"
+rig_type "r"
+expect_typed "$RIGHT_TEXT" "r" "and has the keyboard"
+# A click without moving, on Right, in front there now.
+rig_key super
+expect_line "Super, the pointer over the right app on the other screen"
+sleep 1
+# shellcheck disable=SC2046 # two numbers
+hand to $(point_on "$OTHER" 0.75 0.5) click
+expect_line_let_go "a click without moving on the other screen puts the home back"
+expect_front "Right" "the app in front there"
+rig_type "s"
+expect_typed "$RIGHT_TEXT" "rs" "has the keyboard"
+rig_assert_eq "$(typed "$LEFT_TEXT")" "l" "and the left app doesn't"
+# Nothing on the other screen changes while the home is up there.
+catchers() { shell_json 'sorted(x["output"] for x in s["surfaces"] if x["kind"] == "home_catcher" and x["visible"])'; }
+rig_shot_output other-before "$OTHER"
+before="$(rig_pixel other-before 360 450)"
+rig_key super
+expect_line "Super, to look at the other screen"
+rig_wait '[ "$(catchers)" = "['"'"'$OTHER'"'"']" ]' 10 || fail "$(catchers)" "['$OTHER']" "the clear surface is over the other screen"
+sleep 0.5
+rig_shot_output other-held "$OTHER"
+rig_assert_eq "$(rig_pixel other-held 360 450)" "$before" "the other screen isn't darkened"
+rig_key Escape
+expect_line_let_go "Esc puts the home back"
+rig_wait '[ "$(catchers)" = "[]" ]' 10 || fail "$(catchers)" "[]" "and the clear surface goes"
 
 rig_log "t_home_other_screen: ok"
