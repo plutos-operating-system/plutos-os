@@ -22,7 +22,7 @@ cd "$(dirname "$0")/../../.."
 . desktop/docker/session-tests/shell.sh
 # shellcheck source=home_held.sh
 . desktop/docker/session-tests/home_held.sh
-trap rig_down EXIT
+trap 'grep DIAG757 "$RIG_OUT/shell.log" | tail -20 >&2 || true; rig_down' EXIT
 
 home_held_up 2
 cargo build -q --manifest-path desktop/Cargo.toml --locked -p rig-probe --bin rig-click --bin rig-pointer

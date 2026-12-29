@@ -1803,6 +1803,7 @@ impl Host {
         motion.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let host = Rc::downgrade(self);
         motion.connect_enter(move |_, x, y| {
+            eprintln!("DIAG757 enter {x} {y}");
             if let Some(host) = host.upgrade() {
                 host.home_trail.borrow_mut().clear();
                 host.home_pointer_moved(x, y);
