@@ -39,8 +39,18 @@ pub struct Sides {
 pub type Rect = (i32, i32, i32, i32);
 
 /// The edges of `screen` that one of `others` touches, in the layout.
-pub fn sides_touched(_screen: Rect, _others: &[Rect]) -> Sides {
-    Sides::default()
+pub fn sides_touched(screen: Rect, others: &[Rect]) -> Sides {
+    let (x, y, w, h) = screen;
+    let mut s = Sides::default();
+    for &(ox, oy, ow, oh) in others {
+        let rows = oy < y + h && oy + oh > y;
+        let columns = ox < x + w && ox + ow > x;
+        s.left |= rows && ox + ow == x;
+        s.right |= rows && ox == x + w;
+        s.top |= columns && oy + oh == y;
+        s.bottom |= columns && oy == y + h;
+    }
+    s
 }
 
 /// The places the pointer was on the home lately: (ms, x, y), in the home's
@@ -60,10 +70,7 @@ impl PointerTrail {
     pub fn moved(&mut self, at_ms: u64, x: f64, y: f64) {
         self.points.push_back((at_ms, x, y));
         while self.points.len() > KEPT
-            || self
-                .points
-                .front()
-                .is_some_and(|p| p.0 + WINDOW_MS < at_ms)
+            || self.points.front().is_some_and(|p| p.0 + WINDOW_MS < at_ms)
         {
             self.points.pop_front();
         }
@@ -71,8 +78,37 @@ impl PointerTrail {
 
     /// The pointer left a home of `size` (width, height): it went to
     /// another screen on purpose (see the module notes).
-    pub fn left_for_another_screen(&self, _size: (f64, f64), _sides: Sides) -> bool {
-        false
+    pub fn left_for_another_screen(&self, size: (f64, f64), sides: Sides) -> bool {
+        let Some(&(_, x, y)) = self.points.back() else {
+            return false;
+        };
+        let (w, h) = size;
+        // The nearest edge, with its distance and the travel towards it.
+        let edges = [
+            (sides.left, x, -1.0, 0.0),
+            (sides.right, w - x, 1.0, 0.0),
+            (sides.top, y, 0.0, -1.0),
+            (sides.bottom, h - y, 0.0, 1.0),
+        ];
+        let Some(&(touched, distance, dx, dy)) = edges.iter().min_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            return false;
+        };
+        if !touched {
+            return false;
+        }
+        let n = self.points.len();
+        let step = if n >= 2 {
+            let (_, px, py) = self.points[n - 2];
+            ((x - px).powi(2) + (y - py).powi(2)).sqrt()
+        } else {
+            0.0
+        };
+        if distance > EDGE_ZONE.max(2.0 * step) {
+            return false;
+        }
+        let (_, fx, fy) = self.points[0];
+        (x - fx) * dx + (y - fy) * dy >= MIN_TRAVEL
     }
 }
 
