@@ -110,8 +110,10 @@ pub const CATCHER_NAMESPACE: &str = "pikko-home-catcher";
 /// the windows sees it too, for a pointer that was on that screen when the
 /// home came up (plutos-os issue 755): `moved` gets each place it goes (and
 /// `true` when it comes onto the surface), and a click on it is `clicked`.
-/// Nothing is drawn: the surface takes pointer input by its input region,
-/// which is the whole screen. It takes no keyboard. Not shown yet.
+/// What is drawn is clear all over, so nothing on that screen looks
+/// different. Something has to be drawn: a GTK window with nothing to draw
+/// gives the compositor no picture, and is never on the screen for it. The
+/// surface takes no keyboard. Not shown yet.
 pub fn catcher(
     app: &gtk4::Application,
     monitor: &gdk::Monitor,
@@ -134,6 +136,12 @@ pub fn catcher(
     };
     let window = pikko_web_host::layer::layer_window(app, &spec);
     cover(&window, over_full_screen);
+    let clear = gtk4::DrawingArea::new();
+    clear.set_draw_func(|_, cr, _, _| {
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+        let _ = cr.paint();
+    });
+    window.set_child(Some(&clear));
     let g = monitor.geometry();
     let whole = pikko_bridge::Rect {
         x: 0,
