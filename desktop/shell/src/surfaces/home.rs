@@ -101,3 +101,67 @@ pub fn send_over_full_screen(window: &gtk4::Window) {
         window.set_visible(true);
     }
 }
+
+/// The layer-shell namespace of the clear surfaces on the other screens.
+pub const CATCHER_NAMESPACE: &str = "pikko-home-catcher";
+
+/// While the home holds the keyboard it covers its own screen only, and
+/// sees the pointer only there. On each other screen a clear surface over
+/// the windows sees it too, for a pointer that was on that screen when the
+/// home came up (plutos-os issue 755): `moved` gets each place it goes (and
+/// `true` when it comes onto the surface), and a click on it is `clicked`.
+/// What is drawn is clear all over, so nothing on that screen looks
+/// different. Something has to be drawn: a GTK window with nothing to draw
+/// gives the compositor no picture, and is never on the screen for it. The
+/// surface takes no keyboard. Not shown yet.
+pub fn catcher(
+    app: &gtk4::Application,
+    monitor: &gdk::Monitor,
+    over_full_screen: bool,
+    moved: impl Fn(f64, f64, bool) + 'static,
+    clicked: impl Fn() + 'static,
+) -> gtk4::Window {
+    let spec = LayerSpec {
+        layer: Layer::Top,
+        anchors: Edges {
+            top: true,
+            bottom: true,
+            left: true,
+            right: true,
+        },
+        exclusive: 0,
+        keyboard: KeyboardMode::None,
+        monitor: Some(monitor.clone()),
+        namespace: CATCHER_NAMESPACE,
+    };
+    let window = pikko_web_host::layer::layer_window(app, &spec);
+    cover(&window, over_full_screen);
+    let clear = gtk4::DrawingArea::new();
+    clear.set_draw_func(|_, cr, _, _| {
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+        let _ = cr.paint();
+    });
+    window.set_child(Some(&clear));
+    let g = monitor.geometry();
+    let whole = pikko_bridge::Rect {
+        x: 0,
+        y: 0,
+        width: g.width().unsigned_abs(),
+        height: g.height().unsigned_abs(),
+    };
+    pikko_web_host::layer::set_input_rects(&window, &[whole]);
+    let moved = std::rc::Rc::new(moved);
+    let motion = gtk4::EventControllerMotion::new();
+    let m = moved.clone();
+    motion.connect_enter(move |_, x, y| m(x, y, true));
+    motion.connect_motion(move |_, x, y| moved(x, y, false));
+    window.add_controller(motion);
+    let click = gtk4::GestureClick::new();
+    click.set_button(0);
+    click.connect_pressed(move |g, _, _, _| {
+        g.set_state(gtk4::EventSequenceState::Claimed);
+        clicked();
+    });
+    window.add_controller(click);
+    window
+}

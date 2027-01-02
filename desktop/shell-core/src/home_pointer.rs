@@ -76,6 +76,17 @@ impl PointerTrail {
         }
     }
 
+    /// The pointer, on another screen's clear surface, moved on purpose:
+    /// at least [`MIN_TRAVEL`] in the last [`WINDOW_MS`], in a straight
+    /// line from where it was then (plutos-os issue 755). A nudge doesn't.
+    pub fn moved_on_purpose(&self) -> bool {
+        let (Some(&(_, fx, fy)), Some(&(_, x, y))) = (self.points.front(), self.points.back())
+        else {
+            return false;
+        };
+        ((x - fx).powi(2) + (y - fy).powi(2)).sqrt() >= MIN_TRAVEL
+    }
+
     /// The pointer left a home of `size` (width, height): it went to
     /// another screen on purpose (see the module notes).
     pub fn left_for_another_screen(&self, size: (f64, f64), sides: Sides) -> bool {
@@ -214,6 +225,30 @@ mod tests {
             ..all_but_top
         };
         assert!(t.left_for_another_screen(SIZE, top_too));
+    }
+
+    #[test]
+    fn a_hand_moving_on_the_other_screen_is_on_purpose() {
+        let mut t = PointerTrail::default();
+        for i in 0..=5 {
+            t.moved(1000 + i * 10, 300.0 - f64::from(i as u32) * 6.0, 400.0);
+        }
+        assert!(t.moved_on_purpose());
+    }
+
+    #[test]
+    fn a_nudge_on_the_other_screen_isnt() {
+        let mut t = PointerTrail::default();
+        t.moved(1000, 300.0, 400.0);
+        t.moved(1010, 304.0, 403.0);
+        assert!(!t.moved_on_purpose());
+        // Nor a hand that stops and is nudged later.
+        let mut t = PointerTrail::default();
+        t.moved(1000, 300.0, 400.0);
+        t.moved(1010, 400.0, 400.0);
+        t.moved(2000, 405.0, 400.0);
+        assert!(!t.moved_on_purpose());
+        assert!(!PointerTrail::default().moved_on_purpose());
     }
 
     #[test]
