@@ -34,8 +34,15 @@ it when the app's own loop reads them. That waking is wayland-client's Rust
 backend's (its default). An app on libwayland's backend (wayland-client's
 `system` feature, which winit's `wayland-dlopen` and toolkits that hand EGL a
 `wl_display` use) must call `adapter.after_read()` after each read of its
-socket, or the adapter hears nothing. This has not been tried with a winit
-app in the rig yet.
+socket, or the adapter hears nothing. `examples/libwayland.rs` is a small app
+that does:
+
+    cargo run -p pap-accesskit --features libwayland --example libwayland
+
+(it needs `libwayland-dev` to build and a Plutos desktop to run). The `libwayland`
+feature is for the examples only. What was tried: `examples/conformance.rs`, built
+on that backend, passes the conformance app in the rig. A winit app has not been
+tried yet.
 
 ## Tests and CI
 
