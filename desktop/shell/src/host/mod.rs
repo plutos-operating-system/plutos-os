@@ -214,6 +214,8 @@ pub struct Host {
     home_tokens: RefCell<pikko_shell_core::home::FileTokens>,
     /// The standing jobs as agentd last listed them.
     home_jobs: RefCell<Vec<pikko_bridge::HomeJob>>,
+    /// The count the menu bar's question mark shows now (0: none).
+    question_mark: RefCell<pikko_shell_core::home::QuestionMark>,
     /// The home is a side panel next to an app opened from a card.
     home_panel: Cell<bool>,
     /// An app window has been seen since the panel went on.
@@ -433,6 +435,7 @@ impl Host {
             homes_on: Cell::new(false),
             home_tokens: RefCell::new(pikko_shell_core::home::FileTokens::default()),
             home_jobs: RefCell::new(Vec::new()),
+            question_mark: RefCell::new(pikko_shell_core::home::QuestionMark::default()),
             home_panel: Cell::new(false),
             home_panel_saw_window: Cell::new(false),
             home_engaged: Cell::new(None),
@@ -521,6 +524,11 @@ impl Host {
                 && let Some(host) = host.upgrade()
             {
                 host.open.borrow_mut().retain(|o| &o.window != w);
+                // A home or dock that goes (a layout switch, its screen
+                // went) changes where the home's questions are seen.
+                if matches!(surface, Surface::Home | Surface::Dock) {
+                    host.refresh_question_mark();
+                }
             }
             glib::Propagation::Proceed
         });
@@ -530,6 +538,9 @@ impl Host {
             view: Some(view.clone()),
             native,
         });
+        if matches!(surface, Surface::Home | Surface::Dock) {
+            self.refresh_question_mark();
+        }
         protect_window(surface, &window);
         view.load_uri(&format!("{}{query}", scheme::surface_prefix(surface)));
         window
@@ -911,6 +922,7 @@ impl Host {
             // Opened: an empty field, and what shows before anything is
             // typed (the most used apps, recent files).
             Surface::CommandBar => {
+                self.emit_to(Surface::CommandBar, &self.dock_shown_event());
                 let host = self.clone();
                 glib::MainContext::default().spawn_local(async move {
                     let _ = host.search(Surface::CommandBar, String::new()).await;
@@ -920,7 +932,10 @@ impl Host {
                 self.emit_to(Surface::WallpaperPicker, &self.wallpaper_event(true));
             }
             Surface::Overview => self.overview_opened(),
-            Surface::AppsGrid => self.appsgrid_opened(),
+            Surface::AppsGrid => {
+                self.emit_to(Surface::AppsGrid, &self.dock_shown_event());
+                self.appsgrid_opened();
+            }
             Surface::ScreenshotBar => self.shotbar_opened(),
             _ => {}
         }
@@ -1593,6 +1608,8 @@ impl Host {
         self.wallpapers_on.set(wallpapers);
         self.menubars_on.set(menubars);
         self.docks_on.set(docks);
+        // Pin to dock follows (a page already open is told now).
+        self.dock_shown_changed();
         // The glass slice is cut where the dock is drawn when it shows, hidden
         // or not.
         Wallpapers::set_dock_height(DOCK_HEIGHT);
@@ -1634,7 +1651,7 @@ impl Host {
         if self.menubars_on.get() {
             self.sync_menubars(&current);
         }
-        if self.docks_on.get() && !self.homes_on.get() {
+        if dock_shown(self.docks_on.get(), self.homes_on.get()) {
             self.sync_dock(&current);
         }
         if self.homes_on.get() {
@@ -1654,6 +1671,20 @@ impl Host {
         self.ring_sync();
         // Only the main screen's menu bar publishes a PAP tree.
         crate::pap::follow_main_menubar(self);
+    }
+
+    /// Whether a dock shows, for the pages that offer to pin to it.
+    fn dock_shown_event(&self) -> Event {
+        Event::DockShown {
+            on: dock_shown(self.docks_on.get(), self.homes_on.get()),
+        }
+    }
+
+    /// Tells the command bar and the apps grid whether a dock shows.
+    fn dock_shown_changed(&self) {
+        let ev = self.dock_shown_event();
+        self.emit_to(Surface::CommandBar, &ev);
+        self.emit_to(Surface::AppsGrid, &ev);
     }
 
     /// Lays the surfaces out again on the screens there are now (the main
@@ -3018,6 +3049,12 @@ impl Host {
                 if let Some(layouts) = &layouts {
                     view::emit(v, layouts);
                 }
+                view::emit(
+                    v,
+                    &Event::HomeQuestions {
+                        waiting: self.question_mark.borrow().shown(),
+                    },
+                );
             }
         }
     }
@@ -3262,6 +3299,8 @@ impl Host {
             self.control_changed();
         }
         let card = self.dock_agent.borrow_mut().on_signal(s);
+        // agentd went (its questions with it), or a question closed.
+        self.refresh_question_mark();
         if let Some(card) = card {
             self.card_to_dock(Event::AgentCardPushed(card));
         }
@@ -3369,6 +3408,7 @@ impl Host {
                 }
             }
         }
+        self.refresh_question_mark();
     }
 
     /// The dock's ask: "Thinking…" at once, each route agentd names, then
@@ -3403,8 +3443,11 @@ impl Host {
             .borrow_mut()
             .approve(id)
             .map_err(str::to_owned)?;
+        self.refresh_question_mark();
         let r = self.agent_request(Request::Approve { id }).await;
-        Ok(self.dock_agent.borrow_mut().settle_answer(id, r))
+        let card = self.dock_agent.borrow_mut().settle_answer(id, r);
+        self.refresh_question_mark();
+        Ok(card)
     }
 
     /// "Always" on a card that offers it (an app's first-use question), as
@@ -3415,8 +3458,11 @@ impl Host {
             .borrow_mut()
             .approve_always(id)
             .map_err(str::to_owned)?;
+        self.refresh_question_mark();
         let r = self.agent_request(Request::ApproveAlways { id }).await;
-        Ok(self.dock_agent.borrow_mut().settle_answer(id, r))
+        let card = self.dock_agent.borrow_mut().settle_answer(id, r);
+        self.refresh_question_mark();
+        Ok(card)
     }
 
     /// One decline (Not now, Esc), as for [`dock_approve`](Self::dock_approve).
@@ -3426,6 +3472,7 @@ impl Host {
             .borrow_mut()
             .decline(id)
             .map_err(str::to_owned)?;
+        self.refresh_question_mark();
         let _ = self.agent_request(Request::Decline { id }).await;
         Ok(())
     }
@@ -3455,7 +3502,10 @@ impl Host {
             Some(job) => job.await,
             None => Err(AgentDown),
         };
-        Ok(self.dock_agent.borrow_mut().settle(r))
+        let card = self.dock_agent.borrow_mut().settle(r);
+        // The undo's answer may be a question, which `card_to_dock` never sees.
+        self.refresh_question_mark();
+        Ok(card)
     }
 
     fn dock_window(&self) -> Option<(gtk4::Window, Option<WebView>)> {
@@ -4963,6 +5013,12 @@ pub fn handler(
     })
 }
 
+/// A dock shows when the dock is asked for and the conversation home, which
+/// takes its place, is not (the shipped session has the home).
+fn dock_shown(docks_on: bool, homes_on: bool) -> bool {
+    docks_on && !homes_on
+}
+
 /// Closes `w` at once, as `close` does. GTK's `close` does nothing to a window it hasn't shown yet,
 /// such as one whose page is still loading: that page would show it once loaded, and nothing would
 /// close it then (a card that went at once came back so, and stayed). Such a window is told it
@@ -5145,8 +5201,11 @@ fn agent_card_refusal(surface: Surface, call: &Call) -> Option<&'static str> {
         Call::AgentApprove { .. } | Call::AgentDecline { .. } => {
             (!matches!(surface, Surface::Dock | Surface::Home)).then_some(NOT_ON_DOCK)
         }
-        // A kept yes (an app's first-use question): the dock's card only.
-        Call::AgentApproveAlways { .. } => (surface != Surface::Dock).then_some(NOT_ON_DOCK),
+        // A kept yes (an app's first-use question): the dock's card, or the
+        // home's in the dock's place.
+        Call::AgentApproveAlways { .. } => {
+            (!matches!(surface, Surface::Dock | Surface::Home)).then_some(NOT_ON_DOCK)
+        }
         Call::AgentUndo { .. } => (!matches!(
             surface,
             Surface::Dock | Surface::Home | Surface::CommandBar | Surface::Overview
@@ -5442,6 +5501,10 @@ async fn handle(
             }),
         Call::WindowsAct { id, action } => {
             let host = host.ok_or(NOT_OPEN)?;
+            // A window pressed in the overview: from its own space.
+            if surface == Surface::Overview && action == WindowAction::Activate {
+                return host.overview_bring(id);
+            }
             host.window_act(id, action)?;
             // Switching from the command bar: the bar gets out of the way.
             if surface == Surface::CommandBar && action == WindowAction::Activate {
@@ -6008,6 +6071,12 @@ fn shell_open(
             host.toggle_apps_grid();
             Ok(json!(true))
         }
+        // The menu bar's mark: the home's question waiting, in sight.
+        ShellTarget::Question => {
+            let host = host.ok_or(NOT_OPEN)?;
+            host.open_waiting_question();
+            Ok(json!(true))
+        }
         // The dock's All apps: the side panel, on the screen in use.
         ShellTarget::AppsSide => {
             let host = host.ok_or(NOT_OPEN)?;
@@ -6023,6 +6092,20 @@ fn shell_open(
 mod tests {
     use super::*;
 
+    /// #425: Pin is offered only where a dock shows, and the conversation
+    /// home (the shipped session) takes the dock's place.
+    #[test]
+    fn a_dock_shows_only_without_the_home() {
+        // The shipped session: the home, no dock.
+        assert!(!dock_shown(false, true));
+        // Test hooks: both asked for, the home wins.
+        assert!(!dock_shown(true, true));
+        // PIKKO_TEST_NO_HOME=1: the dock.
+        assert!(dock_shown(true, false));
+        // PIKKO_TEST_NO_DOCK=1 PIKKO_TEST_NO_HOME=1: neither.
+        assert!(!dock_shown(false, false));
+    }
+
     /// Final review (core m1): the bridge lets the control centre and the
     /// command bar use the whole agent namespace, so the host keeps a
     /// card's buttons to the surfaces that show them.
@@ -6032,9 +6115,10 @@ mod tests {
         let undo = Call::AgentUndo { change_id: change };
         let approve = Call::AgentApprove { id: change };
         let decline = Call::AgentDecline { id: change };
+        let always = Call::AgentApproveAlways { id: change };
         let start = Call::AgentStartAssistant;
         // The conversation home shows the same cards, in the dock's place.
-        for call in [&undo, &approve, &decline, &start] {
+        for call in [&undo, &approve, &decline, &always, &start] {
             assert_eq!(agent_card_refusal(Surface::Dock, call), None, "{call:?}");
             assert_eq!(agent_card_refusal(Surface::Home, call), None, "{call:?}");
         }
@@ -6048,6 +6132,7 @@ mod tests {
             assert_eq!(agent_card_refusal(s, &start), Some(NOT_FROM_HERE), "{s:?}");
             assert_eq!(agent_card_refusal(s, &approve), Some(NOT_ON_DOCK), "{s:?}");
             assert_eq!(agent_card_refusal(s, &decline), Some(NOT_ON_DOCK), "{s:?}");
+            assert_eq!(agent_card_refusal(s, &always), Some(NOT_ON_DOCK), "{s:?}");
         }
         // Not a card's button: not this rule's.
         assert_eq!(

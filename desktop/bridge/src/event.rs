@@ -723,6 +723,15 @@ pub enum Event {
     HomeInstall {
         available: bool,
     },
+    /// How many of the home's questions wait for an answer while windows
+    /// cover the home (the menu bar's mark; 0: no mark). Pressing the mark
+    /// opens `shell_open` `question`.
+    HomeQuestions {
+        waiting: u32,
+    },
+    /// The menu bar's mark was pressed: the home shows its oldest question
+    /// waiting for an answer and puts the focus on it.
+    HomeShowQuestion,
     /// How many jobs are running, and how many wait for the person (the
     /// menu bar's "3 jobs running", the home's heading).
     JobsRunning {
@@ -820,6 +829,14 @@ pub enum Event {
     /// the dock and the page keeps it out of sight, taking pointer events
     /// only on a thin strip at the bottom edge until the pointer rests there.
     DockAutohide {
+        on: bool,
+    },
+    /// Whether the session shows a dock (#425): the command bar's Pin to
+    /// dock and the apps grid's pin switches are offered only then. The
+    /// conversation home takes the dock's place, so beside it this is
+    /// false. Sent to the command bar and the apps grid once each is ready,
+    /// and again on a change.
+    DockShown {
         on: bool,
     },
     /// What the lock screen's password check is doing or came to. It never

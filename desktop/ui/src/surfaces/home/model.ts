@@ -24,7 +24,16 @@ type Base = { id: string; at: number };
 export type Item = Base &
   (
     | { kind: "me"; text: string }
-    | { kind: "assistant"; text: string; place?: Where | null; change_id?: string | null; undone?: boolean }
+    | {
+        kind: "assistant";
+        text: string;
+        place?: Where | null;
+        change_id?: string | null;
+        undone?: boolean;
+        /** Undo was answered with nothing done: the host takes one Undo per
+         * change, so it isn't offered again. */
+        undo_failed?: "failed" | "refused";
+      }
     | { kind: "brief"; lines: string[]; made: string }
     | { kind: "file"; token: string; name: string; folder: string; size_kb: number | null; modified_unix: number | null }
     | { kind: "clock"; text: string; rows: ClockRow[] }
@@ -35,11 +44,17 @@ export type Item = Base &
         details: string[];
         not_run: string[];
         approve_label: string;
+        /** A third answer that is kept (an app's first-use question). */
+        always_label?: string;
+        /** The decline button's words, when not "Not now". */
+        decline_label?: string;
         place: Where | null;
         job?: string;
         /** Waiting for an answer. */
         open: boolean;
-        answer?: "approved" | "declined" | "expired";
+        /** `failed`, `refused`: answered, but nothing was done (the host
+         * takes one answer per question, so it isn't asked again). */
+        answer?: "approved" | "always" | "declined" | "expired" | "failed" | "refused";
       }
     | { kind: "progress"; job: string; run: string; name: string; step: number; of: number; lines: string[]; open: boolean }
     | { kind: "review"; run: string; job: string; name: string; rev: number }
@@ -106,6 +121,8 @@ export function itemFromCard(card: AgentCard, job?: string): Item | null {
         details: card.details,
         not_run: card.not_run,
         approve_label: card.approve_label,
+        always_label: card.always_label,
+        decline_label: card.decline_label,
         place: card.place,
         job,
         open: true,
@@ -243,11 +260,64 @@ const A_STYLE = new RegExp(
   "i",
 );
 
+/** "every Sunday", "each evening", with the part of the day after a day's
+ * name ("every Sunday evening"). */
+const EVERY = /\b(?:every|each)\s+(day|morning|evening|night|afternoon|weekday|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b(?:\s+(morning|evening|night|afternoon))?/i;
+/** More days after the first: "and Friday", ", Wednesday and Friday", "or Thu". */
+const MORE_DAYS = /^(?:\s*(?:,|and\b|or\b|&)\s*(?:and\s+|or\s+)?(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b)+/i;
+/** Another day said later as a schedule of its own: "and every Friday",
+ * "; every Friday", "and every day", "Friday at 5", or "and (on) Fridays". A
+ * day named in the task ("tell me about Monday and Tuesday") is not one. Full
+ * names only, so "the beach and sun" is not one. */
+const LATER_DAY =
+  /(?:,|;|&|\band\b|\bor\b)\s*(?:every|each)\s+(?:day\b(?!['’])|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b)|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\s+at\s+\d|(?:,|;|&|\band\b|\bor\b)\s*(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/i;
+/** The job's clock time said right after when it runs: " at 9", ", at 8:30
+ * pm", " at 9 o'clock". */
+const CLOCK_NEXT = /^\s*,?\s*at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b(?:\s*o['’]?clock\b)?/i;
+/** The job's clock time said right before when it runs: "At 9 every evening". */
+const CLOCK_BEFORE = /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*$/i;
+
+/** The words of what a job can't do yet: the schedule has every day or one
+ * day of the week, and nothing else (#417). */
+const WEEKDAYS_NOT_YET = "Plutos can't run a job on weekdays only yet. A job can run every day, or on one day of the week.";
+const DAYS_NOT_YET = "Plutos can't run a job on more than one day of the week yet. A job can run every day, or on one day of the week.";
+
+/** What the job does, with when it runs taken out: "Every evening at 9,
+ * tell me what changed" is "tell me what changed". */
+function withoutWhen(what: string): string {
+  const e = EVERY.exec(what);
+  if (!e) return what;
+  let end = e.index + e[0].length;
+  const time = CLOCK_NEXT.exec(what.slice(end));
+  if (time) {
+    end += time[0].length;
+    const said = PERIOD_AFTER.exec(what.slice(end));
+    if (said) end += said[0].length;
+  }
+  const before = what.slice(0, e.index).replace(CLOCK_BEFORE, "").replace(/[\s,]+$/, "");
+  const after = what.slice(end).replace(/^[\s,]+/, "");
+  return [before, after].filter(Boolean).join(" ");
+}
+
 /** A standing job drafted from what the person typed, when it reads as one
  * ("Every Sunday evening, check my bills"; "Keep my Downloads tidy").
  * A local rule, not the model: the person reads and changes the card before
- * anything starts. `null` when the text is an ordinary ask. */
+ * anything starts. `null` when the text is an ordinary ask, or a job on days
+ * a job can't run on yet (see `draftNotYet`). */
 export function draftFrom(text: string): HomeJobSpec | null {
+  const r = readJob(text);
+  return typeof r === "string" ? null : r;
+}
+
+/** The words to show, in place of a draft, for a job on days a job can't
+ * run on yet ("every weekday", "every Monday and Friday"); `null` for any
+ * other text. Never a draft on other days than asked. */
+export function draftNotYet(text: string): string | null {
+  const r = readJob(text);
+  return typeof r === "string" ? r : null;
+}
+
+function readJob(text: string): HomeJobSpec | string | null {
   const t = text.trim().replace(/\s+/g, " ");
   if (t.length < 8 || t.length > 400 || AN_ALARM.test(t)) return null;
   // A question is asked: "How many people visit Paris every day?". One that
@@ -263,7 +333,7 @@ export function draftFrom(text: string): HomeJobSpec | null {
   const jobAfter = A_COMMAND.test(after) && (SAYS_WHEN.test(after) || STARTS_WITH_WHEN.test(t));
   if (!jobAfter && (request ? TO_BE_TOLD.test(rest) : asked || A_QUESTION.test(t) || ASKS_ABOUT.test(t))) return null;
   if (A_REMARK.test(t) || A_STYLE.test(rest)) return null;
-  const every = /\b(?:every|each)\s+(day|morning|evening|night|afternoon|weekday|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b(?:\s+(morning|evening|night|afternoon))?/i.exec(t);
+  const every = EVERY.exec(t);
   // "Keep my Downloads tidy", "Keep an eye on my disk": not "Keep in mind
   // that ..." or "Keep it short".
   const keep = /^keep\s+(?:my|the|our|all|an eye on|track of|watch)\b/i.test(rest);
@@ -271,6 +341,11 @@ export function draftFrom(text: string): HomeJobSpec | null {
   let schedule: HomeSchedule = { kind: "daily", at: "08:00" };
   if (every) {
     const word = every[1]!.toLowerCase();
+    // A schedule has every day or one day of the week: never draft
+    // weekdays as every day, or Monday and Friday as Mondays (#417).
+    if (word === "weekday") return WEEKDAYS_NOT_YET;
+    const dayEnd = every.index + every[0].indexOf(every[1]!) + every[1]!.length;
+    if (DAYS.some((d) => word.startsWith(d)) && (MORE_DAYS.test(t.slice(dayEnd)) || LATER_DAY.test(t.slice(dayEnd)))) return DAYS_NOT_YET;
     // The part of the day: "every evening", "every Sunday evening", or one
     // said right after the job's clock time ("every day at 6 in the
     // evening"), never one that is part of the job ("tell me what happened
@@ -284,7 +359,7 @@ export function draftFrom(text: string): HomeJobSpec | null {
     schedule = day ? { kind: "weekly", day, at } : { kind: "daily", at };
   }
   const what = t.replace(/^(?:please\s+|can you\s+|could you\s+)/i, "").replace(/[.?!]+$/, "");
-  const words = what.replace(/\b(?:every|each)\b.*?(?:,|\s)(?=[a-z]+\b)/i, "").split(" ");
+  const words = (withoutWhen(what) || what).split(" ");
   const name = words.slice(0, 5).join(" ");
   return {
     name: name.charAt(0).toUpperCase() + name.slice(1),

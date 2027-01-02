@@ -32,7 +32,8 @@ use pikko_ringer::client as ringer;
 use pikko_shell_core::agent::{AgentDown, AgentSignal};
 use pikko_shell_core::dock::{MAX_CARD_MESSAGE, card_text};
 use pikko_shell_core::home::{
-    ThreadStore, clean_text, home_clock, home_file, home_job, home_review, jobs_running, open_apps,
+    HomeScene, ThreadStore, clean_text, home_clock, home_file, home_job, home_review, jobs_running,
+    open_apps,
 };
 use pikko_shell_core::home_pointer::{PointerTrail, sides_touched};
 use pikko_shell_core::wallpaper::DEFAULT_WALLPAPER;
@@ -325,11 +326,15 @@ impl Host {
         self.emit_to_window(window, &self.jobs_count(running, waiting));
     }
 
-    /// "Thinking…", then the answer: a card, files, or alarms and timers. The
-    /// same one-answer rule as the dock's ask (a newer ask replaces an older
-    /// one), but an alarm that is set is always shown.
+    /// "Thinking…", then the answer: a card, files, or alarms and timers.
+    /// A conversation, so every ask's answer is shown, an earlier one's too
+    /// when a newer ask started since ([`DockAgent::finish_kept`]); only the
+    /// newest ask's "Thinking…" lines are.
+    ///
+    /// [`DockAgent::finish_kept`]: pikko_shell_core::dock::DockAgent::finish_kept
     pub(super) async fn home_ask(self: Rc<Self>, text: String) {
-        let seq = self.dock_agent.borrow_mut().begin();
+        // Older questions stay in the thread, and still wait.
+        let seq = self.dock_agent.borrow_mut().begin_home();
         self.show_card(AgentCard::Working { place: None });
         let weak = Rc::downgrade(&self);
         let job = self.assistant.borrow().as_ref().map(|a| {
@@ -361,7 +366,10 @@ impl Host {
             place,
         }) = &r
         {
-            let _ = self.dock_agent.borrow_mut().finish(seq, shown_here(*place));
+            let _ = self
+                .dock_agent
+                .borrow_mut()
+                .finish_kept(seq, shown_here(*place));
             self.emit_home(&Event::HomeClock {
                 message: card_text(message, MAX_CARD_MESSAGE),
                 rows: home_clock(rows),
@@ -375,28 +383,27 @@ impl Host {
             place,
         }) = &r
         {
-            if self.dock_agent.borrow().show_working(seq) {
-                let shown = {
-                    let mut tokens = self.home_tokens.borrow_mut();
-                    files
-                        .iter()
-                        .take(50)
-                        .map(|f| home_file(f, &mut tokens))
-                        .collect::<Vec<_>>()
-                };
-                let _ = self.dock_agent.borrow_mut().finish(seq, shown_here(*place));
-                self.emit_home(&Event::HomeFiles {
-                    message: clean_text(message),
-                    files: shown,
-                    place: *place,
-                });
-            }
+            let shown = {
+                let mut tokens = self.home_tokens.borrow_mut();
+                files
+                    .iter()
+                    .take(50)
+                    .map(|f| home_file(f, &mut tokens))
+                    .collect::<Vec<_>>()
+            };
+            let _ = self
+                .dock_agent
+                .borrow_mut()
+                .finish_kept(seq, shown_here(*place));
+            self.emit_home(&Event::HomeFiles {
+                message: clean_text(message),
+                files: shown,
+                place: *place,
+            });
             return;
         }
-        let card = self.dock_agent.borrow_mut().finish(seq, r);
-        if let Some(card) = card {
-            self.show_card(card);
-        }
+        let card = self.dock_agent.borrow_mut().finish_kept(seq, r);
+        self.show_card(card);
     }
 
     /// Opens a file card's file. Only a token the host issued; a folder's
@@ -527,6 +534,8 @@ impl Host {
             v.grab_focus();
             view::emit(v, ev);
         }
+        // Held over the windows, its questions are in sight.
+        self.refresh_question_mark();
         true
     }
 
@@ -693,6 +702,8 @@ impl Host {
         if self.home_engaged.take().is_none() {
             return;
         }
+        // Under the windows again: its questions may be covered.
+        self.refresh_question_mark();
         let Some((window, view)) = self.home_window() else {
             return;
         };
@@ -753,6 +764,49 @@ impl Host {
             home::set_panel(w, on);
         }
         self.emit_home(&Event::HomeLayout { panel: on });
+        self.refresh_question_mark();
+    }
+
+    /// The menu bar's mark for the home's questions waiting while windows
+    /// cover the home: sent when the count it shows changes. Never with a
+    /// dock, which is drawn over the windows itself.
+    pub(super) fn refresh_question_mark(&self) {
+        let scene = HomeScene {
+            home: self
+                .open
+                .borrow()
+                .iter()
+                .any(|o| o.surface == Surface::Home),
+            dock: self.dock_window().is_some(),
+            panel: self.home_panel.get(),
+            held: self.home_holds_keyboard(),
+        };
+        let waiting = self.dock_agent.borrow().waiting();
+        let changed = {
+            let windows = self.windows.borrow();
+            self.question_mark
+                .borrow_mut()
+                .update(waiting, windows.all(), scene)
+        };
+        if let Some(waiting) = changed {
+            self.emit_to(Surface::MenuBar, &Event::HomeQuestions { waiting });
+        }
+    }
+
+    /// The menu bar's mark was pressed: the side panel opens over the
+    /// windows, and the home shows its oldest question with the focus on
+    /// it.
+    pub(super) fn open_waiting_question(&self) {
+        if self.dock_agent.borrow().waiting() == 0 {
+            // All answered meanwhile: the mark goes.
+            self.refresh_question_mark();
+            return;
+        }
+        let covered = self.windows.borrow().all().iter().any(|w| !w.minimised);
+        if covered {
+            self.set_home_panel(true);
+        }
+        self.emit_home(&Event::HomeShowQuestion);
     }
 
     /// What the home is drawn on: the main display's wallpaper.
@@ -789,6 +843,7 @@ impl Host {
         if self.home_holds_keyboard() {
             self.home_covers_again();
         }
+        self.refresh_question_mark();
         if !self.home_panel.get() {
             return;
         }
@@ -838,7 +893,7 @@ impl Host {
         if let Response::Refused { message, .. } | Response::Error { message } = &r {
             return Err(clean_text(message));
         }
-        let seq = self.dock_agent.borrow_mut().begin();
+        let seq = self.dock_agent.borrow_mut().begin_home();
         let card = self.dock_agent.borrow_mut().finish(seq, Ok(r));
         if let Some(card) = card {
             self.show_card(card);
