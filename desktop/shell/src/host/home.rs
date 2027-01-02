@@ -567,7 +567,6 @@ impl Host {
             let trail = std::cell::RefCell::new(PointerTrail::default());
             let host = Rc::downgrade(self);
             let moved = move |x: f64, y: f64, entered: bool| {
-                eprintln!("DIAG755 catcher moved {x} {y} entered={entered}");
                 let mut t = trail.borrow_mut();
                 if entered {
                     t.clear();
@@ -582,25 +581,11 @@ impl Host {
             };
             let host = Rc::downgrade(self);
             let w = home::catcher(&self.app, &monitor, over_full_screen, moved, move || {
-                eprintln!("DIAG755 catcher clicked");
                 if let Some(host) = host.upgrade() {
                     host.home_clicked_on(&output);
                 }
             });
             w.present();
-            {
-                let w2 = w.clone();
-                glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
-                    eprintln!(
-                        "DIAG755 catcher mapped={} size={}x{} surface={} layer={:?}",
-                        w2.is_mapped(),
-                        w2.width(),
-                        w2.height(),
-                        w2.surface().is_some(),
-                        w2.layer()
-                    );
-                });
-            }
             catchers.push(w);
         }
         *self.home_catchers.borrow_mut() = catchers;

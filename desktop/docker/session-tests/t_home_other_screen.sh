@@ -203,8 +203,6 @@ expect_line "Super, the pointer over the left app on the other screen"
 sleep 1
 # shellcheck disable=SC2046 # four numbers
 hand to $(point_on "$OTHER" 0.25 0.5) glide $(point_on "$OTHER" 0.75 0.5) click
-sleep 1
-rig_log "DIAG catchers=$(shell_json 'sorted((x["output"], x["visible"]) for x in s["surfaces"] if x["kind"] == "home_catcher")') $(grep DIAG755 "$RIG_OUT/shell.log" | tail -8 | tr '\n' ' ')"
 expect_line_let_go "a hand moving to the right app on the other screen puts the home back"
 expect_front "Right" "the app clicked comes in front"
 rig_type "r"
