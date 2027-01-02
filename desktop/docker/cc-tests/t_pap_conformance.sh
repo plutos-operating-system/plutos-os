@@ -8,6 +8,8 @@
 #     reference`
 #   accesskit_provider_passes: pap-accesskit (Task 40), in a small AccessKit
 #     app of its own (`core/pap-accesskit/examples/conformance.rs`)
+#   accesskit_on_libwayland_passes: the same app on libwayland's backend, where
+#     it must tell the adapter of each read (`PapAdapter::after_read`)
 #   a_broken_provider_fails: the reference with its rules broken on purpose
 #     (`probe pap-provider APP_ID broken`: it runs late invokes and unknown
 #     verbs, sends a secure value, resends what didn't change, counts text
@@ -42,6 +44,8 @@ fail() { echo "$*" >&2; exit 1; }
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 cargo build --quiet --manifest-path core/Cargo.toml -p pikko-wl-protocols --example probe
 cargo build --quiet --manifest-path core/Cargo.toml -p pap-conformance
+cargo build --quiet --manifest-path core/Cargo.toml -p pap-accesskit --example conformance --example libwayland --features libwayland
+cp core/target/debug/examples/conformance "$TMP/conformance-libwayland"
 cargo build --quiet --manifest-path core/Cargo.toml -p pap-accesskit --example conformance
 PROBE="$PWD/core/target/debug/examples/probe"
 AK_APP="$PWD/core/target/debug/examples/conformance"
@@ -96,7 +100,7 @@ names() { jq -c '[.scenarios[].name]' "$TMP/$1.json"; }
 failed() { jq -c '[.scenarios[] | select(.pass | not) | .name] | sort' "$TMP/$1.json"; }
 
 # Every provider is checked before anything is judged, so a failure shows all
-# four reports.
+# five reports.
 conform web "env PIKKO_APP_TEST_PAGE=testapp/pap-conformance '$WEB_APP' notes"
 WEB_RC=$RC
 conform reference "'$PAP_DIR/bin/as-ref' '$PROBE' pap-provider org.plutos.PapReferenceWindow reference"
@@ -105,6 +109,8 @@ conform broken "'$PAP_DIR/bin/as-ref' '$PROBE' pap-provider org.plutos.PapRefere
 BROKEN_RC=$RC
 conform accesskit "'$PAP_DIR/bin/as-ak' '$AK_APP' org.plutos.PapAccessKitWindow"
 AK_RC=$RC
+conform libwayland "'$PAP_DIR/bin/as-ak' '$TMP/conformance-libwayland' org.plutos.PapAccessKitWindow"
+LW_RC=$RC
 
 # ---- web_provider_passes
 rig_assert_eq "$(names web)" "$SCENARIOS" "the report names every scenario, in order"
@@ -123,6 +129,12 @@ rig_assert_eq "$(names accesskit)" "$SCENARIOS" "the report names every scenario
 rig_assert_eq "$(failed accesskit)" "[]" "pap-accesskit passes every scenario"
 rig_assert_eq "$AK_RC" 0 "and the checker says so with its exit code"
 echo "ok: accesskit_provider_passes"
+
+# ---- accesskit_on_libwayland_passes
+rig_assert_eq "$(names libwayland)" "$SCENARIOS" "the report names every scenario, in order"
+rig_assert_eq "$(failed libwayland)" "[]" "pap-accesskit on libwayland passes every scenario"
+rig_assert_eq "$LW_RC" 0 "and the checker says so with its exit code"
+echo "ok: accesskit_on_libwayland_passes"
 
 # ---- a_broken_provider_fails
 rig_assert_eq "$(failed broken)" '["ids_never_reused","late_invoke_is_refused_late_and_not_run","overflow_sets_resync_and_next_commit_is_snapshot","secure_nodes_have_no_value","text_delta_matches_value","unknown_verb_is_refused","upserts_carry_only_changed_fields"]' "the broken rules, and only they, fail"

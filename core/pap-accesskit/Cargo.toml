@@ -6,6 +6,12 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# wayland-client on libwayland (its `system` feature), as winit's `wayland-dlopen`
+# and toolkits that hand EGL a `wl_display` have it. Only for the example that
+# shows such an app's part: an app picks its own backend. Needs libwayland-dev.
+libwayland = ["wayland-client/system"]
+
 [dependencies]
 # PAP's roles are 0.25's (core/pap-schema/proto/pap-v1.proto). src/roles.rs matches
 # on every role, so an update that adds one doesn't build until it is mapped.
@@ -21,6 +27,10 @@ wayland-client = "~0.31"
 prost = "~0.14"
 libc = "~0.2"
 
-# The conformance example opens a window of its own.
+# The conformance and libwayland examples open windows of their own.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 wayland-protocols = { version = "~0.32", features = ["client"] }
+
+[[example]]
+name = "libwayland"
+required-features = ["libwayland"]

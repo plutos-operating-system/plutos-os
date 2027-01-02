@@ -501,6 +501,9 @@ mod linux {
         surface.commit();
         loop {
             roundtrip(&mut queue, &mut win)?;
+            // For libwayland's backend (the `libwayland` feature); on the
+            // default one the adapter has heard already.
+            adapter.after_read();
             if win.closed {
                 return Ok(());
             }
